@@ -1,0 +1,7 @@
+[project]
+name = "NuitkaApp"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.nuitka]
+mode = "standalone"

@@ -1,0 +1,8 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "DynamicApp"
+requires-python = ">=3.11"
+dependencies = ["requests==2.32.3"]

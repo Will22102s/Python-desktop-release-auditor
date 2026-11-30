@@ -1,0 +1,25 @@
+{
+  "alwaysUpdateLinks": true,
+  "newFileLocation": "folder",
+  "newFileFolderPath": "docs",
+  "newLinkFormat": "relative",
+  "useMarkdownLinks": false,
+  "attachmentFolderPath": "docs/attachments",
+  "showUnsupportedFiles": false,
+  "defaultViewMode": "source",
+  "livePreview": true,
+  "readableLineLength": true,
+  "strictLineBreaks": false,
+  "trashOption": "local",
+  "promptDelete": false,
+  "userIgnoreFilters": [
+    "graphify-out/",
+    "src/",
+    "tests/",
+    "schemas/",
+    "release-doctor-output/",
+    ".venv/",
+    "__pycache__/",
+    ".git/"
+  ]
+}

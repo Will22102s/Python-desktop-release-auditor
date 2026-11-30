@@ -1,0 +1,354 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:python-desktop-release-doctor:report:1.0",
+  "title": "Python Desktop Release Doctor — Audit Report",
+  "description": "Authoritative machine-readable audit report schema. Consumers must ignore unknown fields to remain compatible with MINOR versions.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "tool",
+    "audit",
+    "project",
+    "host",
+    "target",
+    "completeness",
+    "readiness",
+    "summary",
+    "checks",
+    "findings",
+    "policy",
+    "ci"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$",
+      "description": "MAJOR.MINOR. MAJOR changes are breaking; MINOR additions are backward-compatible."
+    },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version", "rule_catalog_version"],
+      "properties": {
+        "name": { "type": "string", "const": "python-desktop-release-doctor" },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" },
+        "rule_catalog_version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "audit": {
+      "type": "object",
+      "required": ["audit_id", "mode", "started_at", "completed_at", "duration_ms", "command", "engine_status"],
+      "properties": {
+        "audit_id": { "type": "string", "minLength": 1 },
+        "mode": { "enum": ["STATIC", "SMOKE_TEST"] },
+        "started_at": { "type": "string", "format": "date-time" },
+        "completed_at": { "type": "string", "format": "date-time" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "command": { "type": "string" },
+        "engine_status": { "enum": ["COMPLETE", "PARTIAL", "FAILED"] }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": ["root", "name", "fingerprint"],
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "Project root relative to the audit working directory; \".\" when the root itself is the working directory."
+        },
+        "name": { "type": ["string", "null"] },
+        "fingerprint": {
+          "type": "object",
+          "required": [
+            "framework",
+            "framework_confidence",
+            "packager",
+            "packager_mode",
+            "dependency_manager",
+            "build_backend",
+            "python_requires",
+            "entry_points",
+            "ambiguities"
+          ],
+          "properties": {
+            "framework": { "type": ["string", "null"] },
+            "framework_confidence": { "enum": ["HIGH", "MEDIUM", "LOW", null] },
+            "packager": { "type": ["string", "null"] },
+            "packager_mode": { "enum": ["ONEFILE", "ONEDIR", "UNKNOWN", null] },
+            "dependency_manager": { "type": ["string", "null"] },
+            "build_backend": { "type": ["string", "null"] },
+            "python_requires": { "type": ["string", "null"] },
+            "entry_points": { "type": "array", "items": { "type": "string" } },
+            "ambiguities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["field", "candidates", "detail"],
+                "properties": {
+                  "field": { "type": "string" },
+                  "candidates": { "type": "array", "items": { "type": "string" } },
+                  "detail": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "host": {
+      "type": "object",
+      "required": ["os", "arch", "python_version", "capabilities"],
+      "properties": {
+        "os": { "enum": ["windows", "linux", "macos", "unknown"] },
+        "arch": { "type": "string" },
+        "python_version": { "type": "string" },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" }
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": ["id", "os", "arch", "source"],
+      "properties": {
+        "id": { "type": "string" },
+        "os": { "enum": ["windows", "linux", "macos", "unknown"] },
+        "arch": { "type": "string" },
+        "source": { "enum": ["EXPLICIT", "INFERRED", "UNKNOWN"] }
+      }
+    },
+    "completeness": {
+      "type": "object",
+      "required": ["status", "required_modules", "completed_modules", "skipped_checks", "errors"],
+      "properties": {
+        "status": { "enum": ["COMPLETE", "PARTIAL", "FAILED"] },
+        "required_modules": { "type": "array", "items": { "type": "string" } },
+        "completed_modules": { "type": "array", "items": { "type": "string" } },
+        "skipped_checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["check_id", "reason", "detail"],
+            "properties": {
+              "check_id": { "type": "string" },
+              "reason": {
+                "enum": [
+                  "CAPABILITY_UNAVAILABLE",
+                  "INPUT_NOT_PROVIDED",
+                  "TARGET_MISMATCH",
+                  "UNSUPPORTED_PACKAGER",
+                  "DISABLED_BY_CONFIG",
+                  "PROFILE_AMBIGUOUS",
+                  "NOT_IMPLEMENTED"
+                ]
+              },
+              "detail": { "type": "string" }
+            }
+          }
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "module_id": { "type": ["string", "null"] },
+              "code": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "readiness": {
+      "type": "object",
+      "required": ["status", "reasons", "blocking_finding_ids", "coverage_gaps"],
+      "properties": {
+        "status": {
+          "enum": [
+            "BLOCKED",
+            "REVIEW_REQUIRED",
+            "PASS_WITH_WARNINGS",
+            "READY_FOR_MANUAL_VALIDATION"
+          ]
+        },
+        "reasons": { "type": "array", "items": { "type": "string" } },
+        "blocking_finding_ids": { "type": "array", "items": { "type": "string" } },
+        "coverage_gaps": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["findings_total", "checks_total", "severity_counts", "status_counts"],
+      "properties": {
+        "findings_total": { "type": "integer", "minimum": 0 },
+        "checks_total": { "type": "integer", "minimum": 0 },
+        "severity_counts": {
+          "type": "object",
+          "required": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"],
+          "properties": {
+            "CRITICAL": { "type": "integer", "minimum": 0 },
+            "HIGH": { "type": "integer", "minimum": 0 },
+            "MEDIUM": { "type": "integer", "minimum": 0 },
+            "LOW": { "type": "integer", "minimum": 0 },
+            "INFO": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "status_counts": {
+          "type": "object",
+          "required": ["PASSED", "FAILED", "WARNING", "SKIPPED", "ERROR", "NOT_APPLICABLE"],
+          "properties": {
+            "PASSED": { "type": "integer", "minimum": 0 },
+            "FAILED": { "type": "integer", "minimum": 0 },
+            "WARNING": { "type": "integer", "minimum": 0 },
+            "SKIPPED": { "type": "integer", "minimum": 0 },
+            "ERROR": { "type": "integer", "minimum": 0 },
+            "NOT_APPLICABLE": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/check" }
+    },
+    "findings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/finding" }
+    },
+    "policy": {
+      "type": "object",
+      "required": ["profile", "fail_on", "required_checks", "allow_incomplete", "result", "blocking_finding_ids", "reasons"],
+      "properties": {
+        "profile": { "type": "string" },
+        "fail_on": { "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] },
+        "required_checks": { "type": "array", "items": { "type": "string" } },
+        "allow_incomplete": { "type": "boolean" },
+        "result": { "enum": ["PASS", "FAIL"] },
+        "blocking_finding_ids": { "type": "array", "items": { "type": "string" } },
+        "reasons": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ci": {
+      "type": "object",
+      "required": ["enabled", "exit_code"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "exit_code": { "type": "integer", "enum": [0, 1, 2, 3] }
+      }
+    },
+    "artifacts": {
+      "type": ["object", "null"],
+      "required": ["release_root", "manifest_path", "file_count", "total_bytes"],
+      "properties": {
+        "release_root": { "type": "string" },
+        "manifest_path": { "type": "string" },
+        "file_count": { "type": "integer", "minimum": 0 },
+        "total_bytes": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "check": {
+      "type": "object",
+      "required": ["check_id", "module_id", "status", "title", "finding_ids"],
+      "properties": {
+        "check_id": { "type": "string", "pattern": "^[A-Z]+-[0-9]{3}$" },
+        "module_id": { "type": "string" },
+        "status": {
+          "enum": ["PASSED", "FAILED", "WARNING", "SKIPPED", "ERROR", "NOT_APPLICABLE"]
+        },
+        "severity": { "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", null] },
+        "confidence": { "enum": ["HIGH", "MEDIUM", "LOW", null] },
+        "title": { "type": "string" },
+        "finding_ids": { "type": "array", "items": { "type": "string" } },
+        "skip_reason": {
+          "enum": [
+            "CAPABILITY_UNAVAILABLE",
+            "INPUT_NOT_PROVIDED",
+            "TARGET_MISMATCH",
+            "UNSUPPORTED_PACKAGER",
+            "DISABLED_BY_CONFIG",
+            "PROFILE_AMBIGUOUS",
+            "NOT_IMPLEMENTED",
+            null
+          ]
+        },
+        "detail": { "type": ["string", "null"] },
+        "duration_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": [
+        "finding_id",
+        "rule_id",
+        "module_id",
+        "category",
+        "severity",
+        "confidence",
+        "status",
+        "title",
+        "description",
+        "file",
+        "location",
+        "evidence",
+        "impact",
+        "recommendation",
+        "references",
+        "fingerprint"
+      ],
+      "properties": {
+        "finding_id": { "type": "string", "pattern": "^F-[0-9]{4,}$" },
+        "rule_id": { "type": "string", "pattern": "^[A-Z]+-[0-9]{3}$" },
+        "module_id": { "type": "string" },
+        "category": {
+          "enum": [
+            "project",
+            "dependencies",
+            "resources",
+            "framework",
+            "artifact",
+            "installer",
+            "security",
+            "distribution",
+            "engine",
+            "runtime"
+          ]
+        },
+        "severity": { "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] },
+        "confidence": { "enum": ["HIGH", "MEDIUM", "LOW"] },
+        "status": { "enum": ["FAILED", "WARNING", "ERROR", "INFO"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "file": { "type": ["string", "null"] },
+        "location": {
+          "type": ["object", "null"],
+          "required": ["line", "column"],
+          "properties": {
+            "line": { "type": ["integer", "null"], "minimum": 1 },
+            "column": { "type": ["integer", "null"], "minimum": 1 }
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["kind", "summary", "redacted"],
+            "properties": {
+              "kind": { "type": "string" },
+              "summary": { "type": "string" },
+              "redacted": { "type": "boolean" },
+              "excerpt": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "impact": { "type": "string" },
+        "recommendation": { "type": "string" },
+        "references": { "type": "array", "items": { "type": "string", "format": "uri" } },
+        "fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      }
+    }
+  }
+}

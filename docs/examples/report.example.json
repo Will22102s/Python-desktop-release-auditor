@@ -1,0 +1,310 @@
+{
+  "schema_version": "1.0",
+  "tool": {
+    "name": "python-desktop-release-doctor",
+    "version": "0.1.0",
+    "rule_catalog_version": "2026.11.0"
+  },
+  "audit": {
+    "audit_id": "1f5c1d9e-6f1a-4a0e-9b6b-2f7b6b0a9c11",
+    "mode": "STATIC",
+    "started_at": "2026-11-30T10:15:02Z",
+    "completed_at": "2026-11-30T10:15:04Z",
+    "duration_ms": 2140,
+    "command": "doctor audit . --artifact dist/AcmeNotes --target windows-x64 --ci --fail-on high",
+    "engine_status": "COMPLETE"
+  },
+  "project": {
+    "root": ".",
+    "name": "AcmeNotes",
+    "fingerprint": {
+      "framework": "PySide6",
+      "framework_confidence": "HIGH",
+      "packager": "PyInstaller",
+      "packager_mode": "ONEDIR",
+      "dependency_manager": "uv",
+      "build_backend": "hatchling.build",
+      "python_requires": ">=3.11",
+      "entry_points": ["src/acme_notes/main.py"],
+      "ambiguities": []
+    }
+  },
+  "host": {
+    "os": "windows",
+    "arch": "x86_64",
+    "python_version": "3.12.7",
+    "capabilities": {
+      "HOST_WINDOWS": true,
+      "HOST_LINUX": false,
+      "HOST_MACOS": false,
+      "SIGNTOOL": true,
+      "WINVERIFYTRUST": true,
+      "MSITOOLS": false,
+      "SEVENZIP": true,
+      "PE_PARSER": true
+    }
+  },
+  "target": {
+    "id": "windows-x64",
+    "os": "windows",
+    "arch": "x86_64",
+    "source": "EXPLICIT"
+  },
+  "completeness": {
+    "status": "COMPLETE",
+    "required_modules": ["fingerprint", "dependencies", "resources", "framework", "artifacts", "security"],
+    "completed_modules": ["fingerprint", "dependencies", "resources", "framework", "artifacts", "security"],
+    "skipped_checks": [],
+    "errors": []
+  },
+  "readiness": {
+    "status": "REVIEW_REQUIRED",
+    "reasons": [
+      "2 findings at HIGH severity require human review",
+      "Automated checks do not prove clean-machine compatibility"
+    ],
+    "blocking_finding_ids": [],
+    "coverage_gaps": []
+  },
+  "summary": {
+    "findings_total": 3,
+    "checks_total": 9,
+    "severity_counts": {
+      "CRITICAL": 0,
+      "HIGH": 2,
+      "MEDIUM": 1,
+      "LOW": 0,
+      "INFO": 0
+    },
+    "status_counts": {
+      "PASSED": 4,
+      "FAILED": 2,
+      "WARNING": 1,
+      "SKIPPED": 0,
+      "ERROR": 0,
+      "NOT_APPLICABLE": 2
+    }
+  },
+  "checks": [
+    {
+      "check_id": "PROJ-001",
+      "module_id": "fingerprint",
+      "status": "PASSED",
+      "severity": null,
+      "confidence": null,
+      "title": "No recognized project metadata found",
+      "finding_ids": [],
+      "skip_reason": null,
+      "detail": "pyproject.toml parsed successfully",
+      "duration_ms": 18
+    },
+    {
+      "check_id": "PROJ-006",
+      "module_id": "fingerprint",
+      "status": "PASSED",
+      "severity": null,
+      "confidence": null,
+      "title": "Multiple desktop frameworks detected",
+      "finding_ids": [],
+      "skip_reason": null,
+      "detail": "One framework detected with HIGH confidence",
+      "duration_ms": 6
+    },
+    {
+      "check_id": "QT-001",
+      "module_id": "framework",
+      "status": "FAILED",
+      "severity": "HIGH",
+      "confidence": "HIGH",
+      "title": "Required Qt platform plugin is missing from the artifact",
+      "finding_ids": ["F-0001"],
+      "skip_reason": null,
+      "detail": "PySide6 imports require the Windows platform plugin",
+      "duration_ms": 41
+    },
+    {
+      "check_id": "QT-003",
+      "module_id": "framework",
+      "status": "PASSED",
+      "severity": null,
+      "confidence": null,
+      "title": "Required Qt image-format plugin is missing",
+      "finding_ids": [],
+      "skip_reason": null,
+      "detail": "No image-format plugin requirement detected",
+      "duration_ms": 8
+    },
+    {
+      "check_id": "RES-002",
+      "module_id": "resources",
+      "status": "WARNING",
+      "severity": "MEDIUM",
+      "confidence": "MEDIUM",
+      "title": "Resource path depends on the current working directory",
+      "finding_ids": ["F-0003"],
+      "skip_reason": null,
+      "detail": "Literal relative path found in application source",
+      "duration_ms": 33
+    },
+    {
+      "check_id": "ART-001",
+      "module_id": "artifacts",
+      "status": "PASSED",
+      "severity": null,
+      "confidence": null,
+      "title": "Expected executable is missing from the release directory",
+      "finding_ids": [],
+      "skip_reason": null,
+      "detail": "Found dist/AcmeNotes/AcmeNotes.exe",
+      "duration_ms": 12
+    },
+    {
+      "check_id": "SEC-006",
+      "module_id": "security",
+      "status": "FAILED",
+      "severity": "HIGH",
+      "confidence": "HIGH",
+      "title": "Windows executable is unsigned",
+      "finding_ids": ["F-0002"],
+      "skip_reason": null,
+      "detail": "SignTool reported no signature",
+      "duration_ms": 620
+    },
+    {
+      "check_id": "SEC-009",
+      "module_id": "security",
+      "status": "NOT_APPLICABLE",
+      "severity": null,
+      "confidence": null,
+      "title": "Signature is not timestamped",
+      "finding_ids": [],
+      "skip_reason": null,
+      "detail": "Executable is unsigned; timestamp check does not apply",
+      "duration_ms": 0
+    },
+    {
+      "check_id": "SEC-011",
+      "module_id": "security",
+      "status": "NOT_APPLICABLE",
+      "severity": "INFO",
+      "confidence": "HIGH",
+      "title": "SmartScreen reputation cannot be determined locally",
+      "finding_ids": [],
+      "skip_reason": null,
+      "detail": "SmartScreen reputation is external and non-deterministic",
+      "duration_ms": 0
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "F-0001",
+      "rule_id": "QT-001",
+      "module_id": "framework",
+      "category": "framework",
+      "severity": "HIGH",
+      "confidence": "HIGH",
+      "status": "FAILED",
+      "title": "Required Qt platform plugin is missing from the artifact",
+      "description": "The application imports PySide6.QtWidgets, but the Windows platform plugin was not found in the release directory.",
+      "file": "dist/AcmeNotes/_internal/PySide6/plugins/platforms/qwindows.dll",
+      "location": null,
+      "evidence": [
+        {
+          "kind": "IMPORT",
+          "summary": "src/acme_notes/main.py imports PySide6.QtWidgets",
+          "redacted": false,
+          "excerpt": null
+        },
+        {
+          "kind": "FILE_MISSING",
+          "summary": "No file matching qwindows.dll exists under the artifact plugin directory",
+          "redacted": false,
+          "excerpt": null
+        }
+      ],
+      "impact": "The packaged application will fail to create a Qt window with the 'could not find or load the Qt platform plugin windows' error.",
+      "recommendation": "Rebuild with the PyInstaller PySide6 hooks enabled, or add the Qt platform plugin to the bundle explicitly. Verify the plugins/platforms directory in the artifact.",
+      "references": [
+        "https://doc.qt.io/qtforpython-6/deployment/deployment-pyinstaller.html"
+      ],
+      "fingerprint": "sha256:a090eef42c7609eb731aad83464748d421a0103a3db086b845a945f93ae54015"
+    },
+    {
+      "finding_id": "F-0002",
+      "rule_id": "SEC-006",
+      "module_id": "security",
+      "category": "security",
+      "severity": "HIGH",
+      "confidence": "HIGH",
+      "status": "FAILED",
+      "title": "Windows executable is unsigned",
+      "description": "The release executable has no Authenticode signature.",
+      "file": "dist/AcmeNotes/AcmeNotes.exe",
+      "location": null,
+      "evidence": [
+        {
+          "kind": "SIGNATURE_STATUS",
+          "summary": "SignTool verify returned 'No signature found'",
+          "redacted": false,
+          "excerpt": null
+        }
+      ],
+      "impact": "Windows users may see SmartScreen or publisher-unverified warnings. Unsigned files cannot build certificate reputation across releases.",
+      "recommendation": "Sign the executable and installer with a trusted code-signing certificate and timestamp the signature. Do not expect signing alone to guarantee SmartScreen trust.",
+      "references": [
+        "https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool",
+        "https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation"
+      ],
+      "fingerprint": "sha256:5c28006c5871723f2d49d75b38acea4e8b005ace130414f596cad6bed44bd0cc"
+    },
+    {
+      "finding_id": "F-0003",
+      "rule_id": "RES-002",
+      "module_id": "resources",
+      "category": "resources",
+      "severity": "MEDIUM",
+      "confidence": "MEDIUM",
+      "status": "WARNING",
+      "title": "Resource path depends on the current working directory",
+      "description": "A resource is opened through a relative path, which resolves against the process working directory rather than the executable or bundle location.",
+      "file": "src/acme_notes/app.py",
+      "location": {
+        "line": 42,
+        "column": 9
+      },
+      "evidence": [
+        {
+          "kind": "SOURCE_PATTERN",
+          "summary": "open(\"assets/logo.png\") uses a relative path",
+          "redacted": false,
+          "excerpt": "open(\"assets/logo.png\")"
+        }
+      ],
+      "impact": "The application may work when launched from the project directory and fail when launched from a shortcut or another working directory.",
+      "recommendation": "Resolve resources relative to the application bundle or module location (for example sys._MEIPASS for PyInstaller one-file builds) rather than the current working directory.",
+      "references": [
+        "https://pyinstaller.org/en/stable/runtime-information.html"
+      ],
+      "fingerprint": "sha256:91871d3b54b4e199820e6d87c186d0bf24797dc3814b98dc9aac7192d3ff1b47"
+    }
+  ],
+  "policy": {
+    "profile": "default",
+    "fail_on": "HIGH",
+    "required_checks": [],
+    "allow_incomplete": false,
+    "result": "FAIL",
+    "blocking_finding_ids": ["F-0001", "F-0002"],
+    "reasons": ["2 findings at or above the configured fail-on severity (HIGH)"]
+  },
+  "ci": {
+    "enabled": true,
+    "exit_code": 1
+  },
+  "artifacts": {
+    "release_root": "dist/AcmeNotes",
+    "manifest_path": "release-doctor-output/artifact-manifest.json",
+    "file_count": 184,
+    "total_bytes": 48234496
+  }
+}

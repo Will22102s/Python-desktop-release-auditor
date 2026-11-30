@@ -1,0 +1,12 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "AcmeNotes"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = ["PySide6>=6.6", "requests==2.32.3"]
+
+[project.scripts]
+acme-notes = "acme_notes.main:main"

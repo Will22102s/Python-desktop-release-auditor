@@ -153,6 +153,11 @@ PRIVATE_PATTERNS = (
     re.compile(r"graphify\.com", re.IGNORECASE),
     re.compile(r"[A-Za-z]:\\Users\\", re.IGNORECASE),
 )
+# P5: the only credential-shaped fixture allowed in the sdist. It is explicitly synthetic
+# and is required by the SEC-002/SEC-003 secret-detection tests. Never replace these values
+# with real credentials.
+SYNTHETIC_SECRET_FIXTURE = "tests/fixtures/projects/secret_leak/.env"
+SYNTHETIC_SECRET_MARKERS = ("sk-proj-FAKE", "fixture-password-")
 TEXT_SUFFIXES = (
     ".md",
     ".py",
@@ -335,6 +340,16 @@ def test_distributions_are_curated(tmp_path: Path) -> None:
 
         assert not any("__pycache__" in name for name in relative)
         assert not any(name.endswith(".pyc") for name in relative)
+
+        # P5: allow exactly one synthetic credential fixture, and verify it is synthetic.
+        env_files = sorted(name for name in relative if name.endswith(".env"))
+        assert env_files == [SYNTHETIC_SECRET_FIXTURE], env_files
+        fixture_handle = archive.extractfile(members[f"{prefix}/{SYNTHETIC_SECRET_FIXTURE}"])
+        assert fixture_handle is not None
+        fixture_text = fixture_handle.read().decode("utf-8")
+        for marker in SYNTHETIC_SECRET_MARKERS:
+            assert marker in fixture_text, "synthetic secret fixture lost its marker"
+        assert "not real credentials" in fixture_text
 
         for name in relative:
             if not name.endswith(TEXT_SUFFIXES):

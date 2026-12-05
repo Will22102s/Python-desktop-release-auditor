@@ -170,6 +170,13 @@ against the implementation.
   than redistributed.
 - **P4 — Obsidian newlines:** trailing newlines restored; only the intentional
   `.obsidian/app.json` ignore-filter change remains.
+- **P5 — synthetic secret fixture:** `tests/fixtures/projects/secret_leak/.env` remains in
+  the sdist because the `SEC-002`/`SEC-003` secret-detection tests require it. The file is
+  explicitly synthetic (`sk-proj-FAKE…`, `fixture-password-…`, and a "not real credentials"
+  comment); no real credentials are present. This is a narrow, fixture-specific exception:
+  `tests/integration/test_release_packaging.py` asserts that it is the only `.env` in the
+  sdist and that it still carries the documented synthetic markers. Secret detection and
+  redaction behavior are unchanged.
 - **P6 — release workflow:** `.github/workflows/release.yml` now has a `quality` job that
   runs the full tests, security tests, static security invariants, lint, format, and type
   checking. `build` depends on `quality`, and `publish` requires both `verify` and

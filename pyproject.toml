@@ -12,7 +12,7 @@ license = { text = "Proprietary" }
 authors = [{ name = "Python Desktop Release Doctor" }]
 keywords = ["python", "desktop", "packaging", "pyinstaller", "release", "qa"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
@@ -26,11 +26,17 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = [
+  "build>=1.2",
   "jsonschema>=4.22",
   "mypy>=1.11",
   "pytest>=8.0",
   "pytest-cov>=5.0",
   "ruff>=0.6",
+]
+# Release tooling only. The runtime package has no third-party dependencies (ADR-0011).
+release = [
+  "build>=1.2",
+  "twine>=5.1",
 ]
 
 [project.scripts]
@@ -41,6 +47,48 @@ path = "src/release_doctor/version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/release_doctor"]
+
+# The source distribution is a curated subset of the working tree. Local vault and AI
+# tooling must never be published (ADR-0020). Keep this list synchronized with
+# scripts/build_agensi_bundle.py and tests/integration/test_release_packaging.py.
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src",
+  "/tests",
+  "/docs",
+  "/schemas",
+  "/scripts",
+  "/SKILL.md",
+  "/README.md",
+  "/CHANGELOG.md",
+  "/pyproject.toml",
+]
+exclude = [
+  "/.github",
+  "/.obsidian",
+  "/.opencode",
+  "/graphify-out",
+  "/opencode.json",
+  "/.graphifyignore",
+  "/AGENTS.md",
+  "/docs/Home.md",
+  "/docs/agent-context.md",
+  "/docs/DEVELOPMENT_WORKFLOW.md",
+  "/docs/SESSION_STATE.md",
+  "/docs/SESSION_MEMORY.md",
+  "/docs/status",
+  "/docs/phases",
+  "/docs/prompts",
+  "/build",
+  "/dist",
+  "/release-doctor-output",
+  "**/__pycache__",
+  "**/*.py[cod]",
+  "**/.pytest_cache",
+  "**/.mypy_cache",
+  "**/.ruff_cache",
+  "**/.coverage*",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

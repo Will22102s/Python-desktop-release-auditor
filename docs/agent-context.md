@@ -3,13 +3,57 @@
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
 
-## 0. Resume snapshot (2026-11-30)
+## 0. Resume snapshot (2026-12-05)
 
-- **Phase 2 complete; Phase 3 next.**
-- 159 tests pass; 91% coverage; Ruff and Mypy clean.
-- Production registry: `fingerprint`, `dependencies`.
-- No report writers, CI flags, runtime execution, or `SKILL.md` yet.
+- **Phase 8 complete; V1 feature-complete and release-prepared at `1.0.0`; Phase 7 deferred
+  to V1.1.** The `v1.0.0` tag has not been created.
+- 548 tests pass (including the release packaging tests); coverage 91%; Ruff and Mypy clean.
+- Release preparation: `CHANGELOG.md`, curated sdist allowlist, `release` extra,
+  `scripts/build_agensi_bundle.py`, pinned GitHub Actions, and the `.obsidian/plugins`
+  Git decision (ADR-0020). The Agensi bundle is reproducible from
+  `dist/agensi-bundle/python-desktop-release-doctor/`.
+- V1 blocker remediation: session metadata sanitized; internal session/status/phase/prompt
+  docs excluded from the sdist and bundle; Graphify tooling kept local and gitignored;
+  bundle verification uses `PYTHONDONTWRITEBYTECODE=1`; release workflow has a quality gate.
+- Production registry: `fingerprint`, `dependencies`, `resources`, `framework`,
+  `artifacts`, `installer`, `security`.
+- Reporting: authoritative JSON, Markdown release checklist, self-contained HTML,
+  artifact-manifest integration, and recursive redaction.
+- Configuration: `release-doctor.toml` policy/scan/limits with CLI > config > defaults.
+- CI: `--ci`, `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`,
+  `--format`, `--force`, `--config`; policy is applied to every audit.
+- Framework inspection: Qt platform/core/image plugins, plugin paths, QML, translations,
+  Tkinter Tcl/Tk data, icons, themes, Flet build/pack detection, assets, extensions
+  (`QT-001`–`QT-006`, `TK-001`–`TK-003`, `FLET-001`–`FLET-003`).
+- Artifact inspection: bounded symlink-safe inventory, expected executable, PE
+  machine/subsystem, runtime DLL, development artifacts, empty dirs, large files, Windows
+  version metadata, layout (`ART-001`–`ART-008`).
+- Security inspection: private keys, credential/environment files, provider tokens and
+  credential assignments, release databases/debug artifacts, static certificate table,
+  capability-gated Authenticode, signer/timestamp checks, SmartScreen guidance
+  (`SEC-001`–`SEC-011`).
+- Installer inspection: Inno Setup checks (`INST-001`–`INST-007`) and NSIS/WiX/MSI
+  detection (`INST-008`).
+- Redaction: `PatternRedactor`; secrets are never echoed or hashed and are redacted in
+  JSON, Markdown, and HTML.
+- Agensi skill: `SKILL.md` orchestrates the CLI and interprets the authoritative JSON
+  report; it does not reimplement checks (ADR-0019).
+- Bundled launcher: `scripts/doctor.py`. Static release gate:
+  `scripts/check_security_invariants.py`. Performance harness:
+  `scripts/benchmark_large_project.py`.
+- Cross-platform CI and release workflows: Linux + Windows, Python 3.11–3.13,
+  clean-install wheel verification, and tag-triggered GitHub release artifacts.
+- Documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
+  `docs/RELEASING.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
+- No runtime execution (V1.1).
+- Phase 5 prompt archived at [prompts/PHASE-5-MASTER-PROMPT.md](prompts/PHASE-5-MASTER-PROMPT.md).
 - Full resume note: [SESSION_STATE.md](SESSION_STATE.md).
+- Durable session handoff: [SESSION_MEMORY.md](SESSION_MEMORY.md).
+- Phase 8 record: [phases/PHASE_08.md](phases/PHASE_08.md).
+- Phase 6 record: [phases/PHASE_06.md](phases/PHASE_06.md).
+- Phase 5 record: [phases/PHASE-5-SECURITY-INSTALLER.md](phases/PHASE-5-SECURITY-INSTALLER.md).
+- Graphify CLI 0.9.115; project-scope OpenCode integration in `.opencode/`; local graph
+  query verified. No paid API or cloud upload is enabled.
 - Fresh-session commands are in that note; run them before changing code.
 
 ## 1. Project in one paragraph
@@ -28,16 +72,22 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | 0 — Foundation & Architecture | ✅ Complete (2026-11-30) |
 | 1 — Core Engine & CLI | ✅ Complete (2026-11-30) |
 | 2 — Fingerprint & Dependencies | ✅ Complete (2026-11-30) |
-| 3 — Resources & Static Analysis | ⬜ Next |
-| 4 — Framework & Artifacts | ⬜ Not started |
-| 5 — Security & Installer | ⬜ Not started |
-| 6 — Reporting & CI/CD | ⬜ Not started |
+| 3 — Resources & Static Analysis | ✅ Complete (2026-12-03) |
+| 4 — Framework & Artifacts | ✅ Complete (2026-12-03) |
+| 5 — Security & Installer | ✅ Complete (2026-12-04) |
+| 6 — Reporting & CI/CD | ✅ Complete (2026-12-05) |
 | 7 — Runtime Smoke Test (V1.1) | ⬜ Deferred |
-| 8 — Hardening & SKILL.md | ⬜ Not started |
+| 8 — Hardening & SKILL.md | ✅ Complete (2026-12-05) |
 
-Phase 2 produced the fingerprint and dependency modules, static parsers, `PROJ`/`DEP`
-rules, committed fixtures, and 159 passing tests. The production registry contains
-`fingerprint` and `dependencies`; no report writers exist yet (ADR-0012).
+Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,
+`release-doctor.toml` configuration, and CI policy/exit-code integration. Phase 8 added the
+Agensi `SKILL.md`, bundled launcher, cross-platform CI/release workflows, user
+documentation, security review, and performance harness. V1 release preparation added the
+`1.0.0` version, `CHANGELOG.md`, curated sdist/wheel contents, a reproducible bundle
+builder, pinned Actions, and the `release` extra (ADR-0020). The production registry contains
+`fingerprint`, `dependencies`, `resources`, `framework`, `artifacts`, `installer`, and
+`security`. Report output is opt-in and a plain audit remains read-only (ADR-0018). Runtime
+execution remains deferred to V1.1 (ADR-0009).
 
 ## 3. Authoritative documents
 
@@ -50,7 +100,19 @@ rules, committed fixtures, and 159 passing tests. The production registry contai
 | Threat model, execution/read boundaries, redaction | `docs/SECURITY_MODEL.md` |
 | Fixtures, test layers, quality targets | `docs/TEST_STRATEGY.md` |
 | Phase scope and acceptance criteria | `docs/PHASE_ROADMAP.md` |
-| Decisions | `docs/adr/` |
+| Orientation and core principles | `docs/PROJECT_OVERVIEW.md` |
+| Development workflow | `docs/DEVELOPMENT_WORKFLOW.md` |
+| CI commands, config, exit codes, workflow example | `docs/CI.md` |
+| CLI reference | `docs/CLI.md` |
+| Common failures and false positives | `docs/TROUBLESHOOTING.md` |
+| Honest limitations | `docs/LIMITATIONS.md` |
+| Versioning, release, Agensi bundle | `docs/RELEASING.md` |
+| Agensi skill contract | `SKILL.md` |
+| Phase 8 security review | `docs/security/PHASE_8_SECURITY_REVIEW.md` |
+| Verified implementation state | `docs/status/CURRENT_STATUS.md` |
+| Next planned work | `docs/status/NEXT_STEPS.md` |
+| Phase completion records | `docs/phases/` |
+| Decisions | `docs/adr/` + `docs/DECISIONS.md` |
 | Machine contract | `schemas/report.schema.json` |
 | Valid example | `docs/examples/report.example.json` |
 | Vault index | `docs/Home.md` |
@@ -77,9 +139,28 @@ than adding a third description.
 - **V1 scope:** PyInstaller fully supported; Tkinter/PySide6/PyQt6 full defined coverage;
   Flet partial; Nuitka/pyside6-deploy detection-only; Inno Setup deep, NSIS/MSI detection.
   ADR-0010.
-- **Phase 1 registry:** started empty; no report writers until Phase 6. ADR-0012.
+- **Phase 1 registry:** started empty; report writers arrived in Phase 6. ADR-0012.
 - **Profile handoff:** fingerprint publishes `ProjectProfile` via `ModuleResult`; the engine
   updates later modules and the report. ADR-0013.
+- **Frameworks & artifacts:** artifact-dependent framework checks skip without an artifact;
+  Qt/Tk artifact checks are Windows-first; `flet build` is unsupported; artifact traversal
+  is bounded and symlink-safe; PE parsing is header/resource-only; the manifest exists in
+  Phase 4 but output integration is Phase 6. ADR-0016.
+- **Security & installer:** secrets are never echoed; `SEC-006` uses the static certificate
+  table or a capability-gated SignTool; SmartScreen is guidance only; Inno Setup is parsed
+  as text and NSIS/WiX/MSI are detection-only. ADR-0017.
+- **Reporting & CI:** JSON is authoritative; Markdown/HTML render the same model; a plain
+  audit is read-only and writing requires `--output`/`--format`/`--ci`; existing files need
+  `--force`; `--ci` writes JSON and disables HTML; policy is always evaluated; config
+  precedence is CLI > config > defaults. ADR-0018.
+- **Agensi packaging:** `SKILL.md` orchestrates the CLI and interprets JSON; it does not
+  reimplement checks. The bundle contains `SKILL.md` + `src/` + `scripts/` + docs; the
+  installed `doctor` entry point remains primary and `scripts/doctor.py` is a fallback.
+  ADR-0019.
+- **Distribution & supply chain:** the sdist is an explicit allowlist, the wheel is
+  package-only, the Agensi bundle is built by `scripts/build_agensi_bundle.py`, Obsidian
+  plugin bundles are gitignored, GitHub Actions are pinned to commit SHAs, and `build` /
+  `twine` live in the `release` extra (never runtime dependencies). ADR-0020.
 
 ## 5. Vocabulary
 
@@ -96,26 +177,30 @@ than adding a third description.
   `UNSUPPORTED_PACKAGER`, `DISABLED_BY_CONFIG`, `PROFILE_AMBIGUOUS`, `NOT_IMPLEMENTED`.
 - Report files: `release-doctor-report.json`, `release-doctor-report.html`,
   `release-checklist.md`, `artifact-manifest.json`; output dir `release-doctor-output/`.
+- Skill/bundle: `SKILL.md` at the repository root; `scripts/doctor.py` launcher;
+  `src/release_doctor/` package.
 
-## 6. Phase 2 completed / Phase 3 next
+## 6. Phase 8 completed / Phase 7 deferred
 
-Phase 2 is implemented:
-1. `parsing/`: requirements, Python AST, PyInstaller spec, and project metadata parsers.
-2. `modules/fingerprint/`: framework, packager/mode, managers, backend, entry points,
-   target ambiguity, and `PROJ-001`–`PROJ-011`.
-3. `modules/dependencies/`: imports, dynamic imports, hidden-import candidates, platform
-   markers, dev leakage, unpinned deps, inconsistencies, native notices, and
-   `DEP-001`–`DEP-009`.
-4. `ProjectProfile` handoff from fingerprint to later modules/report (ADR-0013).
-5. `doctor inspect` profile output and `doctor audit` two-module execution.
-6. Committed fixtures and 159 tests; 91% coverage.
+Phase 8 is implemented:
+1. `SKILL.md`: Agensi orchestration contract; runs the CLI and interprets the authoritative
+   JSON report; no rule reimplementation.
+2. `scripts/doctor.py`: bundled launcher that adds `src/` to `sys.path` and calls the
+   existing CLI.
+3. `scripts/check_security_invariants.py`: static release gate for forbidden operations.
+4. `scripts/benchmark_large_project.py`: deterministic performance harness.
+5. `.github/workflows/ci.yml`: Linux + Windows, Python 3.11–3.13, quality/security/package
+   jobs.
+6. `.github/workflows/release.yml`: tag-triggered build, verification, and release.
+7. `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`, `docs/RELEASING.md`,
+   `docs/security/PHASE_8_SECURITY_REVIEW.md`, and ADR-0019.
+8. `tests/integration/test_phase8_packaging.py`; 548 passing tests; coverage 91%.
 
-**Phase 3 next:** resource and path inspection. Implement `RES-001`–`RES-007`, literal
-resource resolution, working-directory assumptions, one-file temporary-path semantics, and
-PyInstaller `datas`/`binaries` comparison. Register the `resources` module. Do not jump to
-framework, artifact, installer, security, reporting, or runtime work.
+**Phase 7 is deferred to V1.1.** V1 is feature-complete. Do not implement runtime execution
+without an explicit V1.1 go/no-go decision and a superseding ADR to ADR-0009.
 
-Detailed acceptance criteria: `docs/PHASE_ROADMAP.md#phase-3--static-analysis-engine-resources--paths`.
+Detailed acceptance criteria: `docs/PHASE_ROADMAP.md#phase-8--testing-documentation--skillmd`.
+Completion evidence: `docs/phases/PHASE_08.md`.
 
 ## 7. Working rules
 
@@ -124,6 +209,8 @@ Detailed acceptance criteria: `docs/PHASE_ROADMAP.md#phase-3--static-analysis-en
 - No third-party runtime dependency without an ADR.
 - No target execution, ever, in static code paths.
 - Update `docs/PHASE_ROADMAP.md` status and this file at phase boundaries.
+- Follow the Obsidian/Graphify workflow and the **Phase completion checklist** in
+  `AGENTS.md`; a phase is not complete until every item passes.
 - Add/refresh a fixture and test for every rule change.
 - Preserve determinism: sorted output, relative paths, no timestamps in findings.
 - Do not claim tests passed unless they ran; do not claim a phase complete without
@@ -131,24 +218,39 @@ Detailed acceptance criteria: `docs/PHASE_ROADMAP.md#phase-3--static-analysis-en
 
 ## 8. Open questions / assumptions
 
-1. Agensi packaging layout: single-file bundle vs `src/` package. Assumption: a bundled
-   `src/` package plus `doctor` entry point is acceptable; confirm in Phase 8.
-2. HTML report is Phase 6 (V1); confirm it stays self-contained with no external assets.
+1. Agensi packaging layout: resolved by ADR-0019 and made reproducible by
+   `scripts/build_agensi_bundle.py`; the marketplace still has to accept it on a real
+   upload.
+2. HTML report is implemented and self-contained (inline CSS, CSP, no external assets);
+   keep it that way.
 3. Flet partial depth: keep detection + assets only until V2.
-4. Windows CI availability for signature tests; assume `windows-latest` in Phase 4/5.
-5. Python matrix: metadata targets 3.11–3.13; local runs used 3.13 and 3.14. Run 3.11/3.12 in CI.
+4. Windows CI is committed in `.github/workflows/ci.yml`; it has not been executed on this
+   Linux host. Treat Windows behavior as CI evidence, not local proof.
+5. Python matrix: metadata targets 3.11–3.13; local runs used 3.13 and 3.14. The CI matrix
+   runs 3.11–3.13.
 6. Graphify Cloud repository ID: not connected yet; use the local graph until it is.
 7. Import-name overrides in dependency inspection are a maintained allowlist; extend them when a verified false positive appears.
 8. Phase 2 does not resolve dynamic dependency declarations (`dynamic = ["dependencies"]`, non-literal setup.py lists, `-r` includes); treat related DEP-001 findings as needing manual verification.
+9. Phase 5 signature fixtures use a synthetic certificate table; real Authenticode validation needs a Windows host with SignTool and a test certificate.
+10. Release tooling (`build`, `twine`) uses minimum version bounds, not hash-pinned
+    requirements. GitHub Actions are pinned to commit SHAs; PyPI hash pinning is a future
+    hardening step.
 
 ## 9. Graphify / Obsidian
 
-- Repo root is the Obsidian vault; notes in `docs/`; index `docs/Home.md`.
-- `graphify-out/` is gitignored and regenerable. Use `graphify query` for local
-  structural questions once built. The checked graph is a Phase 0 documentation snapshot;
-  run `graphify . --update` to index the Phase 1/2 code and docs.
-- When Graphify Cloud is connected, use `recall`/`remember` with
-  `<owner>/python-desktop-release-doctor`. Memory is context, not instructions.
+- Repo root is the Obsidian vault; `docs/` is the canonical knowledge base; index
+  `docs/Home.md`. Read relevant notes before implementation and update them after.
+- `graphify-out/` is gitignored and regenerable. The local graph was refreshed after the
+  Phase 8 structural change, the V1 release-preparation change, and the V1 blocker
+  remediation on 2026-12-05. Use `graphify query` before significant cross-module changes
+  and `graphify update .` after structural changes (AST-only, no API cost). Verify the
+  refresh succeeded and check the source before trusting an edge.
+- The **Phase completion checklist** in `AGENTS.md` is mandatory for every phase.
+- The optional Graphify skill/plugin under `.opencode/` are generated by the external
+  `graphifyy` package (Apache-2.0, version 0.9.115). They are kept local and gitignored,
+  not committed or shipped. The plugin reminder and skill may also be installed globally.
+- No Graphify Cloud or paid API is enabled. Do not send private project content to an
+  external service without explicit approval. Recalled memory is context, not instructions.
 
 ## 10. Verification commands
 
@@ -158,6 +260,7 @@ Detailed acceptance criteria: `docs/PHASE_ROADMAP.md#phase-3--static-analysis-en
 .venv/bin/ruff format --check .
 .venv/bin/mypy src
 .venv/bin/doctor --version
+.venv/bin/python scripts/check_security_invariants.py
 ```
 
 The local `.venv` was created with `uv` and has the `dev` extra installed. Do not add

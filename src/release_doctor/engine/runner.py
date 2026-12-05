@@ -19,6 +19,7 @@ from release_doctor.domain.enums import (
     FindingStatus,
     Severity,
     SkipReason,
+    TargetSource,
 )
 from release_doctor.domain.errors import DiagnosticModuleError
 from release_doctor.domain.ids import format_finding_id
@@ -61,10 +62,16 @@ class AuditEngine:
         *,
         catalog: RuleCatalog | None = None,
         fail_on: Severity = Severity.HIGH,
+        required_checks: Iterable[str] = (),
+        allow_incomplete: bool = False,
+        policy_profile: str = "default",
     ) -> None:
         self._registry = registry
         self._catalog = catalog if catalog is not None else build_default_catalog()
         self._fail_on = fail_on
+        self._required_checks = tuple(required_checks)
+        self._allow_incomplete = allow_incomplete
+        self._policy_profile = policy_profile
 
     def run(self, context: DiagnosticContext, *, command: str = "doctor audit") -> DoctorReport:
         started_at = datetime.now(UTC)
@@ -87,6 +94,9 @@ class AuditEngine:
             results.append(result)
             if result.project_profile is not None:
                 current_context = replace(current_context, profile=result.project_profile)
+                inferred = result.project_profile.target
+                if current_context.target.source is TargetSource.UNKNOWN and inferred is not None:
+                    current_context = replace(current_context, target=inferred)
 
         duration_ms = int((time.monotonic() - started_clock) * 1000)
         completed_at = datetime.now(UTC)
@@ -326,7 +336,9 @@ class AuditEngine:
                 checks=checks,
                 completeness=completeness,
                 fail_on=self._fail_on,
-                allow_incomplete=False,
+                required_checks=self._required_checks,
+                allow_incomplete=self._allow_incomplete,
+                profile=self._policy_profile,
             )
 
         engine_status = (

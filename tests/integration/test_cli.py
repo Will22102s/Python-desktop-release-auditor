@@ -72,12 +72,13 @@ def test_inspect_target(project_dir: Path, capsys: pytest.CaptureFixture[str]) -
 def test_audit_runs_production_modules(
     project_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["audit", str(project_dir)]) == 0
+    assert main(["audit", str(project_dir)]) == 1
     output = capsys.readouterr().out
-    assert "2 registered" in output
+    assert "7 registered" in output
     assert "Audit status:" in output
     assert "Project release readiness:" in output
-    assert "Phase 2" in output
+    assert "Release policy: FAIL" in output
+    assert "Static audit only" in output
 
 
 def test_audit_accepts_artifact_and_installer(
@@ -98,7 +99,7 @@ def test_audit_accepts_artifact_and_installer(
                 str(installer),
             ]
         )
-        == 0
+        == 1
     )
     assert "Project release readiness:" in capsys.readouterr().out
 

@@ -1,0 +1,24 @@
+# Graphify indexing exclusions.
+# Keep local caches, generated output, virtual environments, and tooling state out of the
+# knowledge graph. Hand-written project notes in docs/ are intentionally indexed.
+
+.git/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+build/
+dist/
+release-doctor-output/
+graphify-out/
+.obsidian/
+.opencode/

@@ -1,8 +1,8 @@
 # Product Specification — Python Desktop Release Doctor
 
-- **Status:** Phase 0 baseline (authoritative for product scope)
-- **Version:** 0.1
-- **Date:** 2026-11-30
+- **Status:** Phase 8 implemented; V1 feature-complete (authoritative for product scope)
+- **Version:** 0.3
+- **Date:** 2026-12-05
 - **Owner:** Product / Lead Architect
 - **Related:** [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md)
 
@@ -68,12 +68,17 @@ Primary audience: developers who **already have a working application** and need
 ## 4. Product features (V1)
 
 ### 4.1 Project fingerprinting
-- Identify project name, root, and entry-point candidates.
-- Detect Python version requirements.
-- Detect dependency manager, build backend, and desktop packager as **separate** concepts.
-- Detect framework and packaging mode with evidence and confidence.
-- Detect target platform and architecture, or report that it is unknown.
-- Report ambiguity instead of arbitrarily picking a winner.
+- Identify project name, version, root, structure, and ranked entry-point candidates.
+- Detect declared Python requirements and the local project interpreter separately from
+  the interpreter running the audit.
+- Detect dependency manager, build backend, and desktop packager as **separate** concepts,
+  each with evidence and confidence.
+- Detect frameworks and packaging mode with evidence, confidence, and alternative
+  candidates.
+- Detect host facts and infer a target platform only from project evidence; otherwise
+  report the target as unknown.
+- Report ambiguity, conflicts, scan limits, skipped files, and parse errors instead of
+  arbitrarily picking a winner or silently truncating analysis.
 
 ### 4.2 Dependency inspection
 - Parse declared dependencies from supported metadata files.
@@ -118,14 +123,17 @@ Primary audience: developers who **already have a working application** and need
 ### 4.8 Reporting
 - JSON report for machines and CI (authoritative).
 - Markdown release checklist for humans.
-- Artifact manifest.
-- HTML executive report (Phase 6, V1).
+- Artifact manifest, written when an artifact is supplied and output is enabled.
+- Self-contained HTML executive report with inline CSS, escaping, and no external assets.
 - Deterministic ordering and stable finding identifiers.
+- Report output is opt-in (`--output`, `--format`, or `--ci`); a plain audit is read-only.
 
 ### 4.9 CI/CD integration
 - Noninteractive `doctor audit ... --ci`.
 - Severity threshold via `--fail-on`.
-- Required-check policy.
+- Required-check policy via `--required-check`.
+- `--allow-incomplete` for explicit best-effort audits.
+- `release-doctor.toml` configuration with CLI > config > defaults precedence.
 - Exit codes `0`–`3`.
 - Incomplete audits fail by default.
 
@@ -133,6 +141,13 @@ Primary audience: developers who **already have a working application** and need
 - Explicitly approved launch of a packaged executable.
 - Startup timeout, exit-code capture, stdout/stderr capture, crash detection.
 - Clearly labeled as a same-machine smoke test, not clean-machine validation.
+
+### 4.11 Agensi skill and packaging (V1)
+- `SKILL.md` orchestrates the CLI and interprets the authoritative JSON report.
+- The skill never reimplements a rule, invents a finding, or upgrades a heuristic.
+- The bundle contains `SKILL.md`, `src/release_doctor/`, `scripts/`, and the linked docs.
+- The installed `doctor` entry point is primary; `scripts/doctor.py` is a bundle fallback.
+- Cross-platform CI and a release workflow verify the package on Linux and Windows.
 
 ---
 
@@ -170,10 +185,22 @@ Primary audience: developers who **already have a working application** and need
 ### 5.4 Python project recognition
 
 Dependency/configuration files:
-`pyproject.toml`, `requirements.txt`, `requirements-dev.txt`, `setup.py`, `setup.cfg`, `Pipfile`, `Pipfile.lock`, `poetry.lock`, `uv.lock`.
+`pyproject.toml`, `requirements.txt`, `requirements-dev.txt`, `setup.py`, `setup.cfg`,
+`Pipfile`, `Pipfile.lock`, `poetry.lock`, `uv.lock`, `pdm.lock`, `tox.ini`,
+`.python-version`, `.tool-versions`, `*.spec`, `pysidedeploy.spec`, and
+`*.nuitka-project`.
 
 Build backends via `[build-system]`:
 Setuptools, Hatchling, Flit, Poetry Core, PDM, uv, custom backend declarations.
+
+Packager detection:
+PyInstaller, Nuitka, Flet, pyside6-deploy, Briefcase, cx_Freeze, PyOxidizer, and py2exe.
+Unsupported packagers are identified and reported as detection-only, never as a pass.
+
+Framework detection:
+Tkinter, PySide6, PyQt6, and Flet from declared dependencies and first-party static
+imports. Tests, documentation, virtual environments, build output, caches, and vendored
+trees are excluded from source evidence.
 
 Keep three concepts separate at all times:
 1. **Dependency manager** (Poetry, uv, pip-tools, Pipenv, PDM).
@@ -230,7 +257,12 @@ A project can use Poetry for dependencies, Setuptools as its build backend, and 
 
 ### Distribution
 - Agensi `SKILL.md` product with bundled Python utilities.
-- The CLI must also be usable standalone so the deterministic engine is independently valuable.
+- The bundle layout is `SKILL.md` + `src/release_doctor/` + `scripts/` + docs; the
+  installed `doctor` entry point remains the primary path. See
+  [ADR-0019](adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md) and
+  [RELEASING.md](RELEASING.md).
+- The CLI must also be usable standalone so the deterministic engine is independently
+  valuable.
 
 ---
 
@@ -278,13 +310,18 @@ Detailed phase scope and acceptance criteria: [PHASE_ROADMAP.md](PHASE_ROADMAP.m
 These are tracked as assumptions, not silently decided:
 
 1. Will buyers pay for a diagnostic-only product when packaging assistants exist?
-2. Does the Agensi packaging model require a single-file script layout, or can it bundle a `src/` package?
+2. ~~Does the Agensi packaging model require a single-file script layout, or can it bundle a
+   `src/` package?~~ Resolved by
+   [ADR-0019](adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md): bundle the
+   typed `src/` package plus a thin launcher. Confirm the marketplace accepts it on a real
+   upload.
 
 Resolved by ADRs (kept for context):
 - Flet depth: partial, per [ADR-0010](adr/ADR-0010-v1-scope-narrowing.md).
 - Runtime testing: V1.1 only, per [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
-- HTML report: V1, Phase 6.
+- HTML report: V1, implemented in Phase 6.
 - Installer depth: Inno Setup deep, NSIS/MSI detection-only in V1, per [ADR-0010](adr/ADR-0010-v1-scope-narrowing.md).
+- Agensi bundle layout and CLI orchestration: [ADR-0019](adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md).
 
 ---
 

@@ -17,6 +17,7 @@ class AuditOptions:
     verbose: bool = False
     debug: bool = False
     exclude_globs: tuple[str, ...] = ()
+    exclude_dirs: tuple[str, ...] = ()
 
 
 class Deadline:

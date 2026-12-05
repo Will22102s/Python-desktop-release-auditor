@@ -1,0 +1,8 @@
+[project]
+name = "PdmApp"
+version = "0.6.0"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pdm]
+distribution = false

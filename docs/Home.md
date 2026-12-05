@@ -4,22 +4,44 @@ Local diagnostic toolkit for auditing Python desktop applications before distrib
 
 ## Start here
 
+- [[AGENTS|Agent contract]] — mandatory workflow, Obsidian/Graphify rules, and the phase
+  completion checklist
+- [[PROJECT_OVERVIEW]] — one-page orientation
 - [[agent-context]] — persistent brief for agents
+- [[DEVELOPMENT_WORKFLOW]] — how to plan, implement, test, and document a change
 - [[SESSION_STATE]] — fresh-session resume snapshot
+- [[SESSION_MEMORY]] — durable session handoff and decisions
+
+## Status and phases
+
+- [[status/CURRENT_STATUS|Current status]] — verified implementation state
+- [[status/NEXT_STEPS|Next steps]] — V1.1 decision and maintenance work
+- [[phases/README|Phase records]] — completion records and short specifications
+- [[phases/PHASE_08|Phase 8 record]] — SKILL.md, CI, docs, and release completion
+- [[phases/PHASE_06|Phase 6 record]] — reporting and CI/CD completion
+- [[PHASE_ROADMAP]] — canonical phase order, scope, and acceptance criteria
+- [[CI|CI and automation guide]] — commands, config, exit codes, workflow example
+- [[RELEASING|Release checklist]] — versioning, release procedure, Agensi bundle layout
+- [[CHANGELOG|Changelog]] — release notes for V1
+
+## Canonical documents
+
 - [[PRODUCT_SPEC]] — vision, users, V1 scope, limitations
 - [[ARCHITECTURE]] — package layout, interfaces, execution lifecycle
-- [[PHASE_ROADMAP]] — phase status and acceptance criteria
-
-## Contracts
-
 - [[DIAGNOSTIC_RULES]] — severity, confidence, status, rule catalog, readiness
 - [[REPORT_SCHEMA]] — JSON report contract
 - [[SECURITY_MODEL]] — execution/read boundaries, redaction
 - [[TEST_STRATEGY]] — fixtures, test layers, quality targets
+- [[CLI]] — commands, flags, targets, exit codes
+- [[TROUBLESHOOTING]] — common failures and false positives
+- [[LIMITATIONS]] — what the audit cannot prove
+- [[security/PHASE_8_SECURITY_REVIEW|Phase 8 security review]] — acceptance evidence
+- [[SKILL|SKILL.md]] — Agensi orchestration contract
 
 ## Decisions
 
-- [[adr/README|ADR index]]
+- [[DECISIONS]] — quick decision index
+- [[adr/README|ADR index]] — canonical Architecture Decision Records
 - [[adr/ADR-0001-python-version-baseline|0001 — Python baseline]]
 - [[adr/ADR-0002-modular-diagnostic-architecture|0002 — Modular architecture]]
 - [[adr/ADR-0003-static-inspection-by-default|0003 — Static inspection]]
@@ -33,14 +55,67 @@ Local diagnostic toolkit for auditing Python desktop applications before distrib
 - [[adr/ADR-0011-stdlib-first-dependency-policy|0011 — Stdlib-first]]
 - [[adr/ADR-0012-empty-phase1-production-registry|0012 — Phase 1 registry]]
 - [[adr/ADR-0013-fingerprint-profile-handoff|0013 — Profile handoff]]
+- [[adr/ADR-0014-fingerprint-evidence-scan-bounds-and-target-inference|0014 — Evidence, scan bounds & target inference]]
+- [[adr/ADR-0015-resource-path-resolution-and-static-pyinstaller-analysis|0015 — Resource paths & static PyInstaller analysis]]
+- [[adr/ADR-0016-framework-and-artifact-inspection-boundaries|0016 — Framework & artifact boundaries]]
+- [[adr/ADR-0017-security-and-installer-inspection-boundaries|0017 — Security & installer boundaries]]
+- [[adr/ADR-0018-reporting-configuration-and-ci-boundaries|0018 — Reporting, configuration & CI boundaries]]
+- [[adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration|0019 — Agensi skill packaging & CLI orchestration]]
+- [[adr/ADR-0020-distribution-packaging-and-release-supply-chain|0020 — Distribution packaging & release supply chain]]
+
+## Prompt archive
+
+- [[prompts/README|Prompt archive index]]
+- [[prompts/PHASE-2-MASTER-PROMPT|Phase 2 master prompt]]
+- [[phases/PHASE_03.md_O3|Phase 3 master prompt]]
+- [[prompts/PHASE-4-MASTER-PROMPT|Phase 4 master prompt]]
+- [[prompts/PHASE-5-MASTER-PROMPT|Phase 5 master prompt]]
+
+## Knowledge graph
+
+Graphify builds a local code graph in `graphify-out/` (gitignored, regenerable). Query it
+before broad code exploration:
+
+```bash
+graphify query "how does the fingerprint module publish the project profile?"
+graphify path "FingerprintModule" "ProjectProfile"
+graphify explain "DiagnosticModule"
+```
+
+Query before significant cross-module changes and refresh after structural changes with
+`graphify update .` (AST-only, no API cost). Verify the refresh succeeded. Read
+`graphify-out/GRAPH_REPORT.md` only for broad architecture context. The graph is a map,
+not proof: check the actual source before changing behavior. Query/refresh is mandatory
+per [[AGENTS]]; no paid API or cloud upload is enabled.
 
 ## Current status
 
 - Phase 0 complete (2026-11-30).
 - Phase 1 complete (2026-11-30): package, engine, registry, CLI, 108 tests.
-- Phase 2 complete (2026-11-30): fingerprint, dependencies, parsers, 159 tests.
-- Next: Phase 3 — Static Analysis Engine (Resources & Paths).
-- No report writers yet (Phase 6).
+- Phase 2 complete (2026-11-30): fingerprint evidence/confidence, target inference,
+  dependency inspection, parsers, 196 tests.
+- Phase 3 complete (2026-12-03): resource/path inspection, PyInstaller static config, safe
+  archive listing, Inno groundwork, 282 tests; ADR-0015.
+- Phase 4 complete (2026-12-03): framework deployment checks, artifact inspection, PE
+  headers, artifact manifest, 378 tests; ADR-0016.
+- Phase 5 complete (2026-12-04): secret detection/redaction, Authenticode facts, Inno
+  Setup checks, NSIS/WiX/MSI detection; ADR-0017.
+- Phase 6 complete (2026-12-05): JSON/Markdown/HTML reports, artifact manifest integration,
+  `release-doctor.toml`, CI policy and exit codes, 511 tests; ADR-0018.
+- Phase 8 complete (2026-12-05): Agensi `SKILL.md`, bundled launcher, cross-platform
+  CI/release workflows, user documentation, security review, performance harness, 538 tests;
+  ADR-0019. V1 release preparation raised the suite to 548 tests.
+- Phase 7 deferred to V1.1 (runtime smoke test; ADR-0009). V1 is feature-complete.
+- V1 release prepared (2026-12-05): version `1.0.0`, curated sdist, `CHANGELOG.md`,
+  reproducible Agensi bundle, pinned Actions, and release tooling declared; ADR-0020;
+  548 tests. The `v1.0.0` tag has not been created.
+- V1 blocker remediation (2026-12-05): session metadata sanitized; internal docs excluded
+  from public artifacts; Graphify tooling kept local; bundle bytecode eliminated; release
+  workflow quality gate added; licensing decision documented.
+- Internal session/status/phase/prompt notes are maintainer records; they are excluded from
+  the published sdist and Agensi bundle.
+- Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make
+  Obsidian and Graphify synchronization mandatory for every phase.
 
 ## Quick facts
 
@@ -52,3 +127,5 @@ Local diagnostic toolkit for auditing Python desktop applications before distrib
 - Runtime dependencies: none
 - Primary target: Windows x64, PyInstaller
 - Frameworks: Tkinter, PySide6, PyQt6 (full defined coverage); Flet (partial)
+- Skill: `SKILL.md` orchestrates the CLI; it does not reimplement checks
+- Version: `1.0.0` (release prepared; tag not yet created)

@@ -24,11 +24,14 @@ def build_parser() -> argparse.ArgumentParser:
         prog="doctor",
         description=(
             "Audit Python desktop applications before distribution. "
-            "Phase 1 provides the engine, module contract, and CLI foundation."
+            "Fingerprinting, dependency inspection, resource/path inspection, framework "
+            "deployment inspection, release-artifact inspection, installer inspection, and "
+            "security inspection are available. JSON, Markdown, and HTML reports can be "
+            "written with --output, --format, or --ci."
         ),
         epilog=(
-            "Diagnostic checks arrive in later phases. "
-            "Phase 1 audits report INCOMPLETE status and never claim release readiness."
+            "An audit is not a clean-machine guarantee. "
+            "Incomplete coverage is reported instead of being treated as a pass."
         ),
     )
     parser.add_argument(
@@ -40,13 +43,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     inspect_parser = subparsers.add_parser(
         "inspect",
-        help="Validate a project path (fingerprinting arrives in Phase 2).",
+        help="Fingerprint a project without running diagnostics.",
     )
     inspect_parser.add_argument("path", help="Project directory to inspect.")
     inspect_parser.add_argument(
         "--target",
         default=None,
-        help="Target platform id, for example windows-x64.",
+        help="Target platform id, for example windows-x64. Overrides inference.",
+    )
+    inspect_parser.add_argument(
+        "--exclude",
+        default=None,
+        help="Comma-separated directory names to skip during source scanning.",
+    )
+    inspect_parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Show detection evidence and per-candidate details.",
+    )
+    inspect_parser.add_argument(
+        "--config",
+        default=None,
+        help="Path to release-doctor.toml (defaults to auto-discovery).",
     )
 
     audit_parser = subparsers.add_parser(
@@ -57,12 +76,12 @@ def build_parser() -> argparse.ArgumentParser:
     audit_parser.add_argument(
         "--artifact",
         default=None,
-        help="Optional release artifact directory (validated, not inspected in Phase 1).",
+        help="Optional release artifact directory to inspect.",
     )
     audit_parser.add_argument(
         "--installer",
         default=None,
-        help="Optional installer file (validated, not inspected in Phase 1).",
+        help="Optional Inno Setup .iss script (or NSIS/WiX/MSI input for detection only).",
     )
     audit_parser.add_argument(
         "--target",
@@ -74,6 +93,57 @@ def build_parser() -> argparse.ArgumentParser:
         "--verbose",
         action="store_true",
         help="Enable verbose output.",
+    )
+    audit_parser.add_argument(
+        "--ci",
+        action="store_true",
+        help=("Non-interactive CI mode: write the JSON report. HTML generation is disabled."),
+    )
+    audit_parser.add_argument(
+        "--fail-on",
+        default=None,
+        choices=("critical", "high", "medium", "low", "info"),
+        help="Minimum finding severity that fails the release policy (default: high).",
+    )
+    audit_parser.add_argument(
+        "--required-check",
+        action="append",
+        default=None,
+        metavar="RULE_ID",
+        help="Rule ID that must not fail, skip, or error. Repeatable.",
+    )
+    audit_parser.add_argument(
+        "--allow-incomplete",
+        action="store_true",
+        help="Allow an incomplete audit to pass the release policy (still reported as incomplete).",
+    )
+    audit_parser.add_argument(
+        "--output",
+        default=None,
+        help="Directory for report files (default: release-doctor-output/ in the project).",
+    )
+    audit_parser.add_argument(
+        "--format",
+        default=None,
+        choices=("json", "markdown", "html", "all"),
+        help=(
+            "Report formats to write. JSON is authoritative. Default: all, or json in --ci mode."
+        ),
+    )
+    audit_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite existing report files in the output directory.",
+    )
+    audit_parser.add_argument(
+        "--exclude",
+        default=None,
+        help="Comma-separated directory names to skip during source scanning.",
+    )
+    audit_parser.add_argument(
+        "--config",
+        default=None,
+        help="Path to release-doctor.toml (defaults to auto-discovery).",
     )
 
     rules_parser = subparsers.add_parser(

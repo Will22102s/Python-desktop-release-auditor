@@ -1,0 +1,201 @@
+# Phase 8 — Testing, Documentation & SKILL.md
+
+- **Status:** ✅ Complete (2026-12-05)
+- **Canonical scope:** [PHASE_ROADMAP](../PHASE_ROADMAP.md#phase-8--testing-documentation--skillmd)
+- **Depends on:** Phases 1–6 (complete). Phase 7 remains deferred to V1.1 by
+  [ADR-0009](../adr/ADR-0009-runtime-test-separation.md).
+- **Rules added:** none. Phase 8 hardens the release and packages it; it does not add a
+  diagnostic domain or renumber rules.
+- **ADR:** [ADR-0019](../adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md)
+
+> `docs/phases/PHASE_08.md` did not exist. This specification is derived from the
+> authoritative roadmap, [TEST_STRATEGY](../TEST_STRATEGY.md#10-quality-targets),
+> [SECURITY_MODEL](../SECURITY_MODEL.md#11-security-acceptance-criteria),
+> [PRODUCT_SPEC](../PRODUCT_SPEC.md#7-commercial-positioning), and
+> [ADR-0009](../adr/ADR-0009-runtime-test-separation.md). The roadmap remains the source
+> of truth for scope and acceptance.
+
+## Objectives
+
+Harden the V1 release and package it for Agensi distribution without adding a diagnostic
+domain, weakening static-only inspection, or introducing runtime execution.
+
+## Required features
+
+1. **Cross-platform CI.** Windows and Linux, Python 3.11–3.13, with lint, format, type
+   checking, tests, and a clean-install smoke test.
+2. **Release workflow and artifacts.** Build sdist/wheel, install the wheel in a clean
+   virtual environment, and verify the `doctor` entry point.
+3. **User documentation.** Final `README.md`, `docs/CLI.md`, `docs/TROUBLESHOOTING.md`,
+   and `docs/LIMITATIONS.md`.
+4. **`SKILL.md`.** An Agensi skill that orchestrates the CLI and interprets the
+   authoritative JSON report. It must not reimplement checks, invent findings, or upgrade
+   a heuristic into a confirmed defect.
+5. **Bundled scripts layout.** A launcher that works from a bundle without installation,
+   alongside the normal `doctor` console script.
+6. **Performance pass.** A deterministic large-project generator and a recorded benchmark.
+7. **Security review.** Map every acceptance criterion in
+   [SECURITY_MODEL.md §11](../SECURITY_MODEL.md#11-security-acceptance-criteria) to
+   executable evidence and review the new Phase 8 surface.
+8. **Versioning and release checklist.** A documented version policy, release checklist,
+   and Agensi bundle layout.
+
+## Architecture requirements
+
+- Reuse the existing package, CLI, engine, reporting, and schema. Do not duplicate the
+  finding model or rule catalog.
+- `SKILL.md` invokes the CLI; it must not contain a second implementation of any rule.
+- The bundled launcher (`scripts/doctor.py`) only bootstraps `src/` and calls the existing
+  CLI `main()`. It performs no target execution and no network access.
+- CI and release workflows use the repository's own commands; they do not add runtime
+  dependencies to the package.
+- Runtime smoke testing remains out of scope. `doctor audit` still never launches an
+  executable, installer, or target code.
+- Version is read from `src/release_doctor/version.py`; the report schema version is
+  independent (`1.0`).
+
+## Acceptance criteria
+
+- Full test matrix committed for Windows and Linux, Python 3.11–3.13. The local Linux run
+  is `538 passed`; Windows/3.11/3.12 are CI evidence once the workflow runs, not local
+  claims.
+- Quality targets in [TEST_STRATEGY.md §10](../TEST_STRATEGY.md#10-quality-targets) met or
+  deviations documented.
+- `SKILL.md` examples produce the documented CLI behavior.
+- No unsupported claim appears in the skill, README, or release documentation.
+- Install from a clean environment works (wheel install in a fresh virtual environment).
+- The security acceptance checklist is complete and reviewed.
+- Existing Phase 0–6 behavior remains intact; the full test suite, Ruff, Ruff format, and
+  Mypy pass.
+
+## Explicit exclusions
+
+- Runtime launch or smoke testing (Phase 7 / V1.1; ADR-0009 remains in force).
+- New diagnostic rules, new packagers, or new framework depth.
+- Signing, timestamping, installer compilation, or application packaging.
+- PyPI publication, hosted dashboards, telemetry, network calls, or cloud upload.
+- macOS deep artifact checks and V2/V3 platform support.
+- Changing the report schema or rule catalog version.
+
+## Resolved ambiguities
+
+| Question | Decision |
+|---|---|
+| Agensi layout: single file or bundled package? | Bundle the typed `src/release_doctor/` package plus a thin `scripts/doctor.py` launcher. The installed `doctor` entry point remains the primary path. See ADR-0019. |
+| Where does `SKILL.md` live? | Repository root, next to `README.md`, so the Agensi bundle root contains the skill contract. |
+| Does the skill reimplement checks? | No. It runs the CLI and interprets JSON. The engine is the only source of findings. |
+| How is performance measured? | A deterministic generator plus a repeatable timing script. Results are recorded as local evidence, not as a CI gate. |
+| How is the security review evidenced? | A checklist mapping each criterion to an existing test or source control, plus a static invariant scanner. |
+| Does Phase 8 bump the version? | The release manager bumps `version.py` and tags the release when the working tree is committed. This phase documents the policy and checklist; it does not fabricate a release tag. |
+
+## Implementation
+
+- `.github/workflows/ci.yml`: Linux + Windows, Python 3.11–3.13, lint, format, type check,
+  tests, security invariants, CLI smoke tests, a static audit smoke test, a dedicated
+  security job, and a clean-install package job.
+- `.github/workflows/release.yml`: tag-triggered sdist/wheel build, `twine check`,
+  Windows/Linux wheel verification, and GitHub release publication.
+- `scripts/doctor.py`: bundled launcher that adds `src/` to `sys.path` and calls the
+  existing CLI `main()`.
+- `scripts/check_security_invariants.py`: static release gate for `shell=True`,
+  `os.system`, `eval`, `exec`, `pickle.load`, network imports, unexpected `subprocess`
+  use, and a V1 `runtime/` package.
+- `scripts/benchmark_large_project.py`: deterministic large-project generator and timing
+  harness. The generated project is never imported or executed.
+- `SKILL.md`: Agensi orchestration contract. It runs the CLI, reads the authoritative JSON
+  report, quotes findings, and forbids inventing or upgrading findings.
+- `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`, and
+  `docs/RELEASING.md`: user-facing reference, failure guidance, honest limitations, and the
+  release/bundle checklist.
+- `docs/security/PHASE_8_SECURITY_REVIEW.md`: acceptance-criterion evidence map and
+  Phase 8 surface review.
+- `docs/adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md`: bundle layout and
+  orchestration decision.
+- `tests/integration/test_phase8_packaging.py`: launcher, skill structure, CI/release
+  workflow, document-link, security-invariant, and benchmark tests.
+- Updated `README.md`, `docs/Home.md`, `docs/PHASE_ROADMAP.md`,
+  `docs/TEST_STRATEGY.md`, `docs/ARCHITECTURE.md`, `docs/PRODUCT_SPEC.md`,
+  `docs/PROJECT_OVERVIEW.md`, `docs/CI.md`, `docs/SECURITY_MODEL.md`,
+  `docs/status/CURRENT_STATUS.md`, `docs/status/NEXT_STEPS.md`,
+  `docs/SESSION_STATE.md`, `docs/SESSION_MEMORY.md`, `docs/agent-context.md`, `AGENTS.md`,
+  `docs/DECISIONS.md`, `docs/adr/README.md`, and `docs/phases/README.md`.
+
+## Verification evidence
+
+Local Linux host, 2026-12-05:
+
+```text
+.venv/bin/python -m pytest -q
+538 passed in 2.70s
+
+.venv/bin/python -m pytest --cov=release_doctor --cov-report=term
+TOTAL 6704 statements, 587 missed, 91%
+
+.venv/bin/ruff check .
+All checks passed!
+
+.venv/bin/ruff format --check .
+192 files already formatted
+
+.venv/bin/mypy src
+Success: no issues found in 68 source files
+
+.venv/bin/doctor --version
+doctor 0.1.0
+
+.venv/bin/python scripts/check_security_invariants.py
+security invariants: OK (68 source files; subprocess allowlist: parsing/authenticode.py)
+```
+
+Clean-install and packaging evidence:
+
+```text
+python3 -m venv /tmp/rd-clean
+/tmp/rd-clean/bin/python -m pip install .
+/tmp/rd-clean/bin/doctor --version
+doctor 0.1.0
+/tmp/rd-clean/bin/doctor audit tests/fixtures/projects/healthy_resources \
+  --target windows-x64 --ci --output /tmp/rd-clean-report \
+  --allow-incomplete --fail-on critical
+exit 0; report written
+
+python -m build --outdir /tmp/rd-dist .
+python -m twine check /tmp/rd-dist/*
+PASSED wheel; PASSED sdist
+
+.venv/bin/python scripts/doctor.py audit tests/fixtures/projects/healthy_resources \
+  --target windows-x64 --ci --output /tmp/rd-launcher-report \
+  --allow-incomplete --fail-on critical
+exit 0; release-doctor-report.json written
+```
+
+Workflow syntax was parsed with PyYAML: `ci.yml` jobs `package`, `quality`, `security`;
+`release.yml` jobs `build`, `publish`, `verify`.
+
+Performance evidence (synthetic project, wall clock includes process startup):
+
+```text
+500 modules, 200 resources, 3 repeats:
+  wall min 0.7875s, median 0.7960s, max 1.2973s; reported audit 633 ms
+
+2000 modules, 500 resources, 2 repeats:
+  wall min 2.2012s, median 2.2280s, max 2.2548s; reported audit 2002 ms
+```
+
+## Known limitations
+
+- Windows execution and Python 3.11/3.12 are CI matrix items, not verified on this Linux
+  host. The workflow matrix is committed; a local Linux run is not evidence for Windows
+  behavior.
+- The performance harness measures a synthetic project; real projects vary with file size,
+  parser complexity, and host capability.
+- The `expected.json` fixture-consolidation format in
+  [TEST_STRATEGY.md §3.3](../TEST_STRATEGY.md#33-fixture-contract) is not applied to every
+  fixture; the existing tests use inline assertions. This is a documented maintenance item,
+  not a coverage gap.
+- The Agensi bundle layout is a documented assumption until the marketplace format is
+  confirmed by a real upload.
+- The application version remains `0.1.0`; the release manager bumps it and creates the tag
+  when the release is cut. This phase does not fabricate a tag from an uncommitted tree.
+- Runtime behavior, clean-machine compatibility, and SmartScreen reputation remain out of
+  scope.

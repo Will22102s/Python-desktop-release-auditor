@@ -1,8 +1,8 @@
 # Diagnostic Rules — Python Desktop Release Doctor
 
-- **Status:** Phase 0 baseline (authoritative for finding semantics)
-- **Version:** 0.1
-- **Date:** 2026-11-30
+- **Status:** Phase 6 implemented (authoritative for finding semantics)
+- **Version:** 0.4
+- **Date:** 2026-12-05
 - **Related:** [PRODUCT_SPEC.md](PRODUCT_SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [SECURITY_MODEL.md](SECURITY_MODEL.md)
 
 > This document is the authoritative source for **severity, confidence, status, rule identifiers, evidence requirements, and readiness calculation**.
@@ -184,6 +184,43 @@ Legend: **P2** fingerprint/dependencies, **P3** resources/static analysis, **P4*
 | `RES-006` | Absolute development path found in source or configuration | `MEDIUM` | `HIGH` | P3 |
 | `RES-007` | Resource reference is dynamically constructed | `LOW` | `LOW` | P3 |
 
+#### 5.3.1 RES rule semantics (Phase 3)
+
+- **Resolution bases are explicit.** A reference is classified as relative to the project
+  root, the process working directory, the source file, `sys._MEIPASS`, the user home, the
+  interpreter executable, an absolute path, or dynamic. Only `relative`, `cwd`, and
+  `source_dir` references are checked for existence.
+- **`RES-001` requires a statically resolvable path.** A literal (or constant-folded) path
+  is resolved and checked. Absolute paths are never reported as missing because the target
+  machine is unknown; they are `RES-006` instead. Dynamic expressions are `RES-007`.
+- **Resource-like is narrower than “any string”.** A path must use a recognized
+  resource-loading API (`open`, `Path`, `Image.open`, Qt/Tk/pygame loaders, and similar) or
+  a resource/config suffix. A bare string literal is not a resource reference.
+- **`RES-002` is a heuristic warning.** Relative literals and `Path.cwd()` expressions may
+  work when the application is launched from the project directory and fail from a
+  shortcut or another working directory. `RES-002` is never `FAILED`.
+- **`RES-003` compares against statically visible `datas`.** A directory entry covers its
+  descendants; a glob or unresolved expression lowers confidence. `collect_*`, `Tree`, and
+  `glob` calls make coverage uncertain rather than proving absence.
+- **`RES-004` only applies to one-file builds.** A write to a `sys._MEIPASS` path in a
+  one-folder build is not reported. Unknown mode is `SKIPPED` (`PROFILE_AMBIGUOUS`).
+- **`RES-005` is an external config escape.** A configuration-like path that resolves
+  outside the project root (for example `../config.json`) is reported; a normal
+  per-user configuration path such as `Path.home()/...` is not.
+- **`RES-006` covers source and spec configuration.** Absolute `pathex`, `datas`,
+  `binaries`, entry scripts, runtime hooks, and source paths are reported. It never
+  becomes `RES-001`.
+- **`RES-007` is informational.** A computed path is recorded; no missing-file conclusion
+  is reached. It is never `FAILED`.
+
+Evidence requirements: file, line/column where available, the expression, the resolution
+base, the resolved project-relative path, and the relevant PyInstaller spec path. Spec
+expressions are bounded and never copied from a whole file.
+
+Known limitations: package data collected by custom hooks or build backends may not be
+visible; generated resources may not exist in the source tree; extensionless resources are
+recognized only through a recognized loader API and a path separator.
+
 ### 5.4 Framework inspection (`QT`, `TK`, `FLET`)
 
 | Rule | Title | Default severity | Default confidence | Phase |
@@ -201,6 +238,47 @@ Legend: **P2** fingerprint/dependencies, **P3** resources/static analysis, **P4*
 | `FLET-002` | Extension may be unsupported by `flet pack` | `MEDIUM` | `MEDIUM` | P4 |
 | `FLET-003` | Flet asset is not declared for packaging | `MEDIUM` | `MEDIUM` | P4 |
 
+#### 5.4.1 QT/TK/FLET rule semantics (Phase 4)
+
+- **Framework applicability.** Checks run only for a detected framework. An ambiguous
+  framework profile runs the relevant checks with `MEDIUM` confidence; the `PROJ-006`
+  ambiguity remains a coverage gap. No framework means `NOT_APPLICABLE`, not `PASSED`.
+- **Artifact dependency.** `QT-*` and `TK-*` checks require an inspected artifact. Without
+  `--artifact` they are `SKIPPED`/`INPUT_NOT_PROVIDED` and produce no missing-plugin or
+  missing-library finding.
+- **Windows-first.** V1 Qt and Tkinter artifact checks are defined for Windows targets. A
+  non-Windows target makes them `NOT_APPLICABLE`; they are not silently passed.
+- **QT-001** requires the platform plugin for the selected Windows target
+  (`qwindows.dll`/`qwindowsd.dll`). It is `FAILED`/`HIGH` only with an artifact, an
+  applicable Qt framework, and a first-party Qt import. A declared-only Qt dependency is
+  `SKIPPED`/`PROFILE_AMBIGUOUS`, not a missing-plugin finding.
+- **QT-002** requires a Qt core library (`Qt5Core.dll`/`Qt6Core.dll`). It is
+  `FAILED`/`HIGH` only with an artifact, an applicable Qt framework, and a first-party Qt
+  import.
+- **QT-003** is `NOT_APPLICABLE` when source has no literal Qt image-loading API. With
+  image usage and an artifact, a missing imageformats directory or common image plugin is
+  a `WARNING`/`MEDIUM`, not a confirmed failure.
+- **QT-004** checks literal `addLibraryPath`/`setLibraryPaths` values against the artifact.
+  Absolute development paths are a warning; they are never treated as a missing plugin.
+- **QT-005** checks literal QML loads. A QML file may be matched by relative path or
+  basename; absence is a `WARNING`/`MEDIUM`.
+- **QT-006** checks literal `.qm` files and locale-style `QTranslator.load` values. No
+  translation reference means `NOT_APPLICABLE`; absence is `WARNING`/`LOW`.
+- **TK-001** looks for Tcl/Tk data directories or shared libraries. Missing data is
+  `FAILED`/`HIGH`.
+- **TK-002** checks literal icon/photo references against the artifact. Missing files are
+  `FAILED`/`MEDIUM`; missing source files are already `RES-001`.
+- **TK-003** treats built-in Tk themes (`alt`, `classic`, `clam`, `default`) as available.
+  A custom theme with no matching artifact data is `WARNING`/`LOW`.
+- **FLET-001** is `SKIPPED`/`UNSUPPORTED_PACKAGER` when `flet build` configuration is
+  detected. It carries an `INFO` observation, not a pass claim.
+- **FLET-002** is relevant only to `flet pack`. It warns when a Flet extension package is
+  detected and `flet pack` evidence exists; it is `SKIPPED`/`PROFILE_AMBIGUOUS` when the
+  packaging method cannot be determined.
+- **FLET-003** compares literal Flet asset references with declared assets
+  (`ft.app(assets_dir=...)` or `[tool.flet] assets`). Missing source files are `RES-001`,
+  not `FLET-003`; only an existing undeclared asset is reported.
+
 ### 5.5 Release artifact inspection (`ART`)
 
 | Rule | Title | Default severity | Default confidence | Phase |
@@ -214,18 +292,75 @@ Legend: **P2** fingerprint/dependencies, **P3** resources/static analysis, **P4*
 | `ART-007` | Executable version metadata is missing | `LOW` | `HIGH` | P4 |
 | `ART-008` | Release directory contains an unexpected top-level layout | `MEDIUM` | `MEDIUM` | P4 |
 
+#### 5.5.1 ART rule semantics (Phase 4)
+
+- **Artifact required.** Without `--artifact`, every `ART-*` check is
+  `SKIPPED`/`INPUT_NOT_PROVIDED` and the audit is a coverage gap. No artifact rule can
+  pass without an artifact.
+- **Expected executable.** The expected name comes from PyInstaller `EXE(name=...)` or
+  `COLLECT(name=...)`, then the project name, then the first entry-point stem. If the
+  expected name is absent but exactly one executable exists, that executable is used and a
+  note records the name mismatch; multiple executables produce
+  `SKIPPED`/`PROFILE_AMBIGUOUS`.
+- **ART-001** is `FAILED`/`CRITICAL`/`HIGH` when an expected executable is known and
+  absent, or when the artifact contains no executable at all.
+- **ART-002** parses the PE machine type and compares it with the target architecture. A
+  non-PE main executable is a `FAILED`/`HIGH` mismatch for a Windows target. An unknown
+  target architecture is `SKIPPED`/`TARGET_MISMATCH`.
+- **ART-003** applies to one-folder Windows PyInstaller/Flet builds. One-file builds are
+  `NOT_APPLICABLE`; unknown modes are `SKIPPED`/`PROFILE_AMBIGUOUS`; a missing Python
+  runtime DLL is a `WARNING`/`HIGH`/`MEDIUM`.
+- **ART-004** reports source files, VCS metadata, virtual environments, caches, debug
+  symbols, installer metadata, and similar development artifacts as `FAILED`/`HIGH`.
+  Known development directories are recorded without traversing their contents.
+- **ART-005** reports empty directories as `INFO`; it never affects readiness.
+- **ART-006** reports files above the 200 MiB review threshold as `WARNING`/`LOW`.
+- **ART-007** requires a Windows host in V1. On Linux/macOS it is
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE`; a missing PE version resource is
+  `WARNING`/`LOW`/`HIGH`.
+- **ART-008** warns when the executable is nested, when the artifact contains a nested
+  `dist/` or `build/` directory, or when the release is wrapped in an extra directory.
+- **PE parsing is read-only.** The parser reads DOS/COFF/optional headers, section
+  headers, and the resource directory with `struct`. It never loads, maps, imports, or
+  executes the file.
+
 ### 5.6 Installer and upgrade inspection (`INST`)
 
 | Rule | Title | Default severity | Default confidence | Phase |
 |---|---|---|---|---|
 | `INST-001` | Installer writes to a protected location without elevation | `HIGH` | `HIGH` | P5 |
-| `INST-002` | User data is stored under the installation directory | `HIGH` | `HIGH` | P5 |
-| `INST-003` | Upgrade may overwrite user configuration or data | `CRITICAL` | `HIGH` | P5 |
+| `INST-002` | User data is stored under the installation directory | `HIGH` | `MEDIUM` | P5 |
+| `INST-003` | Upgrade may overwrite user configuration or data | `CRITICAL` | `MEDIUM` | P5 |
 | `INST-004` | Uninstaller may delete persistent user data | `HIGH` | `MEDIUM` | P5 |
 | `INST-005` | Uninstaller is not configured | `MEDIUM` | `HIGH` | P5 |
 | `INST-006` | Installer lacks application version metadata | `LOW` | `HIGH` | P5 |
 | `INST-007` | Per-user/per-machine install modes are inconsistent | `MEDIUM` | `MEDIUM` | P5 |
 | `INST-008` | NSIS/MSI project detected; deep inspection unsupported | `INFO` | `HIGH` | P5 |
+
+#### 5.6.1 INST rule semantics (Phase 5)
+
+- **Inno Setup only.** `.iss` scripts are parsed as text. They are never compiled,
+  executed, or evaluated. `[Run]`, `[UninstallRun]`, and `[Code]` content is not run.
+- **No installer input.** When no `.iss`, `.nsi`, `.wxs`, or `.msi` input exists, the
+  installer module is `NOT_APPLICABLE`; this is not a coverage gap. An unsupported format
+  is `SKIPPED`/`UNSUPPORTED_PACKAGER` and is a coverage gap.
+- **INST-001** requires an explicit `PrivilegesRequired=lowest` (or `none`) together with a
+  `[Files]`/`[Dirs]` destination under a protected token such as `{pf}`, `{commonpf}`,
+  `{commonappdata}`, `{win}`, or `{sys}`.
+- **INST-002** requires a `[Dirs]` entry under `{app}` whose path contains a user-data
+  segment (`data`, `config`, `settings`, `user`, `logs`, and similar). It is
+  `WARNING`/`HIGH`/`MEDIUM`, not a confirmed failure.
+- **INST-003** requires a `[Files]` entry under `{app}` whose destination looks like
+  configuration or data and whose `Flags` do not contain `onlyifdoesntexist` or
+  `uninsneveruninstall`. It is `FAILED`/`CRITICAL`/`MEDIUM`; the `MEDIUM` confidence
+  reflects the possibility that the file is a default rather than user data.
+- **INST-004** requires an `[UninstallDelete]` entry whose name contains a user-data hint.
+- **INST-005** is raised only for `Uninstallable=no`.
+- **INST-006** is raised when `[Setup] AppVersion` is missing or empty.
+- **INST-007** compares `PrivilegesRequired` with `DefaultDirName`: `lowest`/`none` with a
+  machine-wide default directory, or `admin`/`poweruser` with a per-user default.
+- **INST-008** is an `INFO` finding plus a `SKIPPED`/`UNSUPPORTED_PACKAGER` check for NSIS,
+  WiX, or MSI input. Detection is not a pass.
 
 ### 5.7 Security and distribution inspection (`SEC`)
 
@@ -242,6 +377,39 @@ Legend: **P2** fingerprint/dependencies, **P3** resources/static analysis, **P4*
 | `SEC-009` | Signature is not timestamped | `MEDIUM` | `HIGH` | P5 |
 | `SEC-010` | Signer identity does not match declared publisher | `MEDIUM` | `MEDIUM` | P5 |
 | `SEC-011` | SmartScreen reputation cannot be determined locally | `INFO` | `HIGH` | P5 |
+
+#### 5.7.1 SEC rule semantics (Phase 5)
+
+- **Secrets are never echoed.** Evidence records the relative path, line, pattern class,
+  and value length. A value is never copied into a finding, log, stdout, stderr, or report.
+  `SEC-001` and `SEC-003` evidence is marked `redacted=true`.
+- **SEC-001** matches a PEM/OpenSSH private-key block. It is `FAILED`/`CRITICAL`/`HIGH`.
+- **SEC-002** matches credential file names: `.env`, non-example `.env.*`, `.netrc`,
+  `.pgpass`, `credentials.json`, `secrets.json`, `id_rsa`, `id_dsa`, `id_ecdsa`,
+  `id_ed25519`, `.pfx`, `.p12`, `.key`, `.jks`, `.keystore`, and `.ppk`. Documentation
+  templates such as `.env.example`, `.env.sample`, and `.env.template` are excluded.
+  Public `*.pem`/`*.crt` files are not `SEC-002`; a private-key block inside them is
+  `SEC-001`.
+- **SEC-003** matches reserved provider token prefixes (`sk-`, `ghp_`, `github_pat_`,
+  `xox[baprs]-`, `AKIA`, `AIza`, `glpat-`, `npm_`) at `HIGH`/`MEDIUM`, and
+  credential-shaped assignments at `MEDIUM`/`LOW`. Placeholders, code expressions, paths,
+  URLs, and e-mail addresses are not reported.
+- **SEC-004/SEC-005** inspect the release artifact only. Without `--artifact` they are
+  `SKIPPED`/`INPUT_NOT_PROVIDED`. A database suffix or a log/crash-dump suffix is
+  required; the checks do not inspect file contents.
+- **SEC-006** is raised as `FAILED`/`HIGH`/`HIGH` when the main Windows PE has no embedded
+  certificate table. A non-empty certificate table means a signature blob exists; without
+  a verifier the signature checks are `SKIPPED`/`CAPABILITY_UNAVAILABLE`. Catalog signing
+  is not ruled out by an empty table and is documented as a limitation.
+- **SEC-007** is `FAILED`/`CRITICAL`/`HIGH` only when a verifier rejects the signature.
+- **SEC-008** is `FAILED`/`HIGH`/`HIGH` only when a verifier reports an expired or
+  not-yet-valid certificate.
+- **SEC-009** is `WARNING`/`MEDIUM`/`HIGH` when the signature is valid but not timestamped.
+- **SEC-010** compares the verifier's signer name with the declared publisher from
+  `[project].authors` or Poetry authors. It is `SKIPPED`/`INPUT_NOT_PROVIDED` without a
+  declared publisher and `SKIPPED`/`CAPABILITY_UNAVAILABLE` without a signer name.
+- **SEC-011** is always `NOT_APPLICABLE` and carries guidance only. It never reports trust,
+  distrust, or reputation.
 
 ### 5.8 Engine/system (`SYS`)
 
@@ -300,6 +468,18 @@ Mandatory controls:
 8. **Test/fixture paths are not automatically trusted or ignored.** Secret scanning includes them, but confidence reflects test context.
 9. **Signature != SmartScreen.** `SEC-006`–`SEC-010` report signature facts only. `SEC-011` is informational and never a pass/fail check.
 10. **Unsupported is not success.** Unknown packagers produce `SYS-005` (`SKIPPED`/`UNSUPPORTED_PACKAGER`) and prevent `READY`.
+11. **A string literal is not automatically a resource.** `RES-*` detection requires a recognized consumer API or a resource-like suffix; plain constants and source-code paths are ignored.
+12. **Absolute is not missing.** `RES-006` reports a portability risk; it never claims the file is absent on the target machine. Dynamic paths are `RES-007`, never `RES-001`.
+13. **Artifact absence is not evidence.** Framework artifact checks without an artifact are `SKIPPED`; they never report a missing plugin, library, or icon.
+14. **Framework ambiguity lowers confidence.** Ambiguous Qt/Tk/Flet evidence runs checks at `MEDIUM` confidence; it does not pick a winner.
+15. **Windows-first is explicit.** Non-Windows targets make Qt/Tk artifact checks `NOT_APPLICABLE`; `ART-007` is `SKIPPED` on non-Windows hosts. Neither becomes `PASSED`.
+16. **Flet toolchains are distinct.** `flet build` is not diagnosed as `flet pack`; `FLET-002` requires `flet pack` evidence and is skipped when the method is unknown.
+17. **Artifact traversal is bounded.** Symlinks are never followed. Development directories are recorded without traversal; the manifest is marked incomplete rather than silently omitting them.
+18. **Secret detection is probabilistic and redacted.** A provider prefix is stronger evidence than an assignment shape. Test fixtures and documentation examples are scanned, but confidence reflects context; a secret is never copied into evidence.
+19. **Signature presence is not signature validity.** `SEC-006` distinguishes an absent certificate table from a present-but-unverified signature. Missing verifier capability is `SKIPPED`, never a pass.
+20. **SmartScreen is not a local fact.** `SEC-011` is guidance only and never reports trust or reputation.
+21. **Installer semantics require explicit directives.** `INST-001` needs an explicit lowest privilege level; `INST-003` needs a destination under `{app}` and the absence of a preserve flag; a default configuration file alone is not a confirmed overwrite.
+22. **Unsupported installers are not passes.** NSIS, WiX, and MSI are detection-only and produce `SKIPPED`/`UNSUPPORTED_PACKAGER`, not a clean result.
 
 ### Known false-positive sources
 - Vendored modules that are intentionally not declared.
@@ -309,6 +489,11 @@ Mandatory controls:
 - Monorepos with multiple applications.
 - Test-only secrets and fixtures.
 - Custom PyInstaller hooks that collect dependencies automatically.
+- Custom Qt plugin layouts or renamed platform plugins.
+- One-file builds that embed runtime DLLs.
+- Custom Tk themes that are compiled into the application.
+- PE files with non-standard or stripped resource directories.
+- Flet projects whose packaging method is not visible from static configuration.
 
 Each must be reflected in rule confidence, not silently ignored.
 
@@ -332,7 +517,7 @@ Readiness is computed **after** aggregation, from findings, checks, and complete
 |---|---|
 | `doctor audit <project>` | `fingerprint`, `dependencies`, `resources`, `framework`, `security` |
 | `+ --artifact` | adds `artifacts` |
-| `+ --installer` | adds `installer` |
+| `+ --installer` | adds `installer` (an `.iss` in the project is auto-detected) |
 | `doctor inspect` | readiness not computed (fingerprint only) |
 
 A required module that is `SKIPPED`, `ERROR`, or absent is a **coverage gap**. A module that is `NOT_APPLICABLE` by rule design is not a gap.
@@ -390,6 +575,12 @@ Precedence is strict: `BLOCKED` > `REVIEW_REQUIRED` > `PASS_WITH_WARNINGS` > `RE
 | Complete audit; one `CRITICAL` `FAILED` with `HIGH` confidence | `BLOCKED` |
 | Complete audit; one `CRITICAL` `WARNING` with `MEDIUM` confidence | `REVIEW_REQUIRED` |
 | Windows target; SignTool unavailable; everything else passes | `REVIEW_REQUIRED` (coverage gap) |
+| Windows artifact on Linux; `ART-007` skipped | `REVIEW_REQUIRED` (coverage gap) |
+| Private key material or a credential file in the project | `BLOCKED` |
+| Unsigned Windows executable, everything else passes | `REVIEW_REQUIRED` (`SEC-006` `HIGH`/`HIGH`) |
+| Signed Windows executable with a valid verifier and timestamp | no signature finding; readiness follows other checks |
+| Inno Setup upgrade-overwrite heuristic (`INST-003`) | `REVIEW_REQUIRED` (`CRITICAL`/`MEDIUM`) |
+| NSIS/MSI installer detected | `REVIEW_REQUIRED` (`INST-008` unsupported coverage gap) |
 | Unknown packager; no other findings | `REVIEW_REQUIRED` (coverage gap) |
 | Module crashed; no findings | `REVIEW_REQUIRED` (coverage gap) |
 | Audit with artifact absent | `SKIPPED` artifact rules are a coverage gap ⇒ at most `REVIEW_REQUIRED` |
@@ -436,3 +627,50 @@ A rule cannot move from Proposed to Implemented without:
 - [ ] `FAILED` vs `ERROR` behavior is tested.
 - [ ] Report schema remains valid.
 - [ ] Reference URL or explicit assumption is recorded.
+
+---
+
+## 12. CI policy and exit codes
+
+Phase 6 applies a release policy independently of readiness. It does not add or change
+diagnostic rules; it only interprets the existing findings, checks, and completeness.
+
+### 12.1 Policy evaluation
+
+```text
+blocking = any finding with status=FAILED and severity >= fail_on
+required = any required check not PASSED and not NOT_APPLICABLE
+incomplete = completeness.status != COMPLETE and not allow_incomplete
+
+policy = FAIL if blocking or required or incomplete, else PASS
+```
+
+- `fail_on` defaults to `HIGH`.
+- Required checks default to none. `--required-check` and `[policy].required-checks` add
+  them; an unknown rule ID is an input/config error (`2`).
+- `allow_incomplete` defaults to `false`. Incomplete audits fail by default.
+- `INFO` findings never affect policy. `WARNING` findings do not block by themselves, even
+  at `CRITICAL`/`HIGH`; they affect readiness.
+- Readiness and policy are independent. A lenient policy can pass while readiness remains
+  `REVIEW_REQUIRED`.
+
+### 12.2 Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Audit completed and policy passed |
+| `1` | Audit completed and policy failed |
+| `2` | Invalid input, arguments, or configuration; no report written |
+| `3` | Internal diagnostic execution failure; no success claim |
+
+The CLI computes the exit code. `report.policy.result` and `report.ci.exit_code` record the
+same outcome. A module crash is `ERROR`/`PARTIAL` and normally produces exit `1` through
+the incomplete-audit rule, not `3`; `3` is reserved for registry/invariant or unrecoverable
+engine failures.
+
+### 12.3 Configuration precedence
+
+`release-doctor.toml` is auto-discovered at the project root; `--config` selects another
+file. Precedence is **CLI > config > defaults**. `--exclude` and `--required-check` replace
+configured lists. `--allow-incomplete` can enable the option but cannot disable a
+configured `true`. See [CI.md](CI.md) and [ADR-0018](adr/ADR-0018-reporting-configuration-and-ci-boundaries.md).

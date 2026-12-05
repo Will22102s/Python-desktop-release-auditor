@@ -45,6 +45,15 @@ def test_malformed_pyproject_raises() -> None:
         load_project_metadata(FIXTURES / "malformed_pyproject")
 
 
+def test_malformed_spec_is_recorded_not_raised(tmp_path: Path) -> None:
+    (tmp_path / "app.spec").write_text("a = Analysis([\n", encoding="utf-8")
+    metadata = load_project_metadata(tmp_path)
+    assert metadata.specs == ()
+    assert metadata.spec_errors
+    assert "PyInstaller" in metadata.packagers
+    assert "app.spec" in metadata.files_present
+
+
 def test_setup_cfg_and_setup_py_are_parsed(tmp_path: Path) -> None:
     (tmp_path / "setup.cfg").write_text(
         "[metadata]\nname = SetupCfgApp\n\n"

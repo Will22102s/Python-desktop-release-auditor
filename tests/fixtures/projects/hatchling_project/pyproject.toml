@@ -1,0 +1,9 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "HatchApp"
+version = "0.5.0"
+requires-python = ">=3.11"
+dependencies = []

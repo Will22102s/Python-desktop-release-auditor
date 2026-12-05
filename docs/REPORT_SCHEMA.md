@@ -1,9 +1,10 @@
 # Report Schema — Python Desktop Release Doctor
 
-- **Status:** Phase 0 baseline (authoritative for wire format)
+- **Status:** Phase 6 implemented (authoritative for wire format)
 - **Schema version:** `1.0`
-- **Date:** 2026-11-30
+- **Date:** 2026-12-05
 - **Machine contract:** [`schemas/report.schema.json`](../schemas/report.schema.json)
+- **Artifact manifest schema:** [`schemas/artifact-manifest.schema.json`](../schemas/artifact-manifest.schema.json)
 - **Example:** [`docs/examples/report.example.json`](examples/report.example.json)
 - **Related:** [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY_MODEL.md](SECURITY_MODEL.md)
 
@@ -77,8 +78,8 @@ A passing check has no finding. A failed check has at least one finding. A skipp
 ```json
 {
   "name": "python-desktop-release-doctor",
-  "version": "0.1.0",
-  "rule_catalog_version": "2026.11.0"
+  "version": "1.0.0",
+  "rule_catalog_version": "2026.12.2"
 }
 ```
 
@@ -119,14 +120,49 @@ A passing check has no finding. A failed check has at least one finding. A skipp
   "root": ".",
   "name": "AcmeNotes",
   "fingerprint": {
+    "version": "1.0.0",
     "framework": "PySide6",
     "framework_confidence": "HIGH",
+    "frameworks": ["PySide6"],
     "packager": "PyInstaller",
     "packager_mode": "ONEDIR",
+    "packager_confidence": "HIGH",
     "dependency_manager": "uv",
+    "dependency_manager_confidence": "HIGH",
     "build_backend": "hatchling.build",
+    "build_backend_confidence": "HIGH",
     "python_requires": ">=3.11",
+    "python_version": "3.12",
     "entry_points": ["src/acme_notes/main.py"],
+    "entry_point_candidates": [
+      {
+        "path": "src/acme_notes/main.py",
+        "source": "declared",
+        "confidence": "HIGH",
+        "detail": "pyproject.toml [project.gui-scripts]: acme-notes = acme_notes.main:main"
+      }
+    ],
+    "detections": [
+      {
+        "kind": "framework",
+        "value": "PySide6",
+        "confidence": "HIGH",
+        "evidence": [
+          {"source": "pyproject.toml", "detail": "declares dependency PySide6", "line": null},
+          {"source": "src/acme_notes/main.py", "detail": "static import of PySide6.QtWidgets", "line": 3}
+        ],
+        "alternatives": [],
+        "detail": null
+      }
+    ],
+    "conflicts": [],
+    "scan": {
+      "files_inspected": 42,
+      "files_skipped": 8,
+      "complete": true,
+      "warnings": [],
+      "parse_errors": []
+    },
     "ambiguities": []
   }
 }
@@ -136,6 +172,17 @@ Rules:
 - `root` is relative, not absolute. Absolute host paths must not appear in reports.
 - `framework`, `packager`, `dependency_manager`, and `build_backend` are **separate fields** and must never be collapsed.
 - `packager_mode` is `ONEFILE`, `ONEDIR`, `UNKNOWN`, or `null`.
+- Confidence fields are `HIGH`, `MEDIUM`, `LOW`, or `null`.
+- `frameworks` contains every detected framework. `framework` is the primary only when
+  exactly one candidate exists; otherwise it is `null` and an ambiguity is recorded.
+- `entry_points` is the backward-compatible path list; `entry_point_candidates` adds the
+  source and confidence used to rank them.
+- `detections` is the evidence trail. Every entry has `kind`, `value`, `confidence`, and at
+  least one `evidence` item. Evidence sources are relative paths or stable labels.
+- `scan` records bounded-scan completeness, inspected/skipped counts, warnings, and parse
+  errors. `complete=false` means analysis coverage is incomplete; it is not a pass.
+- These fields are additive. The Phase 1 required contract and `schema_version` remain
+  unchanged until Phase 6 introduces report writers.
 - `ambiguities[]` entries record competing candidates and why the engine did not pick one:
 
 ```json
@@ -347,6 +394,10 @@ Checks use the full six-value status set. Findings use:
 - `severity_counts` counts findings, not checks.
 - `status_counts` counts checks, not findings.
 - Counts must equal the contents of `findings[]` and `checks[]` (validated by tests).
+- The writer also emits module counts (`modules_registered`, `modules_executed`,
+  `completed_modules`, `failed_modules`, `errored_modules`, `skipped_modules`). They are
+  additive and are not required by the schema. `completed_modules` counts modules that
+  returned without `ERROR` or `SKIPPED`; `failed_modules` is a subset of that count.
 
 ---
 
@@ -372,8 +423,12 @@ Checks use the full six-value status set. Findings use:
 - `fail_on` is the configured minimum blocking severity.
 - `required_checks` are rule IDs that must not fail/skip/error.
 - `allow_incomplete` defaults to `false`.
+- `ci.enabled` is `true` only when `--ci` was supplied.
 - `ci.exit_code` is the actual process exit code: `0` pass, `1` policy fail, `2` input/config error, `3` engine failure.
-- A report is not written for exit code `2` unless the error occurs after validation; a report may be partial for `3` only with `--write-partial`.
+- Policy is evaluated for every audit, with or without `--ci`. `--ci` changes output and
+  interaction behavior, not policy semantics.
+- A report is not written for exit code `2`; output is validated and preflighted before any
+  file is created. A report is not written for `3`; partial-report output is not part of V1.
 
 ---
 
@@ -388,7 +443,63 @@ Checks use the full six-value status set. Findings use:
 }
 ```
 
-The artifact manifest is a separate file with per-file path, size, and SHA-256. The report includes only the summary. Manifest format is defined in Phase 4; it is not part of schema `1.0` until then.
+The artifact manifest is a separate file with per-file path, size, and SHA-256. The report
+includes only the summary. Phase 4 defined the manifest format and writer; Phase 6 writes
+`artifact-manifest.json` and populates this summary when `--artifact` is supplied and
+report output is enabled (`--output`, `--format`, or `--ci`). Without an artifact or output
+request, the field is omitted (it is optional in the schema).
+
+### 13.1 Artifact manifest format (Phase 4)
+
+The manifest schema is [schemas/artifact-manifest.schema.json](../schemas/artifact-manifest.schema.json).
+It is deterministic and contains no timestamps.
+
+```json
+{
+  "schema_version": "1.0",
+  "release_root": "dist/AcmeNotes",
+  "file_count": 2,
+  "total_bytes": 1234,
+  "complete": true,
+  "warnings": [],
+  "files": [
+    { "path": "AcmeNotes.exe", "size": 1000, "sha256": "..." },
+    { "path": "data/config.json", "size": 234, "sha256": "..." }
+  ]
+}
+```
+
+- `files` is sorted by relative path.
+- Paths are relative to the artifact root and never absolute.
+- `complete` is `false` when a scan limit was reached, a symlink was skipped, a file could
+  not be hashed, or a development directory was intentionally not traversed.
+- `warnings` explains every incomplete condition.
+- The manifest never contains file contents or secret values.
+
+### 13.2 Report output files (Phase 6)
+
+Report writing is opt-in. A plain `doctor audit` prints a terminal summary and writes no
+files. File output is enabled by `--output DIR`, `--format FORMAT`, or `--ci`.
+
+| File | Format | Notes |
+|---|---|---|
+| `release-doctor-report.json` | JSON | Authoritative, validated against the schema in tests |
+| `release-checklist.md` | Markdown | Human checklist rendered from the same model |
+| `release-doctor-report.html` | HTML | Self-contained; inline CSS; escaped; no external assets |
+| `artifact-manifest.json` | JSON | Written when an artifact is supplied and output is enabled |
+
+- The default directory is `<project>/release-doctor-output/`, overridable with `--output`.
+- `--ci` writes JSON only by default and disables HTML. `--ci --format markdown` writes
+  JSON and Markdown. `--ci --format html` and `--ci --format all` exit `2`.
+- Existing files are not replaced unless `--force` is supplied. Without it, the command
+  exits `2` before writing.
+- Writes are atomic per file. JSON, Markdown, and HTML are rendered from the same evaluated
+  `DoctorReport`; they must not recompute findings or counts.
+- The HTML report uses a restrictive Content-Security-Policy, inline CSS only, and escapes
+  every dynamic value. It does not reference external scripts, stylesheets, images, or
+  fonts.
+- Every format applies redaction before serialization. A raw detected secret must never
+  appear in a report file.
 
 ---
 
@@ -411,8 +522,7 @@ The artifact manifest is a separate file with per-file path, size, and SHA-256. 
 
 ## 15. Validation requirements
 
-Phases 1–2 validate `DoctorReport.as_dict()` for an evaluated test report; they do not write
-files. Phase 6 report writers and later phases must:
+Phase 6 writers and later phases must:
 
 1. Validate every generated report against `schemas/report.schema.json`.
 2. Validate the checked-in example in CI.
@@ -420,10 +530,14 @@ files. Phase 6 report writers and later phases must:
 4. Assert every `finding.rule_id` exists in the catalog.
 5. Assert every `check.finding_ids` resolves to a finding.
 6. Assert no absolute paths appear.
-7. Assert no unredacted secret values appear (security test).
+7. Assert no unredacted secret values appear in JSON, Markdown, or HTML (security test).
 8. Assert deterministic projection equality across two runs.
 9. Assert `ci.exit_code` matches the process exit code.
 10. Assert `readiness` is never `READY_FOR_MANUAL_VALIDATION` when `completeness.status != COMPLETE`.
+11. Assert JSON, Markdown, and HTML agree on finding IDs, rule IDs, and counts.
+12. Assert HTML contains no unescaped project content and no external resources.
+13. Assert `artifact-manifest.json` validates against
+    `schemas/artifact-manifest.schema.json` when it is written.
 
 Validation command:
 

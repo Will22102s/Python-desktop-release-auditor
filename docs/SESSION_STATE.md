@@ -1,41 +1,99 @@
 # Session State — Resume Here
 
-- **Snapshot date:** 2026-11-30
-- **Current phase:** Phase 2 complete
-- **Next phase:** Phase 3 — Static Analysis Engine (Resources & Paths)
-- **Repository:** `/home/rin9111/Documents/Project_Python App Doctor`
+> Durable Phase 8 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
+
+- **Snapshot date:** 2026-12-05
+- **Current phase:** Phase 8 complete; V1 feature-complete and release-prepared at `1.0.0`
+- **Next phase:** none scheduled. Phase 7 (runtime smoke test) remains deferred to V1.1.
+- **Release:** `v1.0.0` tag not created; the release manager follows [RELEASING.md](RELEASING.md).
+- **Repository:** local checkout (absolute path intentionally omitted)
 - **Branch:** `main`
-- **Commit:** none yet; all project files are untracked
+- **Commit:** `a7e51c4` (initial); Phase 2–8 work, the V1 release preparation, and the
+  knowledge infrastructure are uncommitted
 
 ## One-paragraph state
 
 Python Desktop Release Doctor is a static-only diagnostic CLI for Python desktop
-applications. Phases 0–2 are complete. The package has an engine, module registry,
-readiness/policy evaluators, CLI, project fingerprinting, and dependency inspection.
-The production registry contains exactly `fingerprint` and `dependencies`. There are no
-report writers yet (Phase 6), no CI flags, no runtime execution, and no `SKILL.md`.
+applications. Phases 0–6 and 8 are complete. The package has an engine, module registry,
+readiness/policy evaluators, CLI, project fingerprinting, dependency inspection,
+resource/path inspection, framework deployment inspection, release-artifact inspection,
+security inspection, installer inspection, JSON/Markdown/HTML reporting, artifact-manifest
+integration, `release-doctor.toml` configuration, and CI policy/exit-code integration. Phase
+8 adds an Agensi `SKILL.md` orchestrator, a bundled launcher, cross-platform CI and release
+workflows, user documentation, a security review, and a performance harness. The production
+registry contains exactly `fingerprint`, `dependencies`, `resources`, `framework`,
+`artifacts`, `installer`, and `security`. Report output is opt-in; a plain audit remains
+read-only. Runtime execution remains deferred to V1.1.
+
+## V1 release preparation (2026-12-05)
+
+- Version `1.0.0`; `CHANGELOG.md` records the release.
+- The sdist is a curated allowlist; the wheel is package-only. Internal session notes,
+  status pages, phase records, prompt archives, agent workflow notes, `.obsidian/`,
+  `.opencode/`, `opencode.json`, `.graphifyignore`, and `.github/` are excluded
+  (ADR-0020).
+- `scripts/build_agensi_bundle.py` builds the marketplace bundle reproducibly from public
+  product docs only.
+- GitHub Actions are pinned to full commit SHAs with version comments.
+- `build` and `twine` are declared in the `release` extra; runtime dependencies remain empty.
+- `.obsidian/plugins/` and `.obsidian/community-plugins.json` are gitignored local tooling.
+- The tag is not created; see [RELEASING.md](RELEASING.md) for the exact procedure.
+
+### Blocker remediation (2026-12-05)
+
+- Private local paths and the Graphify workspace URL were removed from this note and
+  `SESSION_MEMORY.md`.
+- Internal docs are excluded from the sdist and bundle; public artifacts are scanned for
+  private markers.
+- The bundle is verified with `PYTHONDONTWRITEBYTECODE=1`; no `__pycache__`/`.pyc` remains.
+- `.opencode/` is local and gitignored; `graphifyy` 0.9.115 is Apache-2.0.
+- The release workflow has a quality gate before build/publish.
 
 ## Last verified results
 
 ```text
 .venv/bin/python -m pytest -q
-159 passed
+548 passed in 6.55s
 
 .venv/bin/python -m pytest --cov=release_doctor --cov-report=term
-TOTAL  2372 statements  208 missed  91%
+TOTAL 6704 statements, 587 missed, 91%
 
 .venv/bin/ruff check .
 All checks passed!
 
 .venv/bin/ruff format --check .
-88 files already formatted
+187 files already formatted
 
 .venv/bin/mypy src
-Success: no issues found in 41 source files
+Success: no issues found in 68 source files
+
+.venv/bin/doctor --version
+doctor 1.0.0
+
+.venv/bin/python scripts/check_security_invariants.py
+security invariants: OK (68 source files; subprocess allowlist: parsing/authenticode.py)
 ```
+
+Clean install, wheel/sdist, workflow YAML, and performance evidence are recorded in
+[phases/PHASE_08.md](phases/PHASE_08.md).
 
 Python used locally: 3.13.15 in `.venv` (created with `uv`). Python 3.11/3.12 have not
 been run locally; they remain a CI matrix item.
+
+## Knowledge infrastructure
+
+- `AGENTS.md` — concise session contract; mandatory Obsidian/Graphify workflow and phase
+  completion checklist.
+- `docs/Home.md` — Obsidian navigation entry point.
+- `docs/DEVELOPMENT_WORKFLOW.md` — plan/implement/test/document procedure.
+- `docs/status/CURRENT_STATUS.md` and `docs/status/NEXT_STEPS.md` — verified state and
+  next work.
+- `docs/phases/` — phase completion records; the Phase 6 record includes acceptance
+  evidence.
+- `.opencode/` — local Graphify skill and plugin generated by `graphifyy` 0.9.115
+  (Apache-2.0); gitignored and not shipped.
+- `graphify-out/` — local graph (gitignored); refresh after structural changes. No cloud or
+  paid API enabled.
 
 ## What is implemented
 
@@ -43,16 +101,39 @@ been run locally; they remain a CI matrix item.
   `python -m release_doctor`.
 - Immutable domain models, stable enums, deterministic finding fingerprints/IDs.
 - `DiagnosticModule` protocol, duplicate-safe registry, deterministic runner, isolation.
-- Readiness and release-policy evaluators (policy is tested but not applied by the CLI).
-- Fingerprint module: framework, packager/mode, dependency manager, build backend,
-  Python requirement, entry points, target ambiguity.
-- Dependency module: declared vs imported deps, dynamic imports, PyInstaller hidden-import
-  candidates, platform markers, dev leakage, unpinned deps, metadata inconsistencies,
-  native-extension notices.
+- Readiness and release-policy evaluators; the CLI applies policy to every audit.
+- Fingerprint, dependency, resource, framework, artifact, installer, and security modules.
+- Security module: private-key blocks, credential/environment files, provider tokens and
+  credential-shaped assignments, release databases and debug artifacts, static certificate
+  table, capability-gated Authenticode, signer/timestamp checks, SmartScreen guidance.
+- Installer module: Inno Setup protected-location, user-data, overwrite, uninstall,
+  version, and privilege-mode checks; NSIS/WiX/MSI detection.
+- Redaction: `PatternRedactor` replaces private-key blocks, provider tokens, and
+  credential-shaped assignments. Secrets are never echoed or hashed and are redacted in
+  JSON, Markdown, and HTML.
+- Reporting: authoritative JSON, Markdown release checklist, self-contained HTML, atomic
+  output selection, and recursive redaction.
+- Configuration: `release-doctor.toml` policy/scan/limits with CLI > config > defaults.
+- Artifact manifest: deterministic sorted paths, sizes, SHA-256, explicit completeness;
+  written when an artifact is supplied and output is enabled.
 - Static parsers: `tomllib`, `configparser`, requirements, Python `ast`, `setup.py` literal
-  extraction, PyInstaller spec AST.
-- CLI: `--help`, `--version`, `inspect`, `audit`, `rules list`, `rules show`.
-- 159 tests, 91% coverage, Ruff and Mypy clean.
+  extraction, PyInstaller spec AST, project structure discovery, resource path expressions,
+  framework usage, artifact inventory, PE headers/resources, secret patterns, Authenticode
+  output, safe ZIP/TAR listing, and Inno Setup sections/parameters.
+- CLI: `--help`, `--version`, `inspect` (`--target`, `--exclude`, `--config`,
+  `--verbose`), `audit` (`--artifact`, `--installer`, `--target`, `--verbose`, `--ci`,
+  `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`, `--format`,
+  `--force`, `--exclude`, `--config`), `rules list`, `rules show`.
+- Agensi `SKILL.md`: orchestrates the CLI and interprets the authoritative JSON report;
+  it does not reimplement checks (ADR-0019).
+- Bundled launcher: `scripts/doctor.py`; static release gate:
+  `scripts/check_security_invariants.py`; performance harness:
+  `scripts/benchmark_large_project.py`.
+- Cross-platform CI and release workflows: Linux + Windows, Python 3.11–3.13, clean-install
+  wheel verification, and tag-triggered GitHub release artifacts.
+- User documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
+  `docs/RELEASING.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
+- 548 tests, 91% coverage, Ruff and Mypy clean.
 - No runtime third-party dependencies.
 
 ## Key architecture decisions
@@ -61,59 +142,69 @@ been run locally; they remain a CI matrix item.
 - Static inspection only; never import/execute target code, specs, installers, or apps
   (ADR-0003).
 - Severity + confidence + status; coverage-aware four-state readiness (ADR-0004).
-- JSON report schema `1.0`; no writers until Phase 6 (ADR-0005, ADR-0012).
+- JSON report schema `1.0`; JSON is authoritative and Markdown/HTML render the same model
+  (ADR-0005, ADR-0018).
 - Python-first rules, no JSON diagnostic DSL (ADR-0006).
 - Host ≠ target; missing capability ⇒ `SKIPPED`, never `PASSED` (ADR-0007).
 - Exit codes `0` pass, `1` policy failure, `2` input, `3` engine failure (ADR-0008).
 - Runtime testing deferred to V1.1 (ADR-0009).
 - V1 scope: PyInstaller primary, Tkinter/PySide6/PyQt6 defined coverage, Flet partial,
   Nuitka/pyside6-deploy detection-only (ADR-0010).
-- Fingerprint publishes `ProjectProfile` via `ModuleResult`; engine updates later modules
-  and the report (ADR-0013).
+- Fingerprint evidence, scan bounds, and target inference: ADR-0014.
+- Resource paths and static spec analysis: ADR-0015.
+- Framework/artifact boundaries: ADR-0016.
+- Security/installer boundaries: ADR-0017.
+- Reporting/config/CI boundaries: ADR-0018.
+- Agensi skill packaging and CLI orchestration: ADR-0019.
 
 ## Important limitations
 
 - Dynamic dependency declarations (`dynamic = ["dependencies"]`, non-literal `setup.py`
   lists, `-r` includes) are not resolved.
 - Import-name overrides are a maintained allowlist.
-- Framework/dependency source scans exclude tests/docs/scripts.
-- Version-specifier comparison is textual, not full PEP 440 equivalence.
-- No JSON/Markdown/HTML report files, no `--ci`/`--fail-on`, no runtime testing.
-- No Windows execution was performed locally.
-- The local Graphify graph is a Phase 0 documentation snapshot; the cloud repo is not
-  connected. Run `graphify . --update` to refresh.
+- Framework/dependency/resource source scans exclude tests/docs/scripts/vendor/venv/build.
+- Target inference uses a single OS classifier; inferred architecture stays `unknown`.
+- Artifact checks are Windows-first; `ART-007` requires a Windows host.
+- `SEC-006` detects an absent embedded certificate table; catalog signing is not detected.
+- Authenticode verification requires SignTool; Linux cannot validate a present signature.
+- Signtool output is localized; unrecognized output becomes `UNVERIFIED`.
+- Secret detection is probabilistic; generic assignments are `MEDIUM`/`LOW`.
+- Inno Setup is the only deeply parsed installer format; NSIS/WiX/MSI are detection-only.
+- Installer heuristics compare constants as text; they are warnings, not proof.
+- Windows execution and 3.11/3.12 are CI matrix items, not verified on this Linux host.
+- The Agensi bundle layout is a documented assumption until a real upload confirms it.
+- The performance harness is synthetic; real projects vary.
+- The version is `1.0.0`; the release manager creates and pushes the `v1.0.0` tag after the
+  release checklist passes.
 
-## Next action: Phase 3
+## Fresh-session start
 
-Implement resource and path inspection:
+Read, in order:
 
-1. Read Phase 3 in `docs/PHASE_ROADMAP.md` and `RES-*` in `docs/DIAGNOSTIC_RULES.md`.
-2. Add literal/dynamic resource-reference extraction from Python AST and config files.
-3. Implement missing-resource checks and working-directory assumptions.
-4. Implement one-file temporary-path semantics.
-5. Compare referenced resources with PyInstaller `datas`/`binaries`.
-6. Add resource fixtures and tests.
-7. Register a `resources` module in `build_default_registry()`.
-8. Keep all inspection static; never import or execute target code.
+1. `AGENTS.md`
+2. `docs/agent-context.md`
+3. `docs/SESSION_MEMORY.md`
+4. `docs/status/CURRENT_STATUS.md`
+5. `docs/status/NEXT_STEPS.md`
+6. `docs/PHASE_ROADMAP.md` Phase 7 (deferred) and Phase 8 (complete)
+7. `docs/phases/PHASE_08.md`
+8. `docs/RELEASING.md`
+9. `docs/REPORT_SCHEMA.md`
+10. `docs/CI.md`
+11. `docs/adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md`
 
-Do not implement framework, artifact, installer, security, reporting, or runtime work in
-Phase 3.
-
-## Fresh-session commands
+Then run:
 
 ```bash
-cd "/home/rin9111/Documents/Project_Python App Doctor"
+cd "<repository root>"
 .venv/bin/python -m pytest -q
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
 .venv/bin/mypy src
-.venv/bin/doctor audit tests/fixtures/projects/healthy_pyside6 --target windows-x64
+.venv/bin/python scripts/check_security_invariants.py
 ```
 
-Read next:
-
-- `AGENTS.md`
-- `docs/agent-context.md`
-- `docs/ARCHITECTURE.md`
-- `docs/PHASE_ROADMAP.md`
-- `docs/adr/ADR-0013-fingerprint-profile-handoff.md`
+Next action: V1 is feature-complete. Do not implement runtime execution without an explicit
+V1.1 go/no-go decision and a superseding ADR to ADR-0009. Otherwise, work the maintenance
+list in [[status/NEXT_STEPS]] and keep [[SKILL]], [[CLI]], [[LIMITATIONS]], and
+[[RELEASING]] synchronized.

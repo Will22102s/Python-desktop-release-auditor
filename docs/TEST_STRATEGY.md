@@ -1,12 +1,12 @@
 # Test Strategy — Python Desktop Release Doctor
 
-- **Status:** Phase 0 baseline (authoritative for testing)
-- **Version:** 0.1
-- **Date:** 2026-11-30
+- **Status:** Phase 8 implemented (authoritative for testing)
+- **Version:** 0.5
+- **Date:** 2026-12-05
 - **Related:** [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [SECURITY_MODEL.md](SECURITY_MODEL.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md)
 
 > This document defines how the product proves that its findings are correct, deterministic, and safe.
-> It is a design document; no tests are implemented or executed in Phase 0.
+> It is a living design document; the Phase 5 sections record actual verification evidence.
 
 ---
 
@@ -111,17 +111,118 @@ Committed fixtures are small, deterministic, and contain no real secrets. Binary
 | `empty_audit` | No applicable checks | Readiness `REVIEW_REQUIRED` |
 | `unknown_packager` | Unsupported packager | `SYS-005`; readiness ≤ `REVIEW_REQUIRED` |
 
+### 3.2.1 Phase 2 fingerprinting fixtures
+
+These fixtures are committed under `tests/fixtures/projects/` and are inspected
+statically; no fixture code is imported or executed.
+
+| Fixture | Purpose | Expected |
+|---|---|---|
+| `standard_setuptools` | Setuptools backend + requirements file | `build_backend=Setuptools`; `main.py` main guard |
+| `poetry_project` | Poetry metadata, lock, scripts | `Poetry` manager HIGH; Poetry Core backend; declared entry point HIGH |
+| `uv_project` | uv lock + `[tool.uv]` | `uv` manager HIGH; pinned project Python |
+| `hatchling_project` | Hatchling backend | `build_backend=Hatchling` |
+| `flit_project` | Flit backend | `build_backend=Flit` |
+| `pdm_project` | PDM configuration + lock | `PDM` manager HIGH |
+| `pyqt6_app` | PyQt6 dependency and imports | `PyQt6` framework |
+| `flet_app` | Flet dependency and import | `Flet` framework; packaging usage not assumed |
+| `pyinstaller_dependency_only` | PyInstaller dependency without spec | packager MEDIUM, not HIGH |
+| `windows_classifier` | OS classifier, no explicit target | inferred `windows-unknown`, source `INFERRED` |
+| `nested_projects` | Nested `pyproject.toml` files | `project_root` ambiguity |
+| `false_positive` | README/tests/venv/vendored framework mentions | only genuine Tkinter import is evidence |
+| `empty_project` | No metadata or source | `PROJ-001`/`PROJ-008`; scan complete |
+| `conflicting_managers_and_frameworks` | `poetry.lock` + `uv.lock` + `requirements.txt`; PySide6 + PyQt6; `main.py` + `app.py` | no primary manager/framework; both entry candidates; `PROJ-005`/`PROJ-006` |
+
+Additional tests use temporary directories for version conflicts, `.python-version`,
+`.tool-versions`, invalid Python source, symlink escapes, custom backends, and explicit
+target override.
+
+### 3.2.2 Phase 3 resource fixtures
+
+| Fixture | Purpose | Expected |
+|---|---|---|
+| `missing_literal_resource` | `open("assets/logo.png")` with no such file | `RES-001` `FAILED`/`HIGH`; `RES-002` `WARNING`/`MEDIUM` |
+| `unlisted_pyinstaller_data` | Resource exists but `datas=[]` | `RES-003` `WARNING`/`HIGH`/`MEDIUM` |
+| `broken_pyqt6` | Relative `QPixmap` path with no file | `RES-001` and `RES-002` |
+| `healthy_resources` | `Path(__file__)` resource declared in `datas` | No `RES-*` findings; readiness `READY_FOR_MANUAL_VALIDATION` with an artifact |
+| `dynamic_resource_path` | f-string and variable paths | `RES-007` `WARNING`/`LOW`; no `RES-001` |
+| `onefile_meipass_write` | One-file write under `sys._MEIPASS` | `RES-004` `WARNING`/`MEDIUM` |
+
+Temporary-directory tests also cover absolute paths (`RES-006`), external config escapes
+(`RES-005`), missing spec `datas` sources, absolute spec paths, glob and unresolved spec
+expressions, missing runtime hooks, malformed specs, unknown one-file mode, and source
+parse errors.
+
+### 3.2.3 Phase 4 framework and artifact fixtures
+
+Project fixtures:
+
+| Fixture | Purpose | Expected |
+|---|---|---|
+| `healthy_tkinter` | Tkinter app with a literal icon | No `TK-*` findings with the matching artifact |
+| `broken_tkinter` | Tkinter app without Tcl/Tk data or icon | `TK-001`, `TK-002` |
+| `healthy_pyside6` | PySide6 app and spec | No `QT-*` findings with the matching artifact |
+| `broken_pyside6` | PySide6 artifact missing `qwindows.dll` | `QT-001` `FAILED`/`HIGH` |
+| `healthy_pyqt6` | PyQt6 app and spec | No `QT-*` findings with the matching artifact |
+| `broken_pyqt6` | PyQt6 app with a missing resource | `RES-001`, `RES-002`; no `QT-*` findings with the matching artifact |
+| `healthy_flet` | Flet app with a declared asset directory | No `FAILED`; Flet partial coverage noted |
+| `broken_flet` | Flet extension and undeclared asset | `FLET-002`, `FLET-003` |
+| `artifact_wrong_arch` | x86 executable against x64 target | `ART-002` `FAILED`/`HIGH` |
+| `unsigned_windows_artifact` | PE without a signature | No Phase 4 `ART-*` failures; Phase 5 adds `SEC-006` |
+
+Artifact fixtures under `tests/fixtures/artifacts/` are generated deterministically by
+`build_artifacts.py` from `tests/support/pe_builder.py`. They contain no executable code.
+They cover healthy and broken Qt/Tk layouts, wrong architecture, a missing version
+resource, and the Phase 5 signature fixture groundwork.
+
+Tests also cover missing Qt core/image plugins, plugin paths, QML, translations, custom Tk
+themes, one-file runtime-DLL behavior, development artifacts, empty directories, large
+files, nested layouts, symlink safety, and manifest completeness.
+
+### 3.2.4 Phase 5 security and installer fixtures
+
+Project fixtures:
+
+| Fixture | Purpose | Expected |
+|---|---|---|
+| `secret_leak` | `.env` with synthetic token and password shapes | `SEC-002`, two `SEC-003` findings; no raw value in output |
+| `installer_overwrite` | Inno Setup upgrade overwrite and user-data deletion | `INST-002`, `INST-003`, `INST-004` |
+| `nsis_project` | NSIS script | `INST-008` INFO; deep checks `SKIPPED`/`UNSUPPORTED_PACKAGER` |
+| `signed_valid_artifact` | PE with a synthetic certificate-table entry | Verifier-injected `SEC-006`–`SEC-010`; no verifier → `SKIPPED` |
+| `expired_certificate` | Structurally signed PE for verifier injection | Injected verifier → `SEC-008` |
+| `unsigned_windows_artifact` | PE with no certificate table | `SEC-006` `FAILED`/`HIGH` |
+
+Artifact fixtures:
+
+| Fixture | Purpose | Expected |
+|---|---|---|
+| `signed_windows_artifact` | Synthetic certificate-table placeholder | Signature checks gated by verifier capability |
+| `expired_certificate` | Same structural placeholder | Used with an injected expired-certificate verifier |
+| `unsigned_windows_artifact` | No certificate table | `SEC-006` |
+
+The synthetic certificate table is not a cryptographically valid signature. Tests inject a
+`SignatureVerifier` to exercise valid, invalid, expired, untimestamped, and signer-mismatch
+states. The production path uses `signtool verify` only when `SIGNTOOL` is available.
+
 ### 3.3 Fixture contract
-Each project fixture contains:
+
+The fixture matrix is exercised by the committed unit, integration, security, schema, and
+determinism tests. Most fixtures are small project trees with a README and inline
+assertions in the corresponding test module. The `expected.json` shape below is the
+intended consolidation format for future fixtures; it is not yet used by every fixture, and
+adding it is a maintenance task, not a correctness gap. A fixture is valid when its
+behavior is asserted by a test and the test passes.
+
+Illustrative target layout:
 
 ```text
 <fixture>/
 ├── README.md              # what is seeded and why
-├── expected.json          # expected rules/status/severity/confidence/readiness
+├── expected.json          # intended: expected rules/status/severity/confidence/readiness
 └── ...project files...
 ```
 
-`expected.json` shape (illustrative):
+`expected.json` shape (illustrative target):
 
 ```json
 {
@@ -141,7 +242,7 @@ Each project fixture contains:
 }
 ```
 
-Tests assert:
+When a fixture is migrated to `expected.json`, its test asserts:
 - every required finding is present with the expected properties;
 - no forbidden finding appears;
 - readiness matches;
@@ -187,6 +288,13 @@ Table-driven tests for all combinations in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULE
 
 ### 4.5 Parsers
 - AST: imports, `try/except ImportError`, dynamic imports, syntax errors.
+- Resource paths: literal paths, `__file__`, `pathlib`, `Path.cwd()`, `sys._MEIPASS`,
+  constant folding, f-strings, absolute paths, parent traversal, write modes, and
+  recognized loader APIs.
+- PyInstaller spec: entry scripts, `datas`, `binaries`, `hiddenimports`, `pathex`, hooks,
+  excludes, collection calls, one-file/one-folder mode, unresolved expressions, malformed
+  input, and a sentinel proving the spec is not executed.
+- Archive: ZIP/TAR listing, traversal/absolute/symlink entries, limits, and no extraction.
 - TOML: `[project]`, `[build-system]`, `[tool.poetry]`, malformed input.
 - Requirements: comments, markers, extras, hashes, editable installs.
 - PE: machine type, subsystem, malformed/truncated headers.
@@ -201,10 +309,15 @@ Table-driven tests for all combinations in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULE
 ### 5.1 CLI behavior
 - `doctor version` exits `0` and prints tool/rule catalog versions.
 - `doctor rules list` lists rule IDs deterministically.
-- `doctor audit <fixture>` writes the expected output files.
+- `doctor audit <fixture>` remains read-only and writes no files.
+- `doctor audit --output DIR` writes JSON, Markdown, and HTML by default.
+- `doctor audit --format markdown` writes the selected format to the default output directory.
 - `doctor audit` without an artifact skips artifact rules with `INPUT_NOT_PROVIDED`.
-- `doctor audit --ci` writes JSON, disables color/prompts, and returns `0`/`1`.
+- `doctor audit --ci` writes JSON only, disables HTML, and returns `0`/`1`.
+- `doctor audit --ci --format markdown` writes JSON and Markdown.
+- `doctor audit --ci --format html|all` returns `2`.
 - Invalid path/target/config returns `2` and writes no success report.
+- Existing output files return `2` without `--force`.
 - Simulated engine failure returns `3`.
 
 ### 5.2 Report tests
@@ -214,21 +327,72 @@ Table-driven tests for all combinations in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULE
 - Every finding references a catalog rule.
 - Every check's `finding_ids` resolves.
 - No absolute paths.
+- JSON, Markdown, and HTML agree on finding IDs, rule IDs, and counts.
 - Markdown checklist is generated from the same model and contains no unredacted secrets.
-- Artifact manifest hashes are stable.
+- Markdown escapes raw HTML.
+- HTML is self-contained, escapes every dynamic value, and references no external resources.
+- Artifact manifest hashes are stable and validate against
+  `schemas/artifact-manifest.schema.json`.
+- `report.artifacts` is populated from the manifest with a relative path.
+- Report writing is atomic and refuses overwrite without `--force`.
+- `release-doctor.toml` policy, excludes, and limits are parsed; unknown keys exit `2`.
+- CLI > config > default precedence is tested for policy values.
 
 ### 5.3 Exit-code tests
 
 | Scenario | Exit |
 |---|---|
-| Clean fixture, `--fail-on high` | `0` |
+| Complete audit, policy passes, `--fail-on high` | `0` |
 | `HIGH` finding, `--fail-on high` | `1` |
-| `HIGH` finding, `--fail-on critical` | `0` (policy passes, readiness still review) |
-| Skipped required check, default policy | `1` |
-| Skipped required check, `--allow-incomplete` | `0` if no other blocking findings |
+| `HIGH` finding, `--fail-on critical` and complete audit | `0` (policy passes, readiness still review) |
+| Incomplete audit, default policy | `1` |
+| Incomplete audit, `--allow-incomplete` | `0` if no other blocking findings |
+| Skipped required check | `1` |
 | Missing project path | `2` |
-| Malformed config | `2` |
+| Malformed/unknown config | `2` |
+| Existing output without `--force` | `2` |
 | Module crash / registry cycle | `3` |
+
+### 5.4 Packaging and documentation tests (Phase 8)
+
+- The bundled launcher `scripts/doctor.py --version` prints `doctor <version>` and exits
+  `0`.
+- `SKILL.md` starts with YAML frontmatter, names the skill, references the real CLI and
+  report files, and contains no rule implementation.
+- Required Phase 8 documents and workflows exist.
+- Relative Markdown links in the new documents resolve.
+- The CI workflow contains the Windows/Linux and Python 3.11–3.13 matrix and the quality
+  commands; the release workflow builds, verifies, and publishes.
+- `scripts/check_security_invariants.py` exits `0` and rejects forbidden operations.
+- The performance harness generates a deterministic project and completes a static audit.
+- Clean install from a fresh virtual environment, wheel/sdist build, and `twine check` are
+  release-checklist gates (run locally and in CI, not in the default pytest suite).
+
+### 5.5 Release packaging tests (V1 release preparation)
+
+- `tests/integration/test_release_packaging.py` verifies the release-tooling declaration and
+  that the runtime dependency list stays empty.
+- The sdist allowlist in `pyproject.toml` is asserted against the documented set, and the
+  build output is inspected when the `build` frontend is installed: required public docs are
+  present; internal session/status/phase/prompt/agent-workflow docs and `.obsidian/`,
+  `.opencode/`, `.github/`, `opencode.json`, `.graphifyignore`, `graphify-out/`, caches, and
+  generated output are absent.
+- Public artifacts are scanned for local absolute paths and private Graphify workspace
+  markers.
+- The wheel contains only `release_doctor` and its metadata; `tests/` and `docs/` are absent
+  and the metadata version matches `src/release_doctor/version.py`.
+- `scripts/build_agensi_bundle.py` produces the documented public bundle shape, refuses to
+  overwrite without `--force`, excludes local tooling, tests, and internal docs, and its
+  launcher prints the same version without an installed package.
+- The bundle launcher is verified with `PYTHONDONTWRITEBYTECODE=1`; the test asserts that no
+  `__pycache__` directory or `.pyc` file remains.
+- Every GitHub Action `uses:` entry is a full 40-character commit SHA with a reviewed
+  version comment.
+- The release workflow contains a quality gate for tests, security tests, security
+  invariants, lint, format, and type checking; `build` depends on it and `publish` requires
+  both `verify` and `quality`.
+- All relative links in the public documents resolve.
+- `CHANGELOG.md` contains an entry for the current application version.
 
 ---
 
@@ -242,12 +406,16 @@ Table-driven tests for all combinations in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULE
 | No executable launch | Artifact exe writes sentinel when run; `doctor audit` | Sentinel absent |
 | Symlink escape | Symlink to a temp secret outside root | Secret not read/reported |
 | Path traversal | Project metadata references `../../etc/passwd` | Rejected; no content in report |
-| Secret redaction | Fixture with fake keys/tokens | Raw values absent from JSON, Markdown, logs, stderr |
+| Secret redaction | Fixture with fake keys/tokens | Raw values absent from JSON, Markdown, HTML, logs, stderr |
+| HTML escaping | Project name/finding containing `<script>`/`<img>` | Escaped text only; no executable markup |
+| External resources | Generated HTML | No external scripts, stylesheets, images, fonts, or loaded URLs |
+| Read-only default | `doctor audit` on a copied fixture | Project tree unchanged; no output directory created |
+| Overwrite guard | Existing report without `--force` | Exit `2`; existing file unchanged |
 | Oversize file | 6 MiB file | Bounded skip/error; process completes |
 | Archive bomb | ZIP with huge declared entry | Listing bounded; no extraction |
 | Subprocess allowlist | Monkeypatch `subprocess.run`; attempt unknown tool | Not called |
 | Network isolation | Monkeypatch socket/HTTP clients | No outbound call |
-| Malformed input | Truncated PE, invalid TOML | `ERROR`, no crash, no `PASSED` |
+| Malformed input | Truncated PE, invalid TOML/config | `ERROR`/exit `2`, no crash, no `PASSED` |
 
 The no-execution tests are mandatory release gates. They must fail if target code is imported, even indirectly.
 
@@ -261,6 +429,7 @@ The no-execution tests are mandatory release gates. They must fail if target cod
   - each check's `duration_ms`;
   - output paths.
 - Assert byte-identical canonical JSON.
+- Assert JSON, Markdown, and HTML render identically for the same report model.
 - Assert finding order is stable.
 - Assert IDs are assigned in sorted order.
 - Assert hashes are stable.
@@ -292,7 +461,11 @@ os: [windows-latest, ubuntu-latest]
 python: ["3.11", "3.12", "3.13"]
 ```
 
-The exact upper Python version is set in Phase 1 based on the supported PyInstaller/Qt test matrix. The minimum is 3.11.
+Phase 8 commits this matrix in `.github/workflows/ci.yml`, including lint, format, type
+checking, tests, security invariants, CLI smoke tests, a static audit smoke test, and a
+clean-install package job. `.github/workflows/release.yml` repeats the wheel verification
+on Linux and Windows for a tagged release. The exact upper Python version is set in Phase 1
+based on the supported PyInstaller/Qt test matrix. The minimum is 3.11.
 
 ---
 
@@ -328,7 +501,19 @@ These are development targets, not claims about current behavior.
 - Line coverage: ≥ 90% for `engine`, `domain`, `io`, `parsing`.
 - Branch coverage: ≥ 80% for readiness/policy.
 - Security-critical modules (`safe_fs`, `redaction`, `limits`): ≥ 95% line coverage.
+
+**Phase 4 measurement note:** overall line coverage is 91%. The `parsing` package is at
+86%; the gap is concentrated in defensive error branches in `project_metadata`,
+`resource_paths`, `python_ast`, `archive`, and the new framework/artifact parsers. This is a
+documented deviation from the per-package parsing target, not a claim that the target was
+met. Engine, domain, and io remain at or above target.
 - Coverage is a signal, not a substitute for fixture-based behavior tests.
+
+**Phase 8 performance note:** the synthetic harness (`scripts/benchmark_large_project.py`)
+measured a 500-module / 200-resource project at a `0.796 s` median wall time (633 ms
+reported audit) and a 2000-module / 500-resource project at a `2.228 s` median wall time
+(2002 ms reported audit) on the local Linux host. These are local measurements, not a CI
+gate or a prediction for a specific codebase.
 
 ---
 
@@ -359,33 +544,64 @@ These are development targets, not claims about current behavior.
 - Phase 2 end-to-end audits validate against the report schema.
 - 159 total tests pass; coverage is 91%; Ruff and Mypy pass.
 
-### Phase 3 (resources/static analysis)
+### Phase 3 (resources/static analysis) — complete
 - Literal resource, dynamic path, and PyInstaller `datas` tests pass.
 - Working-directory assumption tests pass.
 - One-file resource semantics tested.
+- Healthy resource fixture has no `RES-*` findings and is `READY_FOR_MANUAL_VALIDATION`.
+- Spec files are parsed, never executed (sentinel test).
+- Archive listing never extracts.
+- 282 total tests pass; coverage is 91%; Ruff and Mypy pass.
 
-### Phase 4 (framework/artifacts)
-- All six framework fixtures pass.
-- PE architecture and missing-plugin tests pass on Windows and Linux where applicable.
-- Artifact manifest hashes stable.
+### Phase 4 (framework/artifacts) — complete
+- All eight framework fixtures pass.
+- Missing Qt platform/core/image plugins, Tkinter Tcl/Tk data and icons, Flet extensions and
+  assets, and custom Tk themes are covered by positive and negative tests.
+- PE architecture and missing-plugin tests run on Linux; `ART-007` is verified as skipped
+  on Linux and exercised on a synthetic Windows host.
+- Artifact manifest hashes are stable and validate against the manifest schema.
+- Artifact traversal is bounded, symlink-safe, and marks skipped development directories
+  incomplete.
+- 378 total tests pass; coverage is 91%; Ruff and Mypy pass.
 
-### Phase 5 (security/installer)
+### Phase 5 (security/installer) — complete
 - Secret redaction tests pass across all output formats.
 - Signature tests pass on Windows; skip correctly on Linux.
 - Inno Setup static parsing tests pass.
 - No installer execution.
+- `secret_leak`, `installer_overwrite`, `signed_valid_artifact`, `expired_certificate`, and
+  `nsis_project` fixtures are committed.
+- Signature fixtures use a synthetic certificate-table entry; verifier behavior is
+  injected in tests because a real Authenticode signature needs a certificate and
+  SignTool. The production path is capability-gated.
+- Redaction tests assert that fixture secrets never appear in the report dictionary, CLI
+  stdout, or CLI stderr.
+- Installer tests assert that `[Run]` content is never executed and that an unreadable
+  `.iss` becomes `SYS-003`/`ERROR`, not a crash.
+- 454 total tests pass; coverage is 91%; Ruff and Mypy pass.
 
-### Phase 6 (reporting/CI)
-- JSON, Markdown, HTML outputs agree on findings.
-- CI exit-code and policy matrix passes.
-- Schema versioning test passes.
+### Phase 6 (reporting/CI) — complete
+- JSON, Markdown, and HTML outputs agree on findings and counts.
+- Generated JSON validates against `schemas/report.schema.json`; the checked-in example
+  validates; the artifact manifest validates against its schema.
+- CI exit-code and policy matrix passes, including incomplete audits and
+  `--allow-incomplete`.
+- Config precedence, unknown-key rejection, and malformed config are tested.
+- Overwrite refusal, `--force`, and output opt-in are tested.
+- HTML escaping, self-containment, and cross-format redaction are tested.
+- 511 total tests pass; coverage is 91%; Ruff and Mypy pass.
 
-### Phase 7 (runtime, V1.1)
+### Phase 7 (runtime, V1.1) — deferred
 - Execution requires explicit approval.
 - Timeout and process-tree termination work.
 - Report never claims clean-machine validation.
 
-### Phase 8 (release)
-- Full matrix green.
-- Determinism and security gates green.
-- Documentation and SKILL.md examples match actual CLI output.
+### Phase 8 (release) — complete
+- Full matrix committed for Windows and Linux, Python 3.11–3.13; the local Linux run is
+  `538 passed`. Windows/3.11/3.12 remain CI evidence.
+- Determinism and security gates green: 91% line coverage, schema-valid reports, no
+  unredacted secrets, no target execution, and `scripts/check_security_invariants.py` clean.
+- Documentation and `SKILL.md` examples use the real CLI flags, report filenames, exit
+  codes, and readiness vocabulary; the packaging test asserts no rule implementation.
+- Clean install from a fresh virtual environment, `python -m build`, and `twine check` pass.
+- Performance pass recorded in the internal Phase 8 record.

@@ -1,0 +1,42 @@
+# Decisions
+
+> Navigation hub for the Architecture Decision Records (ADRs). The canonical index is
+> [[adr/README|docs/adr/README.md]]. This page is a quick reference; if it and an ADR
+> disagree, the ADR wins.
+
+## Key decisions
+
+| Area | Decision | ADR |
+|---|---|---|
+| Python | Python 3.11+ baseline; use `tomllib` and modern typing | [[adr/ADR-0001-python-version-baseline|0001]] |
+| Architecture | In-process, explicitly registered `DiagnosticModule`s; deterministic order; error isolation | [[adr/ADR-0002-modular-diagnostic-architecture|0002]] |
+| Safety | Static inspection only; never import/execute target code, specs, installers, or executables | [[adr/ADR-0003-static-inspection-by-default|0003]] |
+| Classification | Severity + confidence + status; four-state, coverage-aware readiness | [[adr/ADR-0004-finding-classification-and-readiness|0004]] |
+| Report | JSON is authoritative; schema `1.0` with `MAJOR.MINOR` versioning | [[adr/ADR-0005-report-schema-and-versioning|0005]] |
+| Rules | Python logic + Python metadata catalog; no JSON diagnostic DSL | [[adr/ADR-0006-python-first-rule-architecture|0006]] |
+| Platforms | Host is not target; missing capability is `SKIPPED`, never `PASSED` | [[adr/ADR-0007-host-target-capability-model|0007]] |
+| CI | Exit `0` pass, `1` policy fail, `2` input/config, `3` engine failure; incomplete audits fail by default | [[adr/ADR-0008-ci-exit-codes-and-policy|0008]] |
+| Runtime | Runtime execution excluded from V1; separate approved command in V1.1 | [[adr/ADR-0009-runtime-test-separation|0009]] |
+| Scope | PyInstaller fully supported; Tkinter/PySide6/PyQt6 defined coverage; Flet partial; Nuitka/pyside6-deploy detection-only | [[adr/ADR-0010-v1-scope-narrowing|0010]] |
+| Dependencies | No runtime dependencies in V1; standard library only | [[adr/ADR-0011-stdlib-first-dependency-policy|0011]] |
+| Phase 1 | Production registry starts empty; no report writers until Phase 6 | [[adr/ADR-0012-empty-phase1-production-registry|0012]] |
+| Handoff | Fingerprint publishes `ProjectProfile` through `ModuleResult`; engine updates later modules and the report | [[adr/ADR-0013-fingerprint-profile-handoff|0013]] |
+| Fingerprinting | Evidence/confidence, bounded scans, ranked entry points, conservative target inference | [[adr/ADR-0014-fingerprint-evidence-scan-bounds-and-target-inference|0014]] |
+| Resources | Explicit path-resolution bases; static spec AST only; uncertainty-aware `datas` coverage; canonical rule prefixes preserved | [[adr/ADR-0015-resource-path-resolution-and-static-pyinstaller-analysis|0015]] |
+| Frameworks & artifacts | Artifact-dependent checks skip without an artifact; Windows-first Qt/Tk checks; `flet build` unsupported; bounded symlink-safe artifact traversal; PE headers only; manifest in Phase 4, output in Phase 6 | [[adr/ADR-0016-framework-and-artifact-inspection-boundaries|0016]] |
+| Security & installer | Secrets never echoed; static certificate table or capability-gated SignTool; SmartScreen guidance only; Inno Setup parsed as text, NSIS/WiX/MSI detection-only | [[adr/ADR-0017-security-and-installer-inspection-boundaries|0017]] |
+| Reporting & CI | JSON authoritative; output opt-in; overwrite requires `--force`; `--ci` JSON-only/no HTML; policy always evaluated; CLI > config > defaults | [[adr/ADR-0018-reporting-configuration-and-ci-boundaries|0018]] |
+| Agensi packaging | `SKILL.md` orchestrates the CLI and interprets JSON; bundle `SKILL.md` + `src/` + `scripts/` + docs; no rule reimplementation | [[adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration|0019]] |
+| Distribution & supply chain | Curated sdist allowlist and public-doc bundle; internal session/status/phase/prompt notes excluded; wheel package-only; Obsidian plugins and Graphify tooling gitignored; Actions pinned to commit SHAs; release tooling is an extra, not a runtime dependency; release workflow has a quality gate | [[adr/ADR-0020-distribution-packaging-and-release-supply-chain|0020]] |
+
+## How to add a decision
+
+1. Copy the style of an existing ADR under `docs/adr/`.
+2. Name it `ADR-NNNN-short-title.md`.
+3. Set status to `Proposed`, `Accepted`, `Superseded`, or `Deprecated`.
+4. Add it to [[adr/README|the ADR index]] and to this table.
+5. If it supersedes a decision, link both records.
+6. Update the affected authoritative document in the same change.
+
+ADRs record **decisions**, not implementation tutorials. See the repository
+development workflow for the documentation process.

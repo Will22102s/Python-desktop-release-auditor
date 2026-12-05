@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import PurePosixPath, PureWindowsPath
 
@@ -279,23 +279,129 @@ class Ambiguity:
 
 
 @dataclass(frozen=True, slots=True)
+class DetectionEvidence:
+    """One source that supports a fingerprinting conclusion."""
+
+    source: str
+    detail: str
+    line: int | None = None
+
+    def __post_init__(self) -> None:
+        _require_text(self.source, "detection_evidence.source")
+        _require_text(self.detail, "detection_evidence.detail")
+        if self.line is not None and self.line < 1:
+            raise ValueError("detection_evidence.line must be >= 1")
+
+    def as_dict(self) -> dict[str, object]:
+        return {"source": self.source, "detail": self.detail, "line": self.line}
+
+
+@dataclass(frozen=True, slots=True)
+class Detection:
+    """An evidence-backed project discovery result."""
+
+    kind: str
+    value: str
+    confidence: Confidence
+    evidence: tuple[DetectionEvidence, ...]
+    alternatives: tuple[str, ...] = ()
+    detail: str | None = None
+
+    def __post_init__(self) -> None:
+        _require_text(self.kind, "detection.kind")
+        _require_text(self.value, "detection.value")
+        if not self.evidence:
+            raise ValueError("detection must contain at least one evidence entry")
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "kind": self.kind,
+            "value": self.value,
+            "confidence": self.confidence.value,
+            "evidence": [item.as_dict() for item in self.evidence],
+            "alternatives": list(self.alternatives),
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class EntryPointCandidate:
+    """A possible application entry point and the reason it was ranked."""
+
+    path: str
+    source: str
+    confidence: Confidence
+    detail: str
+
+    def __post_init__(self) -> None:
+        _validate_relative_path(self.path, "entry_point.path")
+        _require_text(self.source, "entry_point.source")
+        _require_text(self.detail, "entry_point.detail")
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "path": self.path,
+            "source": self.source,
+            "confidence": self.confidence.value,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ScanMetadata:
+    """Bounds and completeness of a fingerprinting scan."""
+
+    files_inspected: int = 0
+    files_skipped: int = 0
+    complete: bool = True
+    warnings: tuple[str, ...] = ()
+    parse_errors: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.files_inspected < 0 or self.files_skipped < 0:
+            raise ValueError("scan counts must be >= 0")
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "files_inspected": self.files_inspected,
+            "files_skipped": self.files_skipped,
+            "complete": self.complete,
+            "warnings": list(self.warnings),
+            "parse_errors": list(self.parse_errors),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ProjectProfile:
     project_root: str = "."
     name: str | None = None
+    version: str | None = None
     framework: str | None = None
     framework_confidence: Confidence | None = None
+    frameworks: tuple[str, ...] = ()
     packager: str | None = None
     packager_mode: PackagerMode | None = None
+    packager_confidence: Confidence | None = None
     dependency_manager: str | None = None
+    dependency_manager_confidence: Confidence | None = None
     build_backend: str | None = None
+    build_backend_confidence: Confidence | None = None
     python_requires: str | None = None
+    python_version: str | None = None
     entry_points: tuple[str, ...] = ()
+    entry_point_candidates: tuple[EntryPointCandidate, ...] = ()
+    detections: tuple[Detection, ...] = ()
+    conflicts: tuple[str, ...] = ()
+    scan: ScanMetadata = field(default_factory=ScanMetadata)
     ambiguities: tuple[Ambiguity, ...] = ()
+    target: TargetSpec | None = None
 
     def __post_init__(self) -> None:
         _validate_relative_path(self.project_root, "project.project_root")
         if self.name is not None:
             _require_text(self.name, "project.name")
+        if self.version is not None:
+            _require_text(self.version, "project.version")
         for entry_point in self.entry_points:
             _validate_relative_path(entry_point, "project.entry_point")
 
@@ -304,16 +410,36 @@ class ProjectProfile:
             "root": self.project_root,
             "name": self.name,
             "fingerprint": {
+                "version": self.version,
                 "framework": self.framework,
                 "framework_confidence": (
                     None if self.framework_confidence is None else self.framework_confidence.value
                 ),
+                "frameworks": list(self.frameworks),
                 "packager": self.packager,
                 "packager_mode": (None if self.packager_mode is None else self.packager_mode.value),
+                "packager_confidence": (
+                    None if self.packager_confidence is None else self.packager_confidence.value
+                ),
                 "dependency_manager": self.dependency_manager,
+                "dependency_manager_confidence": (
+                    None
+                    if self.dependency_manager_confidence is None
+                    else self.dependency_manager_confidence.value
+                ),
                 "build_backend": self.build_backend,
+                "build_backend_confidence": (
+                    None
+                    if self.build_backend_confidence is None
+                    else self.build_backend_confidence.value
+                ),
                 "python_requires": self.python_requires,
+                "python_version": self.python_version,
                 "entry_points": list(self.entry_points),
+                "entry_point_candidates": [item.as_dict() for item in self.entry_point_candidates],
+                "detections": [item.as_dict() for item in self.detections],
+                "conflicts": list(self.conflicts),
+                "scan": self.scan.as_dict(),
                 "ambiguities": [item.as_dict() for item in self.ambiguities],
             },
         }
@@ -595,9 +721,8 @@ class DoctorReport:
     def as_dict(self) -> dict[str, object]:
         """Serialize an evaluated report.
 
-        Phase 1 intentionally provides no report writer and writes no files.
-        This method exists so the model can be schema-validated in tests and so
-        Phase 6 can reuse it.
+        The JSON writer and schema tests reuse this serialization. Writing files
+        is handled by ``release_doctor.reporting``.
         """
         if self.readiness is None or self.policy is None:
             raise ReportError("report is not evaluated; readiness and policy are required")

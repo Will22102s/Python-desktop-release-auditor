@@ -6,15 +6,18 @@ import json
 from pathlib import Path
 
 import jsonschema
+from tests.support.context import make_context
 
 from release_doctor.cli.context import create_context
-from release_doctor.domain.enums import CompletenessStatus, EngineStatus, ReadinessStatus
+from release_doctor.domain.enums import CompletenessStatus, EngineStatus, HostOS, ReadinessStatus
 from release_doctor.engine.runner import AuditEngine
 from release_doctor.modules import build_default_registry
+from release_doctor.platform.targets import parse_target
 from release_doctor.rules.definitions import build_default_catalog
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "projects"
+ARTIFACTS = ROOT / "tests" / "fixtures" / "artifacts"
 SCHEMA = json.loads((ROOT / "schemas" / "report.schema.json").read_text(encoding="utf-8"))
 
 
@@ -26,13 +29,26 @@ def run_fixture(name: str, target: str | None = "windows-x64"):
     return AuditEngine(registry, catalog=catalog).run(context)
 
 
+def run_fixture_with_artifact(name: str, artifact: str):
+    context = make_context(
+        FIXTURES / name,
+        host_os=HostOS.WINDOWS,
+        target=parse_target("windows-x64"),
+        artifact_root=ARTIFACTS / artifact,
+    )
+    catalog = build_default_catalog()
+    registry = build_default_registry(catalog)
+    return AuditEngine(registry, catalog=catalog).run(context)
+
+
 def test_healthy_pyside6_is_ready() -> None:
-    report = run_fixture("healthy_pyside6")
+    report = run_fixture_with_artifact("healthy_pyside6", "healthy_pyside6")
     assert report.project.framework == "PySide6"
     assert report.project.packager == "PyInstaller"
-    assert report.completeness.status is CompletenessStatus.COMPLETE
+    # Phase 5 adds signature verification, which needs a Windows verifier.
+    assert report.completeness.status is CompletenessStatus.PARTIAL
     assert report.readiness is not None
-    assert report.readiness.status is ReadinessStatus.READY_FOR_MANUAL_VALIDATION
+    assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
     assert not [
         finding for finding in report.findings if finding.severity.value in {"CRITICAL", "HIGH"}
     ]
@@ -40,10 +56,10 @@ def test_healthy_pyside6_is_ready() -> None:
 
 
 def test_healthy_tkinter_is_ready() -> None:
-    report = run_fixture("healthy_tkinter")
+    report = run_fixture_with_artifact("healthy_tkinter", "healthy_tkinter")
     assert report.project.framework == "Tkinter"
     assert report.readiness is not None
-    assert report.readiness.status is ReadinessStatus.READY_FOR_MANUAL_VALIDATION
+    assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
 
 
 def test_ambiguous_frameworks_require_review() -> None:
@@ -68,7 +84,8 @@ def test_dynamic_import_is_warning() -> None:
     rule_ids = {finding.rule_id for finding in report.findings}
     assert {"DEP-003", "DEP-004"} <= rule_ids
     assert report.readiness is not None
-    assert report.readiness.status is ReadinessStatus.PASS_WITH_WARNINGS
+    # Phase 4 makes an absent artifact a coverage gap.
+    assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
 
 
 def test_unsupported_packager_is_coverage_gap() -> None:

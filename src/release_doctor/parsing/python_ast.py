@@ -44,6 +44,9 @@ class DynamicImportRecord:
 class SourceAnalysis:
     imports: tuple[ImportRecord, ...]
     dynamic_imports: tuple[DynamicImportRecord, ...]
+    main_guard: bool = False
+    main_calls: tuple[str, ...] = ()
+    module_functions: tuple[str, ...] = ()
 
 
 def analyze_file(
@@ -65,6 +68,9 @@ def analyze_source(text: str, *, filename: str = "<unknown>") -> SourceAnalysis:
     return SourceAnalysis(
         imports=tuple(collector.imports),
         dynamic_imports=tuple(collector.dynamic_imports),
+        main_guard=collector.main_guard,
+        main_calls=tuple(sorted(set(collector.main_calls))),
+        module_functions=tuple(sorted(set(collector.module_functions))),
     )
 
 
@@ -94,6 +100,28 @@ def _is_type_checking(node: ast.AST) -> bool:
     return "TYPE_CHECKING" in text
 
 
+def _is_main_guard(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Compare):
+        return False
+    if len(node.ops) != 1 or len(node.comparators) != 1:
+        return False
+    left = node.left
+    right = node.comparators[0]
+    if not isinstance(node.ops[0], ast.Eq):
+        return False
+    return (
+        isinstance(left, ast.Name)
+        and left.id == "__name__"
+        and isinstance(right, ast.Constant)
+        and right.value == "__main__"
+    ) or (
+        isinstance(right, ast.Name)
+        and right.id == "__name__"
+        and isinstance(left, ast.Constant)
+        and left.value == "__main__"
+    )
+
+
 def _try_guards_imports(node: ast.Try) -> bool:
     for handler in node.handlers:
         if handler.type is None:
@@ -112,9 +140,29 @@ class _ImportCollector(ast.NodeVisitor):
     def __init__(self) -> None:
         self.imports: list[ImportRecord] = []
         self.dynamic_imports: list[DynamicImportRecord] = []
+        self.main_guard = False
+        self.main_calls: list[str] = []
+        self.module_functions: list[str] = []
         self._guarded = 0
         self._type_checking = 0
         self._platform: list[str] = []
+        self._main_guard = 0
+        self._function_depth = 0
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_function(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_function(node)
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        if self._function_depth == 0:
+            self.module_functions.append(node.name)
+        self._function_depth += 1
+        try:
+            self.generic_visit(node)
+        finally:
+            self._function_depth -= 1
 
     def visit_Try(self, node: ast.Try) -> None:
         guarded = _try_guards_imports(node)
@@ -127,12 +175,16 @@ class _ImportCollector(ast.NodeVisitor):
     def visit_If(self, node: ast.If) -> None:
         platform = _platform_condition(node.test)
         type_checking = _is_type_checking(node.test)
+        main_guard = _is_main_guard(node.test)
         if platform is not None:
             self._platform.append(platform)
         self._type_checking += int(type_checking)
+        self._main_guard += int(main_guard)
+        self.main_guard = self.main_guard or main_guard
         try:
             self.generic_visit(node)
         finally:
+            self._main_guard -= int(main_guard)
             self._type_checking -= int(type_checking)
             if platform is not None:
                 self._platform.pop()
@@ -148,6 +200,11 @@ class _ImportCollector(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
+        if self._main_guard:
+            if isinstance(node.func, ast.Name):
+                self.main_calls.append(node.func.id)
+            elif isinstance(node.func, ast.Attribute):
+                self.main_calls.append(node.func.attr)
         dynamic = self._dynamic_module(node)
         if dynamic is not None:
             self.dynamic_imports.append(

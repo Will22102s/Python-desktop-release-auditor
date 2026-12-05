@@ -18,10 +18,16 @@ from release_doctor.domain.errors import ReportError
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = ROOT / "schemas" / "report.schema.json"
+EXAMPLE_PATH = ROOT / "docs" / "examples" / "report.example.json"
 
 
 def load_schema() -> dict[str, object]:
     return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def test_checked_in_example_matches_schema() -> None:
+    example = json.loads(EXAMPLE_PATH.read_text(encoding="utf-8"))
+    jsonschema.validate(example, load_schema())
 
 
 def test_evaluated_report_matches_schema(project_dir: Path) -> None:

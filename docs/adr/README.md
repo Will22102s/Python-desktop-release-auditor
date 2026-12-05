@@ -21,6 +21,13 @@ Architecture Decision Records (ADRs) capture decisions that are expensive to rev
 | [0011](ADR-0011-stdlib-first-dependency-policy.md) | Stdlib-first dependency policy | Accepted |
 | [0012](ADR-0012-empty-phase1-production-registry.md) | Empty Phase 1 production registry and deferred report writers | Accepted |
 | [0013](ADR-0013-fingerprint-profile-handoff.md) | Fingerprint profile handoff through ModuleResult | Accepted |
+| [0014](ADR-0014-fingerprint-evidence-scan-bounds-and-target-inference.md) | Fingerprint evidence, scan bounds, and target inference | Accepted |
+| [0015](ADR-0015-resource-path-resolution-and-static-pyinstaller-analysis.md) | Resource path resolution and static PyInstaller analysis | Accepted |
+| [0016](ADR-0016-framework-and-artifact-inspection-boundaries.md) | Framework and artifact inspection boundaries | Accepted |
+| [0017](ADR-0017-security-and-installer-inspection-boundaries.md) | Security and installer inspection boundaries | Accepted |
+| [0018](ADR-0018-reporting-configuration-and-ci-boundaries.md) | Reporting, configuration, and CI boundaries | Accepted |
+| [0019](ADR-0019-agensi-skill-packaging-and-cli-orchestration.md) | Agensi skill packaging and CLI orchestration | Accepted |
+| [0020](ADR-0020-distribution-packaging-and-release-supply-chain.md) | Distribution packaging and release supply chain | Accepted |
 
 ## Conventions
 

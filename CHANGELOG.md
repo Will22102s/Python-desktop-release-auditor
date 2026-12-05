@@ -1,0 +1,104 @@
+# Changelog
+
+All notable changes to Python Desktop Release Doctor are recorded here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
+project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) for the
+application version. The report schema version and the rule catalog version are
+independent contracts; see [docs/REPORT_SCHEMA.md](docs/REPORT_SCHEMA.md) and
+[docs/DIAGNOSTIC_RULES.md](docs/DIAGNOSTIC_RULES.md).
+
+## [Unreleased]
+
+No changes yet.
+
+## [1.0.0] — 2026-12-05
+
+First V1 release. Static-only release auditing for Python desktop applications on
+Windows-first targets, with PyInstaller as the fully supported packager.
+
+### Added
+
+- Deterministic audit engine with an explicit `DiagnosticModule` registry, stable
+  execution order, error isolation, four-state release readiness, and policy evaluation.
+- Project fingerprinting: metadata, project and inspection interpreters, frameworks,
+  packagers, dependency managers, build backends, ranked entry points, evidence,
+  confidence, bounded scan metadata, conflicts, ambiguities, and conservative target
+  inference.
+- Dependency inspection: declared versus imported dependencies, dynamic imports,
+  PyInstaller hidden-import candidates, platform markers, development-dependency leakage,
+  unpinned dependencies, metadata inconsistencies, and native-extension notices.
+- Resource and path inspection: AST resource references, explicit path-resolution bases,
+  missing literal files, working-directory assumptions, PyInstaller `datas` coverage,
+  one-file `sys._MEIPASS` writes, external configuration escapes, absolute development
+  paths, and dynamic path observations (`RES-001`–`RES-007`).
+- Framework deployment inspection for Qt, Tkinter, and Flet (`QT-001`–`QT-006`,
+  `TK-001`–`TK-003`, `FLET-001`–`FLET-003`).
+- Release-artifact inspection: expected executable, PE machine/subsystem, runtime DLLs,
+  development artifacts, empty directories, large files, Windows version metadata, and
+  layout checks (`ART-001`–`ART-008`).
+- Security inspection: private keys, credential and environment files, provider tokens and
+  credential-shaped assignments, release databases and debug artifacts, static certificate
+  tables, capability-gated Authenticode verification, signer and timestamp checks, and
+  SmartScreen guidance (`SEC-001`–`SEC-011`).
+- Installer inspection for Inno Setup plus NSIS/WiX/MSI detection (`INST-001`–`INST-008`).
+- Reporting: authoritative JSON (`release-doctor-report.json`, schema `1.0`), a Markdown
+  release checklist (`release-checklist.md`), and a self-contained HTML executive report
+  (`release-doctor-report.html`). JSON, Markdown, and HTML render the same evaluated
+  report and never recompute findings.
+- Deterministic artifact manifest (`artifact-manifest.json`) with sorted relative paths,
+  sizes, SHA-256 digests, and explicit completeness.
+- `release-doctor.toml` policy, scan excludes, and scan limits with CLI > config > defaults
+  precedence.
+- CI integration: `--ci`, `--fail-on`, `--required-check`, `--allow-incomplete`,
+  `--output`, `--format`, `--force`, and `--config`; exit codes `0|1|2|3`.
+- Agensi `SKILL.md` orchestration contract and a bundled `scripts/doctor.py` launcher that
+  calls the same CLI. The skill interprets the authoritative report and does not reimplement
+  checks.
+- Cross-platform CI for Linux and Windows on Python 3.11–3.13, including lint, format, type
+  checking, tests, security invariants, smoke tests, and a clean-install package job.
+- Tag-triggered release workflow that builds the sdist and wheel, runs `twine check`,
+  verifies a clean wheel install on Linux and Windows, and publishes the GitHub release.
+- Release tooling: `scripts/check_security_invariants.py`,
+  `scripts/benchmark_large_project.py`, and `scripts/build_agensi_bundle.py`.
+- User documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
+  `docs/RELEASING.md`, `docs/CI.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
+
+### Security
+
+- Static inspection only: the tool never imports, executes, or evaluates target code,
+  PyInstaller `.spec` files, build backends, installers, or packaged executables
+  (ADR-0003).
+- Secret values are redacted before JSON, Markdown, and HTML serialization; they are never
+  echoed, logged, or hashed into evidence (ADR-0017).
+- Authenticode verification is capability-gated; a missing verifier is `SKIPPED`, never a
+  pass. SmartScreen output is guidance only.
+- Runtime execution is excluded from V1 (ADR-0009).
+
+### Changed
+
+- The application version is `1.0.0`.
+- The source distribution is now a curated subset of the working tree: package source,
+  tests, public product documentation, schemas, scripts, `SKILL.md`, `README.md`, and this
+  changelog. Internal session notes, status pages, phase records, prompt archives, agent
+  workflow notes, Obsidian/OpenCode/Graphify tooling, GitHub workflow files, and local
+  tooling are excluded (ADR-0020).
+- The Agensi bundle is built from public product docs only; internal notes are excluded.
+  Verification uses `PYTHONDONTWRITEBYTECODE=1` and the final bundle contains no Python
+  bytecode caches.
+- The release workflow runs tests, security tests, security invariants, lint, format, and
+  type checking in a quality job before building; publishing requires the quality, build,
+  and verify jobs to pass and remains tag-gated.
+- GitHub Actions are pinned to full commit SHAs. Update a pin deliberately and record the
+  reviewed version in the workflow comment.
+- Release tooling is declared in the `release` optional-dependency group (`build`, `twine`)
+  and is not a runtime dependency.
+- The optional Graphify development tooling is kept local and gitignored; the external
+  `graphifyy` package is Apache-2.0 and is not redistributed.
+
+### Deferred
+
+- Runtime smoke testing is deferred to V1.1 (Phase 7; ADR-0009). V1 remains static-only.
+
+[Unreleased]: https://github.com/Will22102s/Python-desktop-application-doctor/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Will22102s/Python-desktop-application-doctor/releases/tag/v1.0.0

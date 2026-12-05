@@ -1,0 +1,9 @@
+[build-system]
+requires = ["flit_core>=3.9"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "FlitApp"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = []

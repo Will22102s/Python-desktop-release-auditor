@@ -1,9 +1,9 @@
 # Security Model — Python Desktop Release Doctor
 
-- **Status:** Phase 0 baseline (authoritative for security boundaries)
-- **Version:** 0.1
-- **Date:** 2026-11-30
-- **Related:** [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [TEST_STRATEGY.md](TEST_STRATEGY.md), [ADR-0003](adr/ADR-0003-static-inspection-by-default.md)
+- **Status:** Phase 6 implemented (authoritative for security boundaries)
+- **Version:** 0.4
+- **Date:** 2026-12-05
+- **Related:** [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [TEST_STRATEGY.md](TEST_STRATEGY.md), [ADR-0003](adr/ADR-0003-static-inspection-by-default.md), [ADR-0016](adr/ADR-0016-framework-and-artifact-inspection-boundaries.md), [ADR-0017](adr/ADR-0017-security-and-installer-inspection-boundaries.md)
 
 > This document is the authoritative source for **what the tool may execute, read, store, and report**.
 > Any implementation that weakens these boundaries requires an ADR and a security review.
@@ -110,6 +110,8 @@ The engine must **never**:
 |---|---|
 | Importing target modules | `ast.parse()` source and inspect import nodes |
 | Executing `.spec` | Parse AST for `Analysis(...)`, `EXE(...)`, `COLLECT(...)` keyword arguments |
+| Running resource-loading code | Parse AST path expressions and `stat` candidate files only |
+| Listing an archive | Read the central directory/TAR headers without extracting |
 | Running `pyside6-deploy` | Read `pysidedeploy.spec` / `pyproject.toml` as data |
 | Compiling Inno Setup | Parse `.iss` text sections statically |
 | Running `flet pack` | Read its configuration and inspect the resulting artifact |
@@ -145,6 +147,11 @@ No other paths are read by diagnostic modules. Tool-internal reads (rule catalog
 4. Reject paths containing NUL bytes or invalid encodings.
 5. Normalize case according to the host filesystem, not the target OS.
 
+Resource references are **not opened**. The resource module resolves the literal path,
+performs an existence/directory check with `stat`, and reports the result. It never reads
+resource contents, follows a reference outside the project root, or searches the wider
+filesystem for a similar name.
+
 ### 4.3 Symlinks and junctions
 
 - Symlinks are **not followed** during traversal. A symlink entry is reported as `SKIPPED` with a detail, and may produce an `ART`/`SEC` observation.
@@ -157,6 +164,10 @@ No other paths are read by diagnostic modules. Tool-internal reads (rule catalog
 Not traversed by default:
 `.git`, `.hg`, `.svn`, `.venv`, `venv`, `env`, `node_modules`, `__pycache__`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.tox`, `.nox`, `site-packages`, `build`, `dist` (unless explicitly provided as artifact), `.idea`, `.vscode`.
 
+First-party source analysis additionally excludes `tests`, `test`, `docs`, `examples`,
+`scripts`, `vendor`, `vendored`, `third_party`, and `_vendor` so framework evidence is not
+taken from tests, documentation, or bundled dependencies.
+
 Users may override exclusions; doing so increases scan cost and should be logged.
 
 ### 4.5 Limits (defaults)
@@ -165,8 +176,8 @@ Users may override exclusions; doing so increases scan cost and should be logged
 |---|---:|---|
 | Max file size read | 5 MiB | `SKIPPED` (oversize) or `ERROR`; never truncated silently |
 | Max total bytes read | 512 MiB | Abort module with `ERROR` |
-| Max files traversed | 50,000 | Abort module with `ERROR` |
-| Max directory depth | 32 | Skip deeper entries with detail |
+| Max files traversed | 50,000 | Fingerprinting records `INCOMPLETE`; other modules may `ERROR` |
+| Max directory depth | 32 | Skip deeper entries with detail; fingerprinting records `INCOMPLETE` |
 | Max findings | 10,000 | Stop emitting, add `SYS-002`/`ERROR` |
 | Max evidence items per finding | 20 | Truncate with a note |
 | Max line length retained | 4,000 chars | Truncate excerpt |
@@ -180,7 +191,13 @@ Limits are configurable but cannot be disabled to the point of removing the safe
 
 ### 4.6 Malformed input and permissions
 
-- Parse errors become `CheckResult.status=ERROR` with `SYS-003`, not exceptions.
+- A metadata file that cannot be parsed becomes `CheckResult.status=ERROR` with `SYS-003`,
+  not an exception. Fingerprinting records an individual unreadable or invalid Python
+  source file in `ScanMetadata.parse_errors`, marks the scan incomplete, and continues.
+- The resource module records per-file source parse failures as `SYS-003` (`ERROR`) and
+  keeps any findings from files that parsed. A malformed PyInstaller spec is recorded in
+  `ProjectMetadata.spec_errors` instead of aborting fingerprinting; `RES-003` becomes a
+  `SKIPPED` (`INPUT_NOT_PROVIDED`) check. The spec is never executed.
 - Permission denied becomes `ERROR` with the file path and a short reason.
 - Undecodable text is read with a documented fallback (`utf-8`, `errors="replace"`) and marked in evidence.
 - Binary files are never decoded as text; only known formats are parsed.
@@ -189,12 +206,58 @@ Limits are configurable but cannot be disabled to the point of removing the safe
 ### 4.7 Archives
 
 - Archives are **listed, not extracted**.
+- Phase 3 implements `parsing/archive.py`: bounded ZIP/TAR listing that marks absolute,
+  parent-traversal, NUL, drive-letter, and symlink entries unsafe. It performs no
+  extraction and writes nothing to disk.
 - Supported: ZIP, TAR (including `.tar.gz`), and PyInstaller archive listing where a safe reader exists.
 - Entry count, per-entry uncompressed size, and total uncompressed size are bounded.
 - Entries with absolute paths, `..` traversal, or drive letters are rejected and reported.
 - Encrypted archives are skipped with a reason.
 - MSI is treated as an opaque binary unless `MSITOOLS` is available; even then, only read/query operations are allowed.
 - Archive contents are not executed, imported, or written to disk.
+
+### 4.8 Framework and artifact inspection (Phase 4)
+
+- Framework API detection uses `ast.parse` on first-party source only. No framework module
+  is imported and no widget or application object is created.
+- Artifact traversal is bounded by `Limits`. Symlinked files and directories are never
+  followed; a skipped symlink marks the artifact inventory incomplete.
+- Known development directories (`.git`, `.venv`, caches, `node_modules`, and similar) are
+  recorded but not traversed. The artifact manifest marks such an inventory incomplete so
+  it cannot claim to list every file.
+- The PE parser reads the DOS header, COFF header, optional header, section table, and
+  resource directory with `struct`. It never loads, maps, imports, or executes the file.
+  Reads are bounded and malformed headers become `SYS-003`/`ERROR`, not a crash.
+- Artifact file hashing reads file bytes only. It does not execute, extract, or decode
+  them.
+- The audit never launches a packaged executable, installer, or framework runtime.
+- Qt/Tk artifact checks require `--artifact`; `ART-007` requires a Windows host. Missing
+  prerequisites are `SKIPPED`, never `PASSED`.
+
+### 4.9 Security and installer inspection (Phase 5)
+
+- **Secret scanning is read-only and bounded.** Project files and, when supplied, artifact
+  files are read once with the configured size limit. Binary and oversized files are
+  skipped with a note. Symlinks are never followed. The scanner never decodes binary
+  content as text.
+- **Secrets are never retained.** `io/redaction.py` replaces private-key blocks, reserved
+  provider tokens, and credential-shaped assignments with fixed markers. Evidence records
+  only the relative path, line, pattern class, and value length.
+- **Signature checks use static PE data or one allowlisted verifier.** The PE parser reads
+  the certificate-table directory entry only; it does not validate the signature. When a
+  certificate table is present, the security module may invoke `signtool verify /pa /all`
+  with a fixed argument list, `shell=False`, a 15-second timeout, and a 1 MiB output cap.
+  A missing tool is `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
+- **No executable is launched.** Signature verification reads the file; it does not run it.
+- **Installer scripts are parsed as text.** `.iss` files are read with the bounded text
+  reader and split into sections and parameters. `[Run]`, `[UninstallRun]`, and `[Code]`
+  content is never executed or compiled. NSIS, WiX, and MSI inputs are detected by suffix
+  only and reported as unsupported.
+- **No Inno Setup constants are evaluated.** Values such as `{app}`, `{pf}`, and
+  `{autopf}` are compared as literal text. A heuristic finding therefore carries
+  `MEDIUM` or `LOW` confidence where the meaning could vary.
+- **A skipped signature or unsupported installer check is a coverage gap.** It cannot
+  produce `READY_FOR_MANUAL_VALIDATION`.
 
 ---
 
@@ -245,6 +308,41 @@ Unsafe (forbidden):
 { "summary": "OPENAI_API_KEY=sk-proj-abc123..." }
 ```
 
+### 5.5 Implementation (Phase 5)
+
+- `parsing/secrets.py` detects `SEC-001` private-key blocks and `SEC-003` provider tokens
+  and credential-shaped assignments. It returns `SecretHit` records containing only the
+  path, line, pattern name, and value length.
+- `io/redaction.py` implements `PatternRedactor`. It is used by the CLI context and by the
+  security module before evidence text is built. It replaces the whole match and never
+  echoes a value.
+- `SEC-002` classifies credential file names without reading their contents. Example
+  templates (`.env.example`, `.env.sample`, `.env.template`) are excluded.
+- The audit does not hash secrets and does not include them in finding fingerprints. A
+  fingerprint covers the rule, relative path, location, and stable title.
+- Tests assert that fixture secrets never appear in `DoctorReport.as_dict()`, CLI stdout,
+  or CLI stderr.
+
+### 5.6 Report output and rendering (Phase 6)
+
+- Report writing is opt-in (`--output`, `--format`, or `--ci`). A plain audit remains
+  read-only and does not modify the inspected project.
+- Redaction runs before every serialization path. JSON, Markdown, and HTML writers apply
+  `PatternRedactor` to dynamic text; a recursive pass protects the JSON document.
+- Markdown escapes raw `<`/`>` so project-derived text cannot inject HTML into a Markdown
+  renderer.
+- HTML escapes every dynamic value with `html.escape(..., quote=True)`, uses inline CSS
+  only, includes a restrictive Content-Security-Policy, and references no external
+  scripts, stylesheets, images, fonts, or loaded URLs. Official references are rendered as
+  text, not links.
+- Reports contain relative paths, not absolute host paths. The `audit.command` field is
+  sanitized by replacing resolved project/artifact/installer/config/output paths with
+  relative forms.
+- Writes are atomic per file. Existing output files are not replaced unless `--force` is
+  supplied; without it, the command exits `2` before writing.
+- Output errors (invalid directory, existing file without `--force`) do not produce a
+  partial success report.
+
 ---
 
 ## 6. External tool invocation
@@ -253,6 +351,9 @@ Only two categories of subprocess are permitted in V1:
 
 1. **Authenticode verification** via `signtool.exe verify /pa /all <file>` or an equivalent WinVerifyTrust call.
 2. **Read-only archive/MSI listing** via `7z l`, `msiinfo`, or equivalent, only when the capability is present.
+
+Phase 5 implements category 1 through `parsing/authenticode.py`. Category 2 remains
+groundwork; Phase 5 does not extract or query archives or MSI packages.
 
 Controls:
 - `shell=False`; argument arrays; no string interpolation of untrusted paths into a shell.
@@ -315,7 +416,7 @@ A true clean-machine test requires a disposable VM or separate machine. The repo
 2. **Parser bugs.** `ast`, `tomllib`, `configparser`, and custom parsers can have bugs. Malformed input is bounded but not formally verified.
 3. **Zip bombs.** Entry sizes are bounded, but compression-ratio attacks against listing code remain possible; extraction is never performed.
 4. **Decompression in artifacts.** PyInstaller one-file archives may contain compressed data; the tool does not extract them in V1.
-5. **Signature verification trust.** SignTool/WinVerifyTrust results depend on the host's certificate store and network/time configuration.
+5. **Signature verification trust.** SignTool/WinVerifyTrust results depend on the host's certificate store and network/time configuration. Signtool output is localized on some systems; unrecognized output becomes `UNVERIFIED` rather than a fabricated pass.
 6. **Secret detection is probabilistic.** A missed secret is possible; redaction prevents the tool from becoming a leak vector but does not guarantee detection.
 7. **No sandbox.** Subprocesses and parsers run with the user's privileges.
 8. **Symlink races.** Atomic replacement between `lstat` and `open` is not fully preventable in portable Python.
@@ -323,6 +424,12 @@ A true clean-machine test requires a disposable VM or separate machine. The repo
 10. **Windows-specific behavior.** Authenticode, installer semantics, and SmartScreen cannot be fully validated on non-Windows hosts.
 11. **Custom build backends.** The tool cannot safely understand arbitrary code; it reports detection and unsupported status.
 12. **No malware analysis.** The tool does not determine whether an artifact is malicious.
+13. **PE parser scope.** The PE parser reads headers and the resource directory only. It does not validate signatures, verify code integrity, or prove that an executable is safe to run.
+14. **Artifact inventory exclusions.** Development directories are intentionally not traversed; the manifest marks that inventory incomplete.
+15. **Catalog signing.** `SEC-006` reports the absence of an embedded Authenticode certificate table. A file signed through a Windows catalog is not detected as signed.
+16. **Inno Setup scope.** Only Inno Setup is parsed. NSIS, WiX, and MSI are detection-only. Inno Setup constants are compared as text, not evaluated.
+17. **Installer heuristics.** `INST-002`, `INST-003`, and `INST-004` use path and suffix hints. They are evidence-based warnings, not proof of data loss.
+18. **Secret confidence.** A generic credential-shaped assignment is `MEDIUM`/`LOW`; test fixtures and documentation examples are still scanned.
 
 ---
 
@@ -330,15 +437,21 @@ A true clean-machine test requires a disposable VM or separate machine. The repo
 
 A release is not acceptable unless:
 
-- [ ] A test proves target modules are never imported during a static audit.
-- [ ] A test proves `.spec` files are parsed, not executed (sentinel side effect absent).
-- [ ] A test proves secrets are redacted in JSON, Markdown, logs, and errors.
-- [ ] A test proves symlinks outside the root are not read.
-- [ ] A test proves oversized/zip-bomb inputs are bounded.
-- [ ] A test proves malformed metadata produces `ERROR`, not a crash or `PASSED`.
-- [ ] A test proves missing capabilities produce `SKIPPED`, not `PASSED`.
-- [ ] A test proves `doctor audit` never launches an executable.
-- [ ] Code review confirms `shell=True`, `eval`, `exec`, `pickle.load`, and target `import` are absent or justified.
-- [ ] Documentation states the limitations above without overclaiming.
+- [x] A test proves target modules are never imported during a static audit.
+- [x] A test proves `.spec` files are parsed, not executed (sentinel side effect absent).
+- [x] A test proves release executables are never launched during an audit.
+- [x] A test proves secrets are redacted in JSON, Markdown, HTML, logs, and errors.
+- [x] A test proves HTML contains no unescaped project content and no external resources.
+- [x] A test proves a plain audit does not write output files or modify the project.
+- [x] A test proves symlinks outside the root are not read.
+- [x] A test proves oversized/zip-bomb inputs are bounded.
+- [x] A test proves malformed metadata produces `ERROR`, not a crash or `PASSED`.
+- [x] A test proves missing capabilities produce `SKIPPED`, not `PASSED`.
+- [x] A test proves `doctor audit` never launches an executable.
+- [x] A test proves Inno Setup `[Run]` content is never executed.
+- [x] Code review confirms `shell=True`, `eval`, `exec`, `pickle.load`, and target `import` are absent or justified.
+- [x] Documentation states the limitations above without overclaiming.
 
-See [TEST_STRATEGY.md](TEST_STRATEGY.md) for the test design.
+See [TEST_STRATEGY.md](TEST_STRATEGY.md) for the test design. The Phase 8 review maps each
+criterion to evidence and records the residual risks in
+[security/PHASE_8_SECURITY_REVIEW.md](security/PHASE_8_SECURITY_REVIEW.md).

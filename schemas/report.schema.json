@@ -70,14 +70,71 @@
             "ambiguities"
           ],
           "properties": {
+            "version": { "type": ["string", "null"] },
             "framework": { "type": ["string", "null"] },
             "framework_confidence": { "enum": ["HIGH", "MEDIUM", "LOW", null] },
+            "frameworks": { "type": "array", "items": { "type": "string" } },
             "packager": { "type": ["string", "null"] },
             "packager_mode": { "enum": ["ONEFILE", "ONEDIR", "UNKNOWN", null] },
+            "packager_confidence": { "enum": ["HIGH", "MEDIUM", "LOW", null] },
             "dependency_manager": { "type": ["string", "null"] },
+            "dependency_manager_confidence": { "enum": ["HIGH", "MEDIUM", "LOW", null] },
             "build_backend": { "type": ["string", "null"] },
+            "build_backend_confidence": { "enum": ["HIGH", "MEDIUM", "LOW", null] },
             "python_requires": { "type": ["string", "null"] },
+            "python_version": { "type": ["string", "null"] },
             "entry_points": { "type": "array", "items": { "type": "string" } },
+            "entry_point_candidates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "source", "confidence", "detail"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "source": { "type": "string" },
+                  "confidence": { "enum": ["HIGH", "MEDIUM", "LOW"] },
+                  "detail": { "type": "string" }
+                }
+              }
+            },
+            "detections": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["kind", "value", "confidence", "evidence"],
+                "properties": {
+                  "kind": { "type": "string" },
+                  "value": { "type": "string" },
+                  "confidence": { "enum": ["HIGH", "MEDIUM", "LOW"] },
+                  "evidence": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["source", "detail"],
+                      "properties": {
+                        "source": { "type": "string" },
+                        "detail": { "type": "string" },
+                        "line": { "type": ["integer", "null"], "minimum": 1 }
+                      }
+                    }
+                  },
+                  "alternatives": { "type": "array", "items": { "type": "string" } },
+                  "detail": { "type": ["string", "null"] }
+                }
+              }
+            },
+            "conflicts": { "type": "array", "items": { "type": "string" } },
+            "scan": {
+              "type": "object",
+              "required": ["files_inspected", "files_skipped", "complete", "warnings", "parse_errors"],
+              "properties": {
+                "files_inspected": { "type": "integer", "minimum": 0 },
+                "files_skipped": { "type": "integer", "minimum": 0 },
+                "complete": { "type": "boolean" },
+                "warnings": { "type": "array", "items": { "type": "string" } },
+                "parse_errors": { "type": "array", "items": { "type": "string" } }
+              }
+            },
             "ambiguities": {
               "type": "array",
               "items": {

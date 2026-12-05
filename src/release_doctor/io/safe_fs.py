@@ -7,6 +7,7 @@ project tree and it never executes or modifies inspected content.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from release_doctor.domain.errors import InputError
@@ -40,6 +41,10 @@ SOURCE_EXCLUDED_DIRS: frozenset[str] = DEFAULT_EXCLUDED_DIRS | {
     "docs",
     "examples",
     "scripts",
+    "vendor",
+    "vendored",
+    "third_party",
+    "_vendor",
 }
 
 
@@ -123,6 +128,106 @@ def read_text_bounded(
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise OSError(f"{label} is not valid UTF-8: {path}") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class FileScan:
+    """A bounded directory walk with explicit incompleteness reporting."""
+
+    files: tuple[Path, ...]
+    skipped: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+    complete: bool = True
+
+
+def scan_files(
+    root: Path,
+    *,
+    max_files: int = 50_000,
+    max_depth: int = 32,
+    excluded_dirs: frozenset[str] = DEFAULT_EXCLUDED_DIRS,
+) -> FileScan:
+    """Return regular files under ``root`` without raising on scan limits.
+
+    Symlinked files and directories are never followed. Excluded directories are
+    not traversed. When a limit is reached, the scan stops and reports that it is
+    incomplete instead of silently truncating the analysis.
+    """
+    root = root.resolve()
+    collected: list[Path] = []
+    skipped: list[str] = []
+    warnings: list[str] = []
+    complete = True
+
+    def on_error(error: OSError) -> None:
+        nonlocal complete
+        complete = False
+        label = (
+            _relative_label(Path(error.filename), root)
+            if error.filename is not None
+            else "unknown directory"
+        )
+        reason = error.strerror or error.__class__.__name__
+        warnings.append(f"cannot read directory {label}: {reason}")
+
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=on_error):
+        current = Path(dirpath)
+        try:
+            depth = len(current.relative_to(root).parts)
+        except ValueError:
+            continue
+
+        allowed: list[str] = []
+        for name in sorted(dirnames):
+            candidate = current / name
+            if candidate.is_symlink():
+                skipped.append(_relative_label(candidate, root))
+                continue
+            if name in excluded_dirs:
+                continue
+            allowed.append(name)
+        dirnames[:] = allowed
+
+        if depth >= max_depth:
+            if dirnames:
+                complete = False
+                warnings.append(
+                    f"maximum directory depth {max_depth} reached at "
+                    f"{_relative_label(current, root)}"
+                )
+            dirnames[:] = []
+
+        for name in sorted(filenames):
+            candidate = current / name
+            if candidate.is_symlink():
+                skipped.append(_relative_label(candidate, root))
+                continue
+            if not candidate.is_file():
+                continue
+            if len(collected) >= max_files:
+                complete = False
+                warnings.append(f"maximum file count {max_files} reached under {root.name}")
+                return FileScan(
+                    files=tuple(sorted(collected)),
+                    skipped=tuple(sorted(skipped)),
+                    warnings=tuple(sorted(set(warnings))),
+                    complete=complete,
+                )
+            collected.append(candidate)
+
+    return FileScan(
+        files=tuple(sorted(collected)),
+        skipped=tuple(sorted(skipped)),
+        warnings=tuple(sorted(set(warnings))),
+        complete=complete,
+    )
+
+
+def _relative_label(path: Path, root: Path) -> str:
+    try:
+        return str(path.relative_to(root))
+    except ValueError:
+        return path.name
 
 
 def iter_files(

@@ -1,7 +1,7 @@
-"""Release policy evaluation for future CI integration.
+"""Release policy evaluation for CI integration.
 
-Phase 1 exposes the evaluator and tests it, but the CLI does not apply a
-release policy or expose CI flags. Those belong to Phase 6.
+The engine evaluates policy for every audit; the CLI maps the result to exit
+codes and records it in the report.
 """
 
 from __future__ import annotations

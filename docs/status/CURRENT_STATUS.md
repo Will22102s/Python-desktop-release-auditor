@@ -1,0 +1,298 @@
+# Current Status
+
+- **Verified:** 2026-12-05
+- **Branch:** `main`
+- **Baseline commit:** `a7e51c4` (initial); Phase 2–8 work, the V1 release preparation, and
+  the knowledge infrastructure are uncommitted working-tree changes.
+- **Phase:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1). V1 is feature-complete and
+  release-prepared as `1.0.0`; the `v1.0.0` tag has not been created.
+
+> This page records what was verified in the repository, not what is planned. Planned work
+> lives in [[NEXT_STEPS]].
+
+## Phase status
+
+| Phase | Status | Record |
+|---|---|---|
+| 0 — Foundation & Architecture | ✅ Complete (2026-11-30) | [[phases/PHASE-0-FOUNDATION]] |
+| 1 — Core Engine & CLI | ✅ Complete (2026-11-30) | [[phases/PHASE-1-ENGINE-CLI]] |
+| 2 — Fingerprinting & Dependencies | ✅ Complete (2026-11-30) | [[phases/PHASE-2-FINGERPRINT-DEPENDENCIES]] |
+| 3 — Resources & Paths | ✅ Complete (2026-12-03) | [[phases/PHASE-3-RESOURCES-PATHS]] |
+| 4 — Framework & Artifacts | ✅ Complete (2026-12-03) | [[phases/PHASE-4-FRAMEWORK-ARTIFACTS]] |
+| 5 — Security & Installer | ✅ Complete (2026-12-04) | [[phases/PHASE-5-SECURITY-INSTALLER]] |
+| 6 — Reporting & CI/CD | ✅ Complete (2026-12-05) | [[phases/PHASE_06]] |
+| 7 — Runtime Smoke Test (V1.1) | ⬜ Deferred | [[PHASE_ROADMAP]] |
+| 8 — Hardening & SKILL.md | ✅ Complete (2026-12-05) | [[phases/PHASE_08]] |
+
+## What exists in the code
+
+- Installable `python-desktop-release-doctor` package, `doctor` console script, and
+  `python -m release_doctor`.
+- Immutable domain models, stable enums, deterministic finding IDs.
+- `DiagnosticModule` protocol, duplicate-safe registry, deterministic runner, isolation.
+- Readiness and release-policy evaluators; the CLI applies policy to every audit.
+- Production registry: exactly `fingerprint`, `dependencies`, `resources`, `framework`,
+  `artifacts`, `installer`, and `security`.
+- Fingerprint: name, version, Python requirement, local interpreter, framework +
+  alternatives, packager/mode, dependency manager, build backend, ranked entry points,
+  evidence/confidence, bounded scan metadata, conflicts, ambiguities, target inference.
+- Dependencies: declared vs imported dependencies, dynamic imports, PyInstaller
+  hidden-import candidates, platform markers, dev leakage, unpinned dependencies,
+  metadata inconsistencies, native-extension notices.
+- Resources: AST resource references, explicit path-resolution bases, missing literal
+  files, working-directory assumptions, PyInstaller `datas` coverage, one-file
+  `sys._MEIPASS` writes, external config escapes, absolute development paths, and dynamic
+  path observations (`RES-001`–`RES-007`).
+- Framework: Qt platform/core/image plugins, plugin paths, QML, translations, Tkinter
+  Tcl/Tk data, icons, themes, Flet build/pack detection, assets, and extension warnings
+  (`QT-001`–`QT-006`, `TK-001`–`TK-003`, `FLET-001`–`FLET-003`).
+- Artifacts: expected executable, PE machine/subsystem, runtime DLL, development
+  artifacts, empty directories, large files, Windows version metadata, and layout checks
+  (`ART-001`–`ART-008`).
+- Security: private-key blocks, credential/environment files, provider tokens and
+  credential-shaped assignments, release databases and debug artifacts, static
+  certificate-table inspection, capability-gated Authenticode verification, signer and
+  timestamp checks, and SmartScreen guidance (`SEC-001`–`SEC-011`).
+- Installer: Inno Setup protected-location, user-data, overwrite, uninstall, version, and
+  privilege-mode checks plus NSIS/WiX/MSI detection (`INST-001`–`INST-008`).
+- Redaction: `PatternRedactor` replaces private-key blocks, provider tokens, and
+  credential-shaped assignments with fixed markers. Secrets are never hashed or echoed.
+- Reporting: authoritative JSON (`release-doctor-report.json`), Markdown release checklist
+  (`release-checklist.md`), and self-contained HTML executive report
+  (`release-doctor-report.html`). JSON, Markdown, and HTML are renderings of the same
+  evaluated `DoctorReport`; they do not recompute findings.
+- Artifact manifest: deterministic sorted paths, sizes, SHA-256, explicit completeness;
+  written as `artifact-manifest.json` when `--artifact` is supplied and output is enabled;
+  the report `artifacts` summary is populated from it.
+- Configuration: `release-doctor.toml` policy (`fail-on`, `required-checks`,
+  `allow-incomplete`), scan excludes, and bounded-scan limits. Precedence is
+  CLI > config > defaults; unknown keys exit `2`.
+- CI: `--ci`, `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`,
+  `--format`, `--force`, and `--config`. Policy is evaluated for every audit; exit codes
+  are `0` pass, `1` policy fail, `2` input/config, `3` engine failure.
+- Agensi skill: `SKILL.md` orchestrates the CLI, reads the authoritative JSON report, and
+  interprets findings without reimplementing checks (ADR-0019).
+- Bundled launcher: `scripts/doctor.py` adds `src/` to `sys.path` and calls the existing CLI
+  `main()`; the installed `doctor` entry point remains primary.
+- Cross-platform CI: `.github/workflows/ci.yml` covers Linux + Windows, Python 3.11–3.13,
+  lint, format, type checking, tests, security invariants, smoke tests, and a clean-install
+  package job. `.github/workflows/release.yml` runs a quality gate, builds and verifies the
+  wheel/sdist on a tag, and only publishes when the quality, build, and verify jobs pass.
+  Third-party actions are pinned to full commit SHAs with version comments.
+- Release tooling: `scripts/check_security_invariants.py` (static release gate),
+  `scripts/benchmark_large_project.py` (deterministic performance harness), and
+  `scripts/build_agensi_bundle.py` (curated marketplace bundle). `build` and `twine` are
+  declared in the `release` extra; the runtime dependency list remains empty.
+- Distribution: curated sdist allowlist (`src/`, `tests/`, public product docs, `schemas/`,
+  `scripts/`, `SKILL.md`, `README.md`, `CHANGELOG.md`, `pyproject.toml`); wheel contains
+  only the package. Internal session/status/phase/prompt/agent-workflow docs, local
+  vault/AI tooling, and generated output are excluded (ADR-0020).
+- Release notes: `CHANGELOG.md` with the `1.0.0` entry; the application version is `1.0.0`.
+- Documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
+  `docs/RELEASING.md`, `docs/CI.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
+- Static parsers: `tomllib`, `configparser`, requirements, Python `ast`, `setup.py`
+  literal extraction, PyInstaller spec AST (including `EXE`/`COLLECT` names), project
+  structure discovery, resource path expressions, framework usage, artifact inventory,
+  PE headers/resources, secret patterns, Authenticode output, safe ZIP/TAR listing, and
+  Inno Setup sections/parameters.
+- CLI: `--help`, `--version`, `inspect` (`--target`, `--exclude`, `--config`,
+  `--verbose`), `audit` (`--artifact`, `--installer`, `--target`, `--verbose`, `--ci`,
+  `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`, `--format`,
+  `--force`, `--exclude`, `--config`), `rules list`, `rules show`.
+- 548 tests; no runtime third-party dependencies.
+
+## What does not exist yet
+
+- Runtime smoke testing (V1.1, Phase 7; ADR-0009 remains in force).
+- Hosted dashboards, telemetry, and cloud upload (not planned).
+- macOS deep artifact checks and V2/V3 platform support (roadmap).
+- A tagged V1 release. The version is `1.0.0` and the release is prepared; the release
+  manager creates and pushes the `v1.0.0` tag. See [[RELEASING]] and [[CHANGELOG]].
+
+## Release readiness audit (2026-12-05)
+
+A pre-release audit re-ran the full verification set, exercised the CLI against the
+committed fixtures, reviewed the static-only security boundary, and reviewed `SKILL.md`
+against the implementation.
+
+- **Result:** READY for the release checklist, with the non-blocking items below.
+- **Re-verified:** 548 tests; 91% coverage; Ruff check/format clean; Mypy clean (68 files);
+  security invariants OK; wheel and sdist build with `twine check` PASSED; clean-install
+  wheel audit exits `0` and writes `release-doctor-report.json`.
+- **Fixed documentation inconsistencies:** the `INST-002`/`INST-003` confidence values in
+  `DIAGNOSTIC_RULES.md` now match the catalog and their semantics (`MEDIUM`); `SKILL.md`
+  now defines `BLOCKED` as `CRITICAL` + `HIGH` confidence and documents the bundle layout;
+  `ARCHITECTURE.md` reflects the Phase 8 status and the actual module/parser layout;
+  `REPORT_SCHEMA.md` documents the additive module counts.
+- **Non-blocking items:** the hosted Graphify index is older than the local graph, and
+  Windows/3.11/3.12 execution remains CI evidence rather than local proof. The release
+  publish job is gated on a `v*` tag so a manual dispatch from a branch cannot publish a
+  branch-named release. Marketplace publication still requires owner approval of the
+  proprietary licensing and distribution terms.
+
+## V1 release preparation (2026-12-05)
+
+- **Version:** `1.0.0` in `src/release_doctor/version.py`; `doctor --version` prints
+  `doctor 1.0.0`. The tag is intentionally not created.
+- **Changelog:** `CHANGELOG.md` follows Keep a Changelog and records the `1.0.0` release,
+  the security boundaries, and the V1.1 runtime deferral.
+- **sdist:** `[tool.hatch.build.targets.sdist]` is an explicit allowlist. The sdist no
+  longer carries internal session notes, status pages, phase records, prompt archives,
+  agent workflow notes, `.obsidian/`, `.opencode/`, `opencode.json`, `.graphifyignore`, or
+  `.github/`; the wheel contains only `release_doctor` (ADR-0020).
+- **Packaging tests:** `tests/integration/test_release_packaging.py` builds and inspects the
+  sdist and wheel, checks the bundle shape and launcher, verifies that public docs are
+  present and internal docs are absent, scans artifacts for private markers, enforces
+  action SHA pins, and verifies the release-tooling declaration.
+- **Agensi bundle:** `scripts/build_agensi_bundle.py` produces the curated
+  `dist/agensi-bundle/python-desktop-release-doctor/` shape from public product docs only;
+  it refuses to overwrite without `--force`.
+- **Obsidian plugins:** `.obsidian/plugins/` and `.obsidian/community-plugins.json` are
+  gitignored as local tooling; portable vault configuration remains tracked.
+- **Graphify tooling:** `.opencode/` is local, gitignored, and not committed or shipped. The
+  external `graphifyy` 0.9.115 package is Apache-2.0 with a NOTICE file.
+- **Supply chain:** GitHub Actions are pinned to full commit SHAs with reviewed version
+  comments and checkouts use `persist-credentials: false`.
+- **Release tooling:** `build` and `twine` are declared in the `release` optional-dependency
+  group and in the `dev` group for packaging tests; runtime dependencies stay empty.
+
+## V1 blocker remediation (2026-12-05)
+
+- **P1 — private information:** local absolute paths and the private Graphify workspace URL
+  were removed from `docs/SESSION_STATE.md` and `docs/SESSION_MEMORY.md`. Both files, plus
+  internal status/phase/prompt/agent-workflow notes, are excluded from the sdist and
+  Agensi bundle. The packaging tests scan public artifacts for private markers.
+- **P2 — bundle bytecode:** the release procedure verifies the bundle with
+  `PYTHONDONTWRITEBYTECODE=1`; the packaging test asserts that no `__pycache__` or `.pyc`
+  remains after the launcher runs.
+- **P3 — development tooling:** the Graphify skill/plugin provenance was verified
+  as `graphifyy` 0.9.115, Apache-2.0 with NOTICE. It is kept local and gitignored rather
+  than redistributed.
+- **P4 — Obsidian newlines:** trailing newlines restored; only the intentional
+  `.obsidian/app.json` ignore-filter change remains.
+- **P6 — release workflow:** `.github/workflows/release.yml` now has a `quality` job that
+  runs the full tests, security tests, static security invariants, lint, format, and type
+  checking. `build` depends on `quality`, and `publish` requires both `verify` and
+  `quality`; tag gating is preserved.
+- **P7 — public documentation:** internal session/status/phase/prompt/agent-workflow docs
+  are excluded from the sdist and bundle. Public docs are limited to product/engineering
+  documents, ADRs, the report example, and the security review. All public document links
+  resolve.
+- **P8 — licensing:** `pyproject.toml` remains `Proprietary`; no license terms were changed.
+  The unresolved distribution/pricing decision and the owner approval required for
+  marketplace publication are documented in [[RELEASING]].
+
+## Verification evidence
+
+Run from the repository root on 2026-12-05:
+
+| Command | Actual result |
+|---|---|
+| `.venv/bin/python -m pytest -q` | `548 passed in 6.55s` |
+| `.venv/bin/python -m pytest --cov=release_doctor --cov-report=term` | `TOTAL 6704 statements, 587 missed, 91%` |
+| `.venv/bin/ruff check .` | `All checks passed!` |
+| `.venv/bin/ruff format --check .` | `187 files already formatted` |
+| `.venv/bin/mypy src` | `Success: no issues found in 68 source files` |
+| `.venv/bin/doctor --version` | `doctor 1.0.0` |
+| `.venv/bin/python scripts/doctor.py --version` | `doctor 1.0.0` |
+| `.venv/bin/python scripts/check_security_invariants.py` | `security invariants: OK (68 source files; subprocess allowlist: parsing/authenticode.py)` |
+| `rg` over the repository for the private path/workspace markers | no matches outside `.git/`, `.venv/`, and `graphify-out/` |
+| `python3 -m venv /tmp/rd-release-clean && ... pip install /tmp/rd-release-dist/*.whl` | wheel installed; `doctor --version` → `doctor 1.0.0` |
+| `/tmp/rd-release-clean/bin/doctor audit tests/fixtures/projects/healthy_resources --target windows-x64 --ci --output /tmp/rd-release-report2 --allow-incomplete --fail-on critical` | exit `0`; `release-doctor-report.json` written |
+| `.venv/bin/python -m build --outdir /tmp/rd-release-dist .` + `twine check /tmp/rd-release-dist/*` | sdist and wheel `1.0.0`; `PASSED` wheel; `PASSED` sdist |
+| `tar -tzf /tmp/rd-release-dist/*.tar.gz` | 331 entries; public docs present; no `AGENTS.md`, `SESSION_*`, `docs/status/`, `docs/phases/`, `docs/prompts/`, `.obsidian/`, `.opencode/`, `.github/`, `opencode.json`, or `.graphifyignore` |
+| `.venv/bin/python scripts/build_agensi_bundle.py --output /tmp/rd-release-bundle --force` | bundle written; 115 files; public docs only |
+| `PYTHONDONTWRITEBYTECODE=1 python .../scripts/doctor.py --version` | `doctor 1.0.0`; no `__pycache__` or `.pyc` after verification |
+| `python3 -m venv /tmp/rd-release-bundle-venv && ... pip install /tmp/rd-release-bundle/python-desktop-release-doctor` | bundle installs; `doctor --version` → `doctor 1.0.0` |
+| `rg` over `/tmp/rd-release-dist` and `/tmp/rd-release-bundle` for private markers | no matches |
+| `python scripts/benchmark_large_project.py --modules 500 --resources 200 --repeat 3` | wall median `0.796s`; reported audit `633 ms`; 67 checks; 1 finding |
+| `python scripts/benchmark_large_project.py --modules 2000 --resources 500 --repeat 2` | wall median `2.228s`; reported audit `2002 ms`; 67 checks; 1 finding |
+| `python3 -c "import yaml; ..."` on `.github/workflows/*.yml` | `ci.yml` jobs `quality`, `security`, `package`; `release.yml` jobs `quality`, `build`, `verify`, `publish`; `build` needs `quality`; `publish` needs `[verify, quality]` and is tag-gated |
+| `doctor audit tests/fixtures/projects/missing_literal_resource --target windows-x64 --output /tmp/reports --format all` | `RES-001` HIGH, `PROJ-008` HIGH, `RES-002` MEDIUM; `REVIEW_REQUIRED`; policy FAIL; exit `1`; JSON/Markdown/HTML written |
+| `doctor audit tests/fixtures/projects/unsigned_windows_artifact --artifact tests/fixtures/artifacts/unsigned_windows_artifact --target windows-x64 --output /tmp/reports --format json` | `SEC-006` HIGH; `REVIEW_REQUIRED`; `artifact-manifest.json` written; exit `1` |
+| `doctor audit tests/fixtures/projects/healthy_resources --target windows-x64 --ci` | incomplete coverage; policy FAIL; JSON only; exit `1` |
+| `doctor audit tests/fixtures/projects/secret_leak --target windows-x64 --output /tmp/reports --format all` | secrets redacted in all three formats; `BLOCKED`; exit `1` |
+| `doctor audit tests/fixtures/projects/missing_literal_resource --target windows-x64 --allow-incomplete --fail-on critical --ci` | policy PASS; exit `0`; report still says `REVIEW_REQUIRED` |
+| `doctor rules show SEC-006` | rule metadata and remediation printed |
+
+## Knowledge infrastructure
+
+- **AGENTS.md:** concise session contract with security rules, document map, workflow,
+  mandatory Obsidian/Graphify synchronization, and the Phase completion checklist.
+- **Obsidian:** repository root is the vault; entry point [[Home]]; `docs/` is the canonical
+  knowledge base. Read relevant notes before implementation and update them after; keep
+  phase records, `CURRENT_STATUS.md`, and internal links current.
+- **Graphify:** CLI 0.9.115; optional local skill/plugin under `.opencode/` (gitignored,
+  not shipped); local graph in `graphify-out/` (gitignored). Refreshed after the Phase 8,
+  V1 release-preparation, and V1 blocker-remediation changes and verified with a follow-up
+  query. Query before significant cross-module changes, refresh after structural changes,
+  and check the source before trusting an edge. No paid API or cloud upload was enabled.
+
+## Known limitations
+
+- Dynamic dependency declarations (`dynamic = ["dependencies"]`, non-literal `setup.py`
+  lists, `-r` includes) are not resolved.
+- Import-name overrides are a maintained allowlist.
+- Framework/dependency/resource source scans exclude tests, docs, scripts, vendor, venv,
+  and build output.
+- Target inference uses a single OS classifier; inferred architecture stays `unknown`.
+- Scan-limit exhaustion and unreadable source files produce `INCOMPLETE`, not a crash.
+- Version-specifier comparison is textual, not full PEP 440 equivalence.
+- Resource coverage cannot see custom PyInstaller hooks, build-backend package data, or
+  resources generated during the build; unresolved spec expressions lower confidence.
+- Extensionless resources are recognized only through a recognized loader API and a path
+  separator.
+- Artifact checks are Windows-first; macOS/Linux artifact deep checks are out of V1 scope.
+- `ART-007` is Windows-host-only; a Linux host cannot grant `READY_FOR_MANUAL_VALIDATION`
+  for a Windows artifact.
+- `SEC-006` reports the absence of an embedded certificate table. Catalog-signed files are
+  not detected as signed.
+- Authenticode verification requires SignTool; a Linux host can detect an absent
+  certificate table but cannot validate a present signature.
+- Signtool output is localized on some systems; unrecognized output becomes `UNVERIFIED`.
+- Secret detection is probabilistic; redaction prevents the tool from leaking a detected
+  secret but does not guarantee detection.
+- Inno Setup is the only deeply parsed installer format; NSIS, WiX, and MSI are
+  detection-only.
+- Installer heuristics compare constants such as `{app}` as text; they do not evaluate
+  Inno Setup expressions.
+- Flet `flet build` is detection-only; `flet pack` diagnostics are partial.
+- Qt/Tk plugin/theme layouts vary across packager versions; checks are evidence-based and
+  may lower confidence or skip when the layout is ambiguous.
+- Artifact inventory records development directories without traversing them; the manifest
+  marks that inventory incomplete.
+- Report writing is opt-in. A plain audit remains read-only; `--output`, `--format`, or
+  `--ci` is required to create files.
+- Existing report files are not overwritten without `--force`; no timestamped suffix is
+  generated.
+- `--ci` disables HTML generation; a separate non-CI invocation is required for HTML.
+- `--allow-incomplete` can be enabled from the CLI but cannot override a configured
+  `true` back to strict mode.
+- Overall line coverage is 91%; a few defensive parser branches remain below the
+  per-package 90% target. The gap is documented in `TEST_STRATEGY.md`.
+- Windows execution and Python 3.11/3.12 are CI matrix items, not verified on this Linux
+  host. The workflow matrix is committed; a local Linux run is not evidence for Windows
+  behavior.
+- The performance harness measures a synthetic project; real projects vary with file size,
+  parser complexity, and host capability.
+- The `expected.json` fixture-consolidation format is not applied to every fixture; the
+  existing tests use inline assertions. This is a documented maintenance item.
+- The Agensi bundle shape is reproducible and tested, but marketplace acceptance of the
+  layout remains unconfirmed until a real upload.
+- The licensing metadata is `Proprietary` and no root `LICENSE` file exists; distribution
+  and pricing remain undecided. Marketplace publication requires explicit owner approval.
+- The sdist/wheel content test is skipped when the `build` frontend is not installed; CI
+  installs it through the `dev` extra.
+- The application version is `1.0.0`. The release manager creates and pushes the `v1.0.0`
+  tag; this working tree is uncommitted.
+
+## Related notes
+
+- [[NEXT_STEPS|Next steps]]
+- [[SESSION_STATE|Session resume snapshot]]
+- [[SESSION_MEMORY|Durable session handoff]]
+- [[PHASE_ROADMAP|Phase roadmap]]
+- [[phases/PHASE_08|Phase 8 record]]
+- [[CLI|CLI reference]]
+- [[LIMITATIONS|Limitations]]
+- [[RELEASING|Release checklist]]

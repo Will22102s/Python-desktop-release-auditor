@@ -49,29 +49,41 @@ read-only. Runtime execution remains deferred to V1.1.
 - `.opencode/` is local and gitignored; `graphifyy` 0.9.115 is Apache-2.0.
 - The release workflow has a quality gate before build/publish.
 
+## Windows CI path normalization (2026-12-05)
+
+- Added `src/release_doctor/io/paths.py` (`relative_posix_path`, `normalize_relative_path`)
+  and routed project-relative producers through it before deduplication, sorting, or
+  storage.
+- Project-relative model/report paths now use POSIX `/` on every host; absolute,
+  user-configured, and filesystem paths stay native (ADR-0021).
+- Parse diagnostics and framework configuration warnings use POSIX relative labels;
+  installer directive text is unchanged.
+- See [ADR-0021](adr/ADR-0021-posix-project-relative-paths.md) and
+  [CURRENT_STATUS.md](status/CURRENT_STATUS.md).
+
 ## Last verified results
 
 ```text
 .venv/bin/python -m pytest -q
-548 passed in 6.55s
+567 passed in 5.71s
 
 .venv/bin/python -m pytest --cov=release_doctor --cov-report=term
-TOTAL 6704 statements, 587 missed, 91%
+TOTAL 6712 statements, 573 missed, 91%
 
 .venv/bin/ruff check .
 All checks passed!
 
 .venv/bin/ruff format --check .
-187 files already formatted
+189 files already formatted
 
 .venv/bin/mypy src
-Success: no issues found in 68 source files
+Success: no issues found in 69 source files
 
 .venv/bin/doctor --version
 doctor 1.0.0
 
 .venv/bin/python scripts/check_security_invariants.py
-security invariants: OK (68 source files; subprocess allowlist: parsing/authenticode.py)
+security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)
 ```
 
 Clean install, wheel/sdist, workflow YAML, and performance evidence are recorded in
@@ -133,7 +145,7 @@ been run locally; they remain a CI matrix item.
   wheel verification, and tag-triggered GitHub release artifacts.
 - User documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
   `docs/RELEASING.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
-- 548 tests, 91% coverage, Ruff and Mypy clean.
+- 567 tests, 91% coverage, Ruff and Mypy clean.
 - No runtime third-party dependencies.
 
 ## Key architecture decisions

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from release_doctor.domain.enums import PackagerMode
+from release_doctor.io.paths import relative_error_text, relative_posix_path
 from release_doctor.io.safe_fs import iter_files, read_text_bounded
 
 _COLLECT_CALLS = frozenset(
@@ -95,15 +96,15 @@ def find_spec_files(root: Path) -> tuple[Path, ...]:
 
 def inspect_spec(path: Path, *, root: Path) -> SpecInfo:
     """Parse a spec file and return a static model, including parse failures."""
-    try:
-        relative = str(path.relative_to(root))
-    except ValueError:
-        relative = path.name
+    relative = relative_posix_path(path, root)
     try:
         text = read_text_bounded(path, label="PyInstaller spec")
-        tree = ast.parse(text, filename=str(path))
+        tree = ast.parse(text, filename=relative)
     except (OSError, SyntaxError) as exc:
-        return _empty_spec(relative, parse_error=f"cannot parse spec {relative}: {exc}")
+        return _empty_spec(
+            relative,
+            parse_error=f"cannot parse spec {relative}: {relative_error_text(exc, root)}",
+        )
 
     uses_collect = False
     uses_exe = False

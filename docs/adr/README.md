@@ -28,6 +28,7 @@ Architecture Decision Records (ADRs) capture decisions that are expensive to rev
 | [0018](ADR-0018-reporting-configuration-and-ci-boundaries.md) | Reporting, configuration, and CI boundaries | Accepted |
 | [0019](ADR-0019-agensi-skill-packaging-and-cli-orchestration.md) | Agensi skill packaging and CLI orchestration | Accepted |
 | [0020](ADR-0020-distribution-packaging-and-release-supply-chain.md) | Distribution packaging and release supply chain | Accepted |
+| [0021](ADR-0021-posix-project-relative-paths.md) | Canonical POSIX project-relative paths | Accepted |
 
 ## Conventions
 

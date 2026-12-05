@@ -8,6 +8,11 @@ from pathlib import Path
 import pytest
 
 from release_doctor.domain.errors import InputError
+from release_doctor.io.paths import (
+    normalize_relative_path,
+    relative_error_text,
+    relative_posix_path,
+)
 from release_doctor.io.safe_fs import (
     is_relative_to,
     resolve_directory,
@@ -90,3 +95,52 @@ def test_is_relative_to(tmp_path: Path) -> None:
     outside.mkdir()
     assert is_relative_to(child, root)
     assert not is_relative_to(outside, root)
+
+
+def test_normalize_relative_path_accepts_windows_and_posix_separators() -> None:
+    assert normalize_relative_path("src\\acme_notes\\main.py") == "src/acme_notes/main.py"
+    assert normalize_relative_path("src/acme_notes/main.py") == "src/acme_notes/main.py"
+
+
+def test_normalize_relative_path_collapses_equivalent_spellings() -> None:
+    assert (
+        normalize_relative_path("./src//acme_notes\\..\\acme_notes\\main.py")
+        == "src/acme_notes/main.py"
+    )
+
+
+def test_normalize_relative_path_preserves_absolute_paths() -> None:
+    assert normalize_relative_path("/opt/acme/main.py") == "/opt/acme/main.py"
+    assert normalize_relative_path("C:\\build\\Acme.exe") == "C:\\build\\Acme.exe"
+    assert normalize_relative_path("\\\\server\\share\\Acme.exe") == "\\\\server\\share\\Acme.exe"
+
+
+def test_relative_posix_path_is_deterministic(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    target = root / "src" / "acme_notes" / "main.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("", encoding="utf-8")
+    first = relative_posix_path(target, root)
+    second = relative_posix_path(target, root)
+    assert first == "src/acme_notes/main.py"
+    assert first == second
+
+
+def test_relative_posix_path_falls_back_to_name_outside_root(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("", encoding="utf-8")
+    assert relative_posix_path(outside, root) == "outside.py"
+
+
+def test_relative_error_text_normalizes_root_relative_labels(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    error = OSError(f"cannot read {root}\\src\\acme\\main.py")
+    assert relative_error_text(error, root) == "cannot read ./src/acme/main.py"
+
+
+def test_relative_error_text_preserves_paths_outside_root(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    outside = tmp_path / "outside.py"
+    assert str(outside) in relative_error_text(OSError(f"cannot read {outside}"), root)

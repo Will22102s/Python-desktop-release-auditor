@@ -170,6 +170,10 @@ A passing check has no finding. A failed check has at least one finding. A skipp
 
 Rules:
 - `root` is relative, not absolute. Absolute host paths must not appear in reports.
+- Every project-relative path uses POSIX `/` separators on every host. Windows must not
+  emit backslashes into `entry_points`, `nested_projects`, `files_present`, requirement
+  sources, spec/installer file paths, archive labels, artifact paths, scan warnings,
+  parse-error labels, or framework warning text (ADR-0021).
 - `framework`, `packager`, `dependency_manager`, and `build_backend` are **separate fields** and must never be collapsed.
 - `packager_mode` is `ONEFILE`, `ONEDIR`, `UNKNOWN`, or `null`.
 - Confidence fields are `HIGH`, `MEDIUM`, `LOW`, or `null`.
@@ -470,7 +474,7 @@ It is deterministic and contains no timestamps.
 ```
 
 - `files` is sorted by relative path.
-- Paths are relative to the artifact root and never absolute.
+- Paths are relative to the artifact root, use POSIX `/` separators on every host, and are never absolute.
 - `complete` is `false` when a scan limit was reached, a symlink was skipped, a file could
   not be hashed, or a development directory was intentionally not traversed.
 - `warnings` explains every incomplete condition.

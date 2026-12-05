@@ -12,6 +12,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from release_doctor.io.paths import relative_posix_path
+
 _SKIP_TRAVERSAL = frozenset(
     {
         ".git",
@@ -225,10 +227,7 @@ def empty_directories(inventory: ArtifactInventory) -> tuple[str, ...]:
 
 
 def _relative(path: Path, root: Path) -> str:
-    try:
-        return path.relative_to(root).as_posix()
-    except ValueError:
-        return path.name
+    return relative_posix_path(path, root)
 
 
 def _is_executable(path: Path) -> bool:

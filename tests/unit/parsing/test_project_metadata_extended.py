@@ -87,6 +87,37 @@ def test_project_structure_detects_nested_projects() -> None:
     assert "packages/b/pyproject.toml" in structure.nested_projects
 
 
+def test_project_structure_nested_projects_are_posix_and_deterministic() -> None:
+    structure = detect_project_structure(FIXTURES / "nested_projects")
+    assert structure.nested_projects == tuple(sorted(structure.nested_projects))
+    assert all("\\" not in path for path in structure.nested_projects)
+
+
+def test_nested_spec_and_requirements_paths_are_posix(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'NestedPaths'\nrequires-python = '>=3.11'\n",
+        encoding="utf-8",
+    )
+    packaging = tmp_path / "packaging"
+    packaging.mkdir()
+    (packaging / "app.spec").write_text(
+        "a = Analysis(['main.py'])\nexe = EXE(a.scripts)\n",
+        encoding="utf-8",
+    )
+    requirements = tmp_path / "requirements"
+    requirements.mkdir()
+    (requirements / "base.txt").write_text("requests==2.32.3\n", encoding="utf-8")
+
+    metadata = load_project_metadata(tmp_path)
+
+    assert metadata.specs[0].path == "packaging/app.spec"
+    assert "packaging/app.spec" in metadata.files_present
+    assert "requirements/base.txt" in metadata.files_present
+    assert all("\\" not in source for source in metadata.files_present)
+    assert all("\\" not in dependency.source for dependency in metadata.dependencies)
+    assert metadata.files_present == tuple(sorted(metadata.files_present))
+
+
 def test_project_structure_detects_src_layout() -> None:
     structure = detect_project_structure(FIXTURES / "healthy_pyside6")
     assert structure.is_src_layout

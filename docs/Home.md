@@ -62,6 +62,7 @@ Local diagnostic toolkit for auditing Python desktop applications before distrib
 - [[adr/ADR-0018-reporting-configuration-and-ci-boundaries|0018 — Reporting, configuration & CI boundaries]]
 - [[adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration|0019 — Agensi skill packaging & CLI orchestration]]
 - [[adr/ADR-0020-distribution-packaging-and-release-supply-chain|0020 — Distribution packaging & release supply chain]]
+- [[adr/ADR-0021-posix-project-relative-paths|0021 — POSIX project-relative paths]]
 
 ## Prompt archive
 
@@ -109,6 +110,8 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
 - V1 release prepared (2026-12-05): version `1.0.0`, curated sdist, `CHANGELOG.md`,
   reproducible Agensi bundle, pinned Actions, and release tooling declared; ADR-0020;
   548 tests. The `v1.0.0` tag has not been created.
+- Windows CI path normalization (2026-12-05): project-relative model/report paths are POSIX
+  on every host and normalized before deduplication/sorting; ADR-0021; 567 tests.
 - V1 blocker remediation (2026-12-05): session metadata sanitized; internal docs excluded
   from public artifacts; Graphify tooling kept local; bundle bytecode eliminated; release
   workflow quality gate added; licensing decision documented.

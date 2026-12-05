@@ -30,6 +30,7 @@ from release_doctor.domain.models import (
     ModuleResult,
 )
 from release_doctor.engine.context import DiagnosticContext
+from release_doctor.io.paths import relative_error_text, relative_posix_path
 from release_doctor.io.safe_fs import SOURCE_EXCLUDED_DIRS, scan_files
 from release_doctor.modules.support import make_check, make_finding
 from release_doctor.parsing.pyinstaller_spec import (
@@ -234,7 +235,7 @@ def _scan_sources(context: DiagnosticContext) -> _Scan:
     for path in scan.files:
         if path.suffix != ".py" or path.name in {"setup.py", "conftest.py"}:
             continue
-        relative = str(path.relative_to(context.project_root))
+        relative = relative_posix_path(path, context.project_root)
         try:
             references.extend(
                 analyze_file_resources(
@@ -244,7 +245,7 @@ def _scan_sources(context: DiagnosticContext) -> _Scan:
                 )
             )
         except (OSError, ResourceParseError) as exc:
-            parse_errors.append(f"{relative}: {_relative_error(exc, context.project_root)}")
+            parse_errors.append(f"{relative}: {relative_error_text(exc, context.project_root)}")
     warnings = list(scan.warnings)
     if not scan.complete and not warnings:
         warnings.append("source scan did not complete within its configured bounds")
@@ -933,12 +934,12 @@ def _covers(source: str, project_path: str) -> bool:
 
 
 def _absolute_inside_root(value: str, root: Path) -> str | None:
+    path = Path(value)
     try:
-        path = Path(value)
-        relative = path.resolve().relative_to(root.resolve())
+        path.resolve().relative_to(root.resolve())
     except (OSError, ValueError):
         return None
-    return relative.as_posix()
+    return relative_posix_path(path, root, resolve=True)
 
 
 def _resolve_spec_source(spec_path: str, source: str) -> str:
@@ -1079,7 +1080,3 @@ def _has_glob(value: str) -> bool:
 def _is_absolute(value: str) -> bool:
     normalized = value.replace("\\", "/")
     return PurePosixPath(normalized).is_absolute() or PureWindowsPath(value).is_absolute()
-
-
-def _relative_error(error: BaseException, root: Path) -> str:
-    return str(error).replace(str(root), ".")

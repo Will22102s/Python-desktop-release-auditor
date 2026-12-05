@@ -13,6 +13,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from release_doctor.io.paths import relative_error_text, relative_posix_path
 from release_doctor.io.safe_fs import SOURCE_EXCLUDED_DIRS, read_text_bounded, scan_files
 from release_doctor.parsing.project_metadata import (
     ProjectMetadata,
@@ -147,9 +148,9 @@ def scan_framework_usage(
         relative = _relative(path, root)
         try:
             text = read_text_bounded(path, max_bytes=max_file_size, label="Python source")
-            tree = ast.parse(text, filename=str(path))
+            tree = ast.parse(text, filename=relative)
         except (OSError, SyntaxError) as exc:
-            parse_errors.append(f"{relative}: {exc}")
+            parse_errors.append(f"{relative}: {relative_error_text(exc, root)}")
             continue
         aliases = _collect_aliases(tree)
         instance_types = _collect_instance_types(tree, aliases)
@@ -467,7 +468,7 @@ def _read_flet_config(
         text = read_text_bounded(path, max_bytes=max_file_size, label="pyproject.toml")
         data = tomllib.loads(text)
     except (OSError, tomllib.TOMLDecodeError) as exc:
-        return False, (), (f"cannot read Flet configuration: {exc}",)
+        return False, (), (f"cannot read Flet configuration: {relative_error_text(exc, root)}",)
     tool = data.get("tool")
     if not isinstance(tool, dict):
         return False, (), ()
@@ -515,10 +516,7 @@ def _extension_packages(
 
 
 def _relative(path: Path, root: Path) -> str:
-    try:
-        return path.relative_to(root).as_posix()
-    except ValueError:
-        return path.name
+    return relative_posix_path(path, root)
 
 
 def is_builtin_tk_theme(name: str) -> bool:

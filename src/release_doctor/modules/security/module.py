@@ -33,6 +33,7 @@ from release_doctor.domain.models import (
     ModuleResult,
 )
 from release_doctor.engine.context import DiagnosticContext
+from release_doctor.io.paths import relative_posix_path
 from release_doctor.io.redaction import redacted_length_summary
 from release_doctor.io.safe_fs import DEFAULT_EXCLUDED_DIRS, read_text_bounded, scan_files
 from release_doctor.modules.support import (
@@ -938,10 +939,7 @@ def _redact(redactor: object, text: str) -> str:
 
 
 def _relative(path: Path, root: Path) -> str:
-    try:
-        return path.relative_to(root).as_posix()
-    except ValueError:
-        return path.name
+    return relative_posix_path(path, root)
 
 
 def _input_not_provided(catalog: RuleCatalog, rule_id: str) -> CheckResult:

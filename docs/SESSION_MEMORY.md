@@ -10,6 +10,34 @@
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
 
+## Windows CI path normalization (2026-12-05)
+
+Windows matrix jobs failed because some producers stored project-relative paths with
+`str(path.relative_to(root))` (backslashes on Windows) while others used `.as_posix()`.
+The same file could appear twice, for example `src/acme_notes/main.py` from a declared
+entry point and `src\acme_notes\main.py` from the source scan, so deduplication and sorting
+differed from Linux.
+
+- Added `src/release_doctor/io/paths.py` with `relative_posix_path()` and
+  `normalize_relative_path()`; absolute POSIX, drive, and UNC paths are preserved.
+- Normalized fingerprint entry points/source scans, nested projects, `files_present`,
+  requirement sources, spec/Inno Setup/archive file labels, artifact inventory, scan
+  warnings, parse-error labels, and framework/Flet configuration warnings before
+  deduplication, sorting, or storage.
+- Consolidated the duplicated `_relative(...).as_posix()` helpers in security, installer,
+  framework usage, and artifact parsing onto the shared utility.
+- `ast.parse` receives the POSIX relative filename, so syntax-error text cannot leak a
+  host-native absolute path into `parse_errors`/`spec_errors`.
+- Installer directive text such as `Source: dist\Demo.exe` is unchanged; only the `.iss`
+  file label is normalized.
+- Recorded in [ADR-0021](adr/ADR-0021-posix-project-relative-paths.md),
+  [ARCHITECTURE.md](ARCHITECTURE.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), and
+  [TEST_STRATEGY.md](TEST_STRATEGY.md).
+
+Verification on Linux: `567 passed in 5.71s`; Ruff check clean; 189 files formatted;
+Mypy clean (69 source files); security invariants OK (69 source files). Windows host
+execution remains CI evidence; the local host is Linux.
+
 > **2026-12-05 V1 release preparation:** The repository is prepared for the first V1 release
 > at version `1.0.0`. The sdist is now a curated allowlist, `CHANGELOG.md` exists, the Agensi
 > bundle is built by `scripts/build_agensi_bundle.py`, GitHub Actions are pinned to commit
@@ -497,10 +525,10 @@ the Phase 2 master prompt and closed the gaps:
 | Bundle layout | `SKILL.md` + `src/` + `scripts/` + `schemas/` + public docs; built by `scripts/build_agensi_bundle.py` (ADR-0020) |
 | Python baseline | 3.11+ |
 | Runtime dependencies | None (stdlib only) |
-| Tests | **548 passed** |
-| Coverage | **91%** (6704 statements, 587 missed) |
+| Tests | **567 passed** |
+| Coverage | **91%** (6712 statements, 573 missed) |
 | Ruff | Clean |
-| Mypy | Clean, 68 source files |
+| Mypy | Clean, 69 source files |
 | CLI version | `doctor 1.0.0` (release prepared; tag not yet created) |
 
 ## 3. Implemented fingerprinting capabilities

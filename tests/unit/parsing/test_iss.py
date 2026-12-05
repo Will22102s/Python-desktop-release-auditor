@@ -49,3 +49,12 @@ def test_parse_iss_file(tmp_path: Path) -> None:
     assert info.path == "installer.iss"
     assert info.setup[0].value == "Demo"
     assert info.source_paths == ("app.exe",)
+
+
+def test_nested_iss_path_is_posix(tmp_path: Path) -> None:
+    installer = tmp_path / "packaging" / "windows"
+    installer.mkdir(parents=True)
+    script = installer / "setup.iss"
+    script.write_text("[Setup]\nAppName=Demo\n", encoding="utf-8")
+    info = parse_iss(script, root=tmp_path)
+    assert info.path == "packaging/windows/setup.iss"

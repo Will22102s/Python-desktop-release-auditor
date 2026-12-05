@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from release_doctor.parsing.requirements import (
     is_dev_requirements,
     normalize_name,
     parse_requirement_line,
     parse_requirements_text,
+    read_requirements_file,
 )
 
 
@@ -60,3 +63,12 @@ def test_name_normalization_and_dev_detection() -> None:
     assert is_dev_requirements("requirements-dev.txt")
     assert is_dev_requirements("requirements/test.txt")
     assert not is_dev_requirements("requirements.txt")
+
+
+def test_requirements_source_path_is_posix(tmp_path: Path) -> None:
+    nested = tmp_path / "requirements"
+    nested.mkdir()
+    path = nested / "base.txt"
+    path.write_text("requests==2.32.3\n", encoding="utf-8")
+    records = read_requirements_file(path, root=tmp_path)
+    assert records[0].source == "requirements/base.txt"

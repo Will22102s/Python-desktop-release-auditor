@@ -27,6 +27,16 @@ def test_lists_zip_entries_without_extracting(tmp_path: Path) -> None:
     assert not (tmp_path / "app").exists()
 
 
+def test_nested_archive_path_is_posix(tmp_path: Path) -> None:
+    release = tmp_path / "release" / "windows"
+    release.mkdir(parents=True)
+    archive_path = release / "app.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("app/data.json", "{}")
+    listing = list_archive(archive_path, root=tmp_path)
+    assert listing.path == "release/windows/app.zip"
+
+
 def test_marks_unsafe_zip_entries(tmp_path: Path) -> None:
     archive_path = tmp_path / "unsafe.zip"
     with zipfile.ZipFile(archive_path, "w") as archive:

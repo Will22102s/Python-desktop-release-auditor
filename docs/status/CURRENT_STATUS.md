@@ -99,7 +99,43 @@
   `--verbose`), `audit` (`--artifact`, `--installer`, `--target`, `--verbose`, `--ci`,
   `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`, `--format`,
   `--force`, `--exclude`, `--config`), `rules list`, `rules show`.
-- 548 tests; no runtime third-party dependencies.
+- 567 tests; no runtime third-party dependencies.
+
+## Windows CI path normalization (2026-12-05)
+
+The Windows matrix failed because project-relative paths were produced with
+`str(path.relative_to(root))` in some modules and `.as_posix()` in others. On Windows the
+same source file appeared as both `src/acme_notes/main.py` (declared entry point) and
+`src\acme_notes\main.py` (source scan), so deduplication and sorting disagreed with the
+Linux results.
+
+- Added `src/release_doctor/io/paths.py` with `relative_posix_path()` and
+  `normalize_relative_path()`; absolute POSIX, drive, and UNC paths are preserved.
+- Routed fingerprint entry points, source scans, nested projects, `files_present`,
+  requirement sources, PyInstaller spec paths, Inno Setup paths, archive labels, artifact
+  inventory, scan warnings, parse-error labels, and framework/Flet configuration warnings
+  through the shared helpers before deduplication, sorting, or storage.
+- Consolidated the duplicated `_relative(...).as_posix()` helpers in security, installer,
+  framework usage, and artifact parsing onto the same utility.
+- `ast.parse` now receives the POSIX project-relative filename, so syntax-error text in
+  `parse_errors` and `spec_errors` cannot leak a host-native absolute path.
+- Installer-internal directive text (for example `Source: dist\Demo.exe`) is unchanged;
+  only the `.iss` file label is normalized.
+- Recorded the convention in [ADR-0021](../adr/ADR-0021-posix-project-relative-paths.md)
+  and in [[ARCHITECTURE]]/[[REPORT_SCHEMA]].
+
+Verification on Linux:
+
+| Command | Actual result |
+|---|---|
+| `.venv/bin/python -m pytest -q` | `567 passed in 5.71s` |
+| `.venv/bin/python -m pytest --cov=release_doctor --cov-report=term` | `TOTAL 6712 statements, 573 missed, 91%` |
+| `.venv/bin/ruff check .` | `All checks passed!` |
+| `.venv/bin/ruff format --check .` | `189 files already formatted` |
+| `.venv/bin/mypy src` | `Success: no issues found in 69 source files` |
+| `.venv/bin/python scripts/check_security_invariants.py` | `security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)` |
+
+Windows host execution remains CI evidence; the local host is Linux.
 
 ## What does not exist yet
 
@@ -110,6 +146,9 @@
   manager creates and pushes the `v1.0.0` tag. See [[RELEASING]] and [[CHANGELOG]].
 
 ## Release readiness audit (2026-12-05)
+
+> The test and file counts in this section are the release-audit snapshot taken before the
+> Windows path normalization; the current counts are in the section above.
 
 A pre-release audit re-ran the full verification set, exercised the CLI against the
 committed fixtures, reviewed the static-only security boundary, and reviewed `SKILL.md`

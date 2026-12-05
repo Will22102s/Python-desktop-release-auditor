@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from release_doctor.domain.enums import (
     CheckStatus,
@@ -32,6 +32,11 @@ from release_doctor.domain.models import (
     TargetSpec,
 )
 from release_doctor.engine.context import DiagnosticContext
+from release_doctor.io.paths import (
+    normalize_relative_path,
+    relative_error_text,
+    relative_posix_path,
+)
 from release_doctor.io.safe_fs import SOURCE_EXCLUDED_DIRS, scan_files
 from release_doctor.modules.support import make_check, make_finding
 from release_doctor.parsing.project_metadata import (
@@ -106,7 +111,7 @@ class FingerprintModule:
             )
         except (ProjectMetadataError, OSError) as exc:
             raise DiagnosticModuleError(
-                _relative_error(exc, context.project_root),
+                relative_error_text(exc, context.project_root),
                 code="SYS-003",
                 module_id=self.module_id,
             ) from exc
@@ -254,14 +259,15 @@ def _analyze_sources(context: DiagnosticContext) -> _SourceScan:
     for path in scan.files:
         if path.suffix != ".py" or path.name in {"setup.py", "conftest.py"}:
             continue
-        relative = str(path.relative_to(context.project_root))
+        relative = relative_posix_path(path, context.project_root)
         try:
             analyses[relative] = analyze_file(
                 path,
                 max_bytes=context.limits.max_file_size_bytes,
+                filename=relative,
             )
         except (OSError, PythonParseError) as exc:
-            parse_errors.append(f"{relative}: {_relative_error(exc, context.project_root)}")
+            parse_errors.append(f"{relative}: {relative_error_text(exc, context.project_root)}")
             skipped += 1
     warnings = list(scan.warnings)
     if parse_errors:
@@ -420,7 +426,8 @@ def _detect_entry_points(
             )
 
     for relative, analysis in sorted(analyses.items()):
-        if Path(relative).name not in _CONVENTIONAL_ENTRY_NAMES:
+        relative = normalize_relative_path(relative)
+        if PurePosixPath(relative).name not in _CONVENTIONAL_ENTRY_NAMES:
             continue
         if analysis.main_guard and analysis.main_calls:
             confidence = Confidence.MEDIUM
@@ -451,10 +458,10 @@ def _script_candidate_paths(script: ScriptEntry, root: Path) -> tuple[str, ...]:
         return ()
     module_path = module.replace(".", "/")
     candidates = (
-        f"{module_path}.py",
-        f"src/{module_path}.py",
-        f"{module_path}/__main__.py",
-        f"src/{module_path}/__main__.py",
+        normalize_relative_path(f"{module_path}.py"),
+        normalize_relative_path(f"src/{module_path}.py"),
+        normalize_relative_path(f"{module_path}/__main__.py"),
+        normalize_relative_path(f"src/{module_path}/__main__.py"),
     )
     return tuple(candidate for candidate in candidates if (root / candidate).is_file())
 
@@ -1138,7 +1145,3 @@ def _version_tuple(value: str) -> tuple[int, ...] | None:
         return tuple(int(part) for part in parts[:3])
     except ValueError:
         return None
-
-
-def _relative_error(error: BaseException, root: Path) -> str:
-    return str(error).replace(str(root), ".")

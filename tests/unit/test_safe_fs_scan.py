@@ -28,6 +28,15 @@ def test_scan_files_reports_depth_limit(tmp_path: Path) -> None:
     assert any("maximum directory depth" in warning for warning in result.warnings)
 
 
+def test_scan_warning_paths_are_posix(tmp_path: Path) -> None:
+    nested = tmp_path / "a" / "b"
+    nested.mkdir(parents=True)
+    (nested / "deep.py").write_text("", encoding="utf-8")
+    result = scan_files(tmp_path, max_depth=1)
+    assert result.warnings
+    assert all("\\" not in warning for warning in result.warnings)
+
+
 def test_scan_files_excludes_directories(tmp_path: Path) -> None:
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "main.py").write_text("", encoding="utf-8")

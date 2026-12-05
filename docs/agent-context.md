@@ -7,7 +7,8 @@
 
 - **Phase 8 complete; V1 feature-complete and release-prepared at `1.0.0`; Phase 7 deferred
   to V1.1.** The `v1.0.0` tag has not been created.
-- 548 tests pass (including the release packaging tests); coverage 91%; Ruff and Mypy clean.
+- 567 tests pass (including the release packaging tests); coverage 91%; Ruff and Mypy clean
+  (69 source files).
 - Release preparation: `CHANGELOG.md`, curated sdist allowlist, `release` extra,
   `scripts/build_agensi_bundle.py`, pinned GitHub Actions, and the `.obsidian/plugins`
   Git decision (ADR-0020). The Agensi bundle is reproducible from
@@ -161,6 +162,9 @@ than adding a third description.
   package-only, the Agensi bundle is built by `scripts/build_agensi_bundle.py`, Obsidian
   plugin bundles are gitignored, GitHub Actions are pinned to commit SHAs, and `build` /
   `twine` live in the `release` extra (never runtime dependencies). ADR-0020.
+- **Path representation:** project-relative model and report paths use POSIX `/` on every
+  host; normalize with `io.paths` before deduplication, sorting, or storage; absolute
+  paths, user-configured paths, and filesystem access stay native. ADR-0021.
 
 ## 5. Vocabulary
 
@@ -194,7 +198,7 @@ Phase 8 is implemented:
 6. `.github/workflows/release.yml`: tag-triggered build, verification, and release.
 7. `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`, `docs/RELEASING.md`,
    `docs/security/PHASE_8_SECURITY_REVIEW.md`, and ADR-0019.
-8. `tests/integration/test_phase8_packaging.py`; 548 passing tests; coverage 91%.
+8. `tests/integration/test_phase8_packaging.py`; 567 passing tests; coverage 91%.
 
 **Phase 7 is deferred to V1.1.** V1 is feature-complete. Do not implement runtime execution
 without an explicit V1.1 go/no-go decision and a superseding ADR to ADR-0009.

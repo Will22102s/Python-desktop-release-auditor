@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from release_doctor.domain.errors import InputError
+from release_doctor.io.paths import relative_posix_path
 
 DEFAULT_EXCLUDED_DIRS: frozenset[str] = frozenset(
     {
@@ -224,10 +225,7 @@ def scan_files(
 
 
 def _relative_label(path: Path, root: Path) -> str:
-    try:
-        return str(path.relative_to(root))
-    except ValueError:
-        return path.name
+    return relative_posix_path(path, root)
 
 
 def iter_files(

@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from release_doctor.io.paths import relative_posix_path
 from release_doctor.io.safe_fs import read_text_bounded
 
 _REQUIREMENT_RE = re.compile(
@@ -100,7 +101,7 @@ def read_requirements_file(
     root: Path,
     max_bytes: int = 5 * 1024 * 1024,
 ) -> tuple[RequirementRecord, ...]:
-    source = str(path.relative_to(root))
+    source = relative_posix_path(path, root)
     text = read_text_bounded(path, max_bytes=max_bytes, label="requirements file")
     return parse_requirements_text(text, source=source)
 

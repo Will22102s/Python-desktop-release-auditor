@@ -51,6 +51,24 @@ def test_extracts_static_configuration(tmp_path: Path) -> None:
     assert info.parse_error is None
 
 
+def test_nested_spec_path_is_posix(tmp_path: Path) -> None:
+    packaging = tmp_path / "packaging"
+    packaging.mkdir()
+    spec = write_spec(packaging, "a = Analysis(['main.py'])\n")
+    info = inspect_spec(spec, root=tmp_path)
+    assert info.path == "packaging/app.spec"
+
+
+def test_spec_parse_error_uses_posix_path(tmp_path: Path) -> None:
+    packaging = tmp_path / "packaging"
+    packaging.mkdir()
+    spec = write_spec(packaging, "a = Analysis(['main.py']\n")
+    info = inspect_spec(spec, root=tmp_path)
+    assert info.parse_error is not None
+    assert "packaging/app.spec" in info.parse_error
+    assert "\\" not in info.parse_error
+
+
 def test_unresolved_expressions_are_recorded(tmp_path: Path) -> None:
     spec = write_spec(
         tmp_path,

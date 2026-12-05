@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from release_doctor.domain.enums import PackagerMode
+from release_doctor.io.paths import relative_posix_path
 from release_doctor.io.safe_fs import iter_files, read_text_bounded
 from release_doctor.parsing.pyinstaller_spec import (
     SpecInfo,
@@ -419,7 +420,7 @@ def load_project_metadata(root: Path, *, max_file_size: int = 5 * 1024 * 1024) -
                 python_version_sources.append((source, value))
 
     for spec_path in find_spec_files(root):
-        relative = str(spec_path.relative_to(root))
+        relative = relative_posix_path(spec_path, root)
         try:
             specs.append(parse_spec(spec_path, root=root))
         except SpecParseError as exc:
@@ -551,9 +552,11 @@ def _load_toml(path: Path, *, root: Path, max_file_size: int) -> dict[str, objec
         text = read_text_bounded(path, max_bytes=max_file_size, label="TOML file")
         data = tomllib.loads(text)
     except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise ProjectMetadataError(f"cannot parse {path.relative_to(root)}: {exc}") from exc
+        raise ProjectMetadataError(
+            f"cannot parse {relative_posix_path(path, root)}: {exc}"
+        ) from exc
     if not isinstance(data, dict):
-        raise ProjectMetadataError(f"unexpected TOML root in {path.relative_to(root)}")
+        raise ProjectMetadataError(f"unexpected TOML root in {relative_posix_path(path, root)}")
     return data
 
 
@@ -574,7 +577,7 @@ def _parse_requirements_files(
     for path in candidates:
         if not path.is_file():
             continue
-        source = str(path.relative_to(root))
+        source = relative_posix_path(path, root)
         present.append(source)
         sources.append(source)
         try:
@@ -666,7 +669,7 @@ def _parse_setup_py(
 ) -> ParsedSetup:
     try:
         text = read_text_bounded(path, max_bytes=max_file_size, label="setup.py")
-        tree = ast.parse(text, filename=str(path))
+        tree = ast.parse(text, filename=relative_posix_path(path, root))
     except (OSError, SyntaxError) as exc:
         raise ProjectMetadataError(f"cannot parse setup.py: {exc}") from exc
 

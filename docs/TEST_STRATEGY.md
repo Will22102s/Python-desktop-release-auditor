@@ -436,6 +436,8 @@ The no-execution tests are mandatory release gates. They must fail if target cod
 - Run with different filesystem enumeration orders (create files in reverse order) and assert identical output.
 - Run under different locales (`LC_ALL=C` and a UTF-8 locale) and assert identical output.
 - Run on Windows and Linux for host-independent fixtures; compare canonical reports, ignoring capability-driven skips.
+- Assert project-relative labels contain `/` and never `\` for Windows-style and POSIX-style discoveries, including entry points, nested projects, requirement sources, spec/installer paths, archive labels, parse-error text, and framework warning text.
+- Assert equivalent paths discovered with different separators deduplicate to one value before sorting.
 
 Determinism is not expected across different tool versions, rule catalog versions, or host capabilities.
 

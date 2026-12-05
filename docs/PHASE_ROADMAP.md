@@ -664,9 +664,10 @@ the V1 static-only product.
 - Verification on 2026-12-05: `538 passed`; coverage `91%` (6704 statements, 587 missed);
   Ruff check/format clean; Mypy clean (68 files); `doctor 0.1.0`.
 - Post-phase V1 release preparation (2026-12-05) set the application version to `1.0.0`,
-  curated the distributions, and raised the suite to 548 tests; see the internal status
-  record and
-  [ADR-0020](adr/ADR-0020-distribution-packaging-and-release-supply-chain.md).
+  curated the distributions, and raised the suite to 548 tests; the Windows path
+  normalization later raised it to 567. See the internal status record,
+  [ADR-0020](adr/ADR-0020-distribution-packaging-and-release-supply-chain.md), and
+  [ADR-0021](adr/ADR-0021-posix-project-relative-paths.md).
 
 ### Out of scope
 - New diagnostic domains.

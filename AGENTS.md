@@ -180,6 +180,9 @@ not be reported as complete, until every item is true.
   contents, reproducible Agensi bundle, pinned GitHub Actions, and a `release` extra
   (548 tests; ADR-0020). The `v1.0.0` tag has not been created; the release manager follows
   `docs/RELEASING.md`.
+- Windows CI path normalization 2026-12-05: project-relative model/report paths are POSIX
+  on every host, normalized before deduplication/sorting; shared helpers live in
+  `src/release_doctor/io/paths.py` (ADR-0021, 567 tests).
 - V1 blocker remediation 2026-12-05: private session metadata sanitized and excluded from
   public artifacts; internal docs removed from the sdist/bundle; bundle verification uses
   `PYTHONDONTWRITEBYTECODE=1`; Graphify tooling kept local; release workflow gained a

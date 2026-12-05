@@ -209,7 +209,7 @@ def analyze_file_resources(
 ) -> tuple[ResourceReference, ...]:
     """Read and analyze one source file, bounded and without following symlinks."""
     text = read_text_bounded(path, max_bytes=max_bytes, label="Python source")
-    return analyze_source_resources(text, file=file, filename=str(path))
+    return analyze_source_resources(text, file=file, filename=file)
 
 
 class ResourceParseError(Exception):

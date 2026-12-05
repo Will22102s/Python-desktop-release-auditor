@@ -53,9 +53,10 @@ def analyze_file(
     path: Path,
     *,
     max_bytes: int = 5 * 1024 * 1024,
+    filename: str | None = None,
 ) -> SourceAnalysis:
     text = read_text_bounded(path, max_bytes=max_bytes, label="Python source")
-    return analyze_source(text, filename=str(path))
+    return analyze_source(text, filename=filename or str(path))
 
 
 def analyze_source(text: str, *, filename: str = "<unknown>") -> SourceAnalysis:

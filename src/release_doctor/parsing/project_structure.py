@@ -117,7 +117,7 @@ def detect_project_structure(
         relative = path.relative_to(root)
         if len(relative.parts) == 1:
             continue
-        nested.append(str(relative))
+        nested.append(relative.as_posix())
 
     return ProjectStructure(
         source_dirs=tuple(sorted(set(source_dirs))),

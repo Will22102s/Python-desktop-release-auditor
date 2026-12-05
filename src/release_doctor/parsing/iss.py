@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from release_doctor.io.paths import relative_error_text, relative_posix_path
 from release_doctor.io.safe_fs import read_text_bounded
 
 _INTERESTING_SECTIONS = frozenset(
@@ -91,14 +92,13 @@ class IssInfo:
 
 def parse_iss(path: Path, *, root: Path, max_bytes: int = 5 * 1024 * 1024) -> IssInfo:
     """Parse an Inno Setup script as text. It is never executed."""
-    try:
-        relative = str(path.relative_to(root))
-    except ValueError:
-        relative = path.name
+    relative = relative_posix_path(path, root)
     try:
         text = read_text_bounded(path, max_bytes=max_bytes, label="Inno Setup script")
     except OSError as exc:
-        raise IssParseError(f"cannot read Inno Setup script {relative}: {exc}") from exc
+        raise IssParseError(
+            f"cannot read Inno Setup script {relative}: {relative_error_text(exc, root)}"
+        ) from exc
     return parse_iss_text(text, path=relative)
 
 

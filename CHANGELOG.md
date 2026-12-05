@@ -96,6 +96,13 @@ Windows-first targets, with PyInstaller as the fully supported packager.
 - The optional Graphify development tooling is kept local and gitignored; the external
   `graphifyy` package is Apache-2.0 and is not redistributed.
 
+### Fixed
+
+- Project-relative paths in models and reports use POSIX `/` separators on every host.
+  Entry points, nested projects, `files_present`, requirement sources, spec/installer
+  labels, archive paths, parse diagnostics, and framework warnings no longer depend on the
+  host OS, and equivalent paths deduplicate before sorting (ADR-0021).
+
 ### Deferred
 
 - Runtime smoke testing is deferred to V1.1 (Phase 7; ADR-0009). V1 remains static-only.

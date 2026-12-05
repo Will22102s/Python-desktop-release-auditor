@@ -28,6 +28,7 @@
 | Reporting & CI | JSON authoritative; output opt-in; overwrite requires `--force`; `--ci` JSON-only/no HTML; policy always evaluated; CLI > config > defaults | [[adr/ADR-0018-reporting-configuration-and-ci-boundaries|0018]] |
 | Agensi packaging | `SKILL.md` orchestrates the CLI and interprets JSON; bundle `SKILL.md` + `src/` + `scripts/` + docs; no rule reimplementation | [[adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration|0019]] |
 | Distribution & supply chain | Curated sdist allowlist and public-doc bundle; internal session/status/phase/prompt notes excluded; wheel package-only; Obsidian plugins and Graphify tooling gitignored; Actions pinned to commit SHAs; release tooling is an extra, not a runtime dependency; release workflow has a quality gate | [[adr/ADR-0020-distribution-packaging-and-release-supply-chain|0020]] |
+| Path representation | Project-relative model/report paths use POSIX `/` on every host; absolute paths and filesystem operations stay native; normalize before dedup/sort/storage | [[adr/ADR-0021-posix-project-relative-paths|0021]] |
 
 ## How to add a decision
 

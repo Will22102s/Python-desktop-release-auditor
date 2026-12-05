@@ -21,6 +21,7 @@ from release_doctor.domain.models import (
     ModuleResult,
 )
 from release_doctor.engine.context import DiagnosticContext
+from release_doctor.io.paths import relative_error_text, relative_posix_path
 from release_doctor.modules.support import make_check, make_finding
 from release_doctor.parsing.project_metadata import (
     DeclaredDependency,
@@ -128,7 +129,7 @@ class DependencyModule:
             )
         except (ProjectMetadataError, OSError) as exc:
             raise DiagnosticModuleError(
-                _relative_error(exc, context.project_root),
+                relative_error_text(exc, context.project_root),
                 code="SYS-003",
                 module_id=self.module_id,
             ) from exc
@@ -137,7 +138,7 @@ class DependencyModule:
             analyses = _analyze_sources(context)
         except (PythonParseError, OSError) as exc:
             raise DiagnosticModuleError(
-                _relative_error(exc, context.project_root),
+                relative_error_text(exc, context.project_root),
                 code="SYS-003",
                 module_id=self.module_id,
             ) from exc
@@ -300,10 +301,11 @@ class DependencyModule:
 def _analyze_sources(context: DiagnosticContext) -> dict[str, SourceAnalysis]:
     analyses: dict[str, SourceAnalysis] = {}
     for path in iter_python_files(context.project_root):
-        relative = str(path.relative_to(context.project_root))
+        relative = relative_posix_path(path, context.project_root)
         analyses[relative] = analyze_file(
             path,
             max_bytes=context.limits.max_file_size_bytes,
+            filename=relative,
         )
     return analyses
 
@@ -794,7 +796,3 @@ def _location(record: ImportRecord) -> Location | None:
 
 def _line_location(line: int | None) -> Location | None:
     return None if line is None or line <= 0 else Location(line=line)
-
-
-def _relative_error(error: BaseException, root: Path) -> str:
-    return str(error).replace(str(root), ".")

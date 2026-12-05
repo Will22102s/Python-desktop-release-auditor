@@ -12,6 +12,8 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from release_doctor.io.paths import relative_posix_path
+
 
 class ArchiveError(Exception):
     """An archive could not be listed safely."""
@@ -64,10 +66,7 @@ def list_archive(
     The archive itself is read-only. Entries with absolute paths, parent
     traversal, NUL bytes, or drive prefixes are marked unsafe.
     """
-    try:
-        relative = str(path.relative_to(root))
-    except ValueError:
-        relative = path.name
+    relative = relative_posix_path(path, root)
     if path.is_symlink():
         return ArchiveListing(
             path=relative,

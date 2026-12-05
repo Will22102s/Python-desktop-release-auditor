@@ -413,6 +413,7 @@ src/release_doctor/
 │   └── policy.py       # release policy evaluator
 ├── io/
 │   ├── limits.py
+│   ├── paths.py        # POSIX project-relative path normalization
 │   ├── redaction.py
 │   └── safe_fs.py      # bounded reads + deterministic traversal
 ├── modules/
@@ -482,6 +483,7 @@ do not contain diagnostics.
 | `parsing.pe` | Read-only PE header/resource parsing | Load, map, or execute the executable |
 | `parsing.archive` | Bounded archive listing | Extract archive members |
 | `io.safe_fs` | Root-bounded reads, symlink/size checks | Follow links outside root |
+| `io.paths` | POSIX project-relative path normalization for models and reports | Change absolute paths or perform filesystem access |
 | `io.redaction` | Mask secrets before evidence/report/logging | Retain raw secret values |
 | `platform.capabilities` | Detect host tools/OS features | Assume Windows on non-Windows |
 | `rules.catalog` | Rule metadata, IDs, default severity/confidence policy | Implement check logic |
@@ -671,6 +673,8 @@ unevaluated; the CLI treats that as an engine failure (`3`) rather than a succes
 
 - Findings sorted by: severity rank (CRITICAL→INFO), rule_id, relative file path, line, column, title, fingerprint. `F-####` IDs are assigned after sorting.
 - Paths in reports are relative to the project root or artifact root; never absolute.
+- Project-relative paths use POSIX `/` separators on every host, including Windows. Normalize with `io.paths` before deduplication, sorting, or storage; see [ADR-0021](adr/ADR-0021-posix-project-relative-paths.md).
+- Native `pathlib.Path` objects remain the only representation used for filesystem access; absolute and user-configured paths are not rewritten.
 - Evidence strings are normalized (UTF-8, `\n` line endings, no timestamps).
 - Report `audit_id`, timestamps, and durations are excluded from determinism comparison.
 - No network access, no environment-dependent locale formatting, no unordered set iteration in output.

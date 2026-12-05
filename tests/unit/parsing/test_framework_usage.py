@@ -108,9 +108,19 @@ image = Image.open("assets/logo.png")
 
 
 def test_parse_error_is_recorded_not_raised(tmp_path: Path) -> None:
-    write(tmp_path, "main.py", "import flet as ft\n\ndef broken(:\n")
+    write(tmp_path, "pkg/main.py", "import flet as ft\n\ndef broken(:\n")
     scan = scan_framework_usage(tmp_path)
     assert scan.parse_errors
+    assert scan.parse_errors[0].startswith("pkg/main.py:")
+    assert all("\\" not in error for error in scan.parse_errors)
+
+
+def test_flet_config_warning_uses_posix_relative_path(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_bytes(b"\xff\xfe\x00")
+    scan = scan_framework_usage(tmp_path)
+    assert scan.warnings
+    assert all(str(tmp_path) not in warning for warning in scan.warnings)
+    assert all("\\" not in warning for warning in scan.warnings)
 
 
 def test_detects_flet_pack_evidence(tmp_path: Path) -> None:

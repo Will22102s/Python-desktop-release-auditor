@@ -27,6 +27,7 @@ from release_doctor.domain.models import (
     ModuleResult,
 )
 from release_doctor.engine.context import DiagnosticContext
+from release_doctor.io.paths import relative_posix_path
 from release_doctor.io.safe_fs import DEFAULT_EXCLUDED_DIRS, scan_files
 from release_doctor.modules.support import (
     check_for_findings,
@@ -234,7 +235,12 @@ def _discover_installers(
             unsupported.append((relative, _SUPPORTED_LABELS[suffix]))
 
     return (
-        tuple(sorted(set(iss_paths), key=lambda item: str(item))),
+        tuple(
+            sorted(
+                set(iss_paths),
+                key=lambda item: _relative(item, context.project_root),
+            )
+        ),
         tuple(sorted(set(unsupported))),
     )
 
@@ -576,10 +582,7 @@ def _finding(
 
 
 def _relative(path: Path, root: Path) -> str:
-    try:
-        return path.relative_to(root).as_posix()
-    except ValueError:
-        return path.name
+    return relative_posix_path(path, root)
 
 
 def _not_applicable_module(catalog: RuleCatalog) -> ModuleResult:

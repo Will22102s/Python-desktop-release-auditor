@@ -38,6 +38,84 @@ def test_healthy_pyside6_profile() -> None:
     assert profile.ambiguities == ()
 
 
+def test_entry_points_normalize_windows_separators(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = tmp_path / "project"
+    package = project / "src" / "acme_notes"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "main.py").write_text(
+        "def main():\n    return None\n\nif __name__ == '__main__':\n    main()\n",
+        encoding="utf-8",
+    )
+    (project / "pyproject.toml").write_text(
+        "[project]\nname = 'AcmeNotes'\nrequires-python = '>=3.11'\n\n"
+        "[project.scripts]\nacme-notes = 'acme_notes.main:main'\n",
+        encoding="utf-8",
+    )
+
+    from release_doctor.modules.fingerprint import module as fingerprint_module
+
+    original = fingerprint_module.relative_posix_path
+
+    def windows_style(path: Path, root: Path, *, resolve: bool = False) -> str:
+        return original(path, root, resolve=resolve).replace("/", "\\")
+
+    monkeypatch.setattr(fingerprint_module, "relative_posix_path", windows_style)
+    result = run_fingerprint(project)
+    profile = result.project_profile
+    assert profile is not None
+    assert profile.entry_points == ("src/acme_notes/main.py",)
+    assert all("\\" not in path for path in profile.entry_points)
+    assert all("\\" not in candidate.path for candidate in profile.entry_point_candidates)
+
+
+def test_parse_errors_use_posix_project_relative_paths(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    package = project / "pkg"
+    package.mkdir(parents=True)
+    (project / "pyproject.toml").write_text(
+        "[project]\nname = 'Broken'\nrequires-python = '>=3.11'\n",
+        encoding="utf-8",
+    )
+    (package / "broken.py").write_text("def broken(:\n", encoding="utf-8")
+
+    result = run_fingerprint(project)
+    profile = result.project_profile
+    assert profile is not None
+    assert profile.scan.parse_errors
+    assert any(error.startswith("pkg/broken.py:") for error in profile.scan.parse_errors)
+    assert all("\\" not in error for error in profile.scan.parse_errors)
+
+
+def test_entry_point_duplicate_separators_are_deduplicated() -> None:
+    from release_doctor.modules.fingerprint.module import _detect_entry_points
+    from release_doctor.parsing.project_metadata import load_project_metadata
+    from release_doctor.parsing.python_ast import SourceAnalysis
+
+    root = FIXTURES / "healthy_pyside6"
+    metadata = load_project_metadata(root)
+    analysis = SourceAnalysis(
+        imports=(),
+        dynamic_imports=(),
+        main_guard=True,
+        main_calls=("main",),
+    )
+    entry_points, candidates = _detect_entry_points(
+        root,
+        metadata,
+        {
+            "src\\acme_notes\\main.py": analysis,
+            "src/acme_notes/main.py": analysis,
+        },
+    )
+    assert entry_points == ("src/acme_notes/main.py",)
+    assert [candidate.path for candidate in candidates] == ["src/acme_notes/main.py"]
+    assert entry_points == tuple(sorted(entry_points))
+
+
 def test_healthy_tkinter_profile() -> None:
     result = run_fingerprint(FIXTURES / "healthy_tkinter")
     profile = result.project_profile

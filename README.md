@@ -81,7 +81,7 @@ documentation. Runtime smoke testing remains V1.1 and is not implemented.
   `scripts/build_agensi_bundle.py` (curated marketplace bundle).
 - Safe path validation and bounded static parsing (`tomllib`, `ast`, `configparser`,
   PE headers).
-- 548 unit, integration, security, schema, and packaging tests.
+- 567 unit, integration, security, schema, and packaging tests.
 - No runtime third-party dependencies.
 
 ## What does not work yet

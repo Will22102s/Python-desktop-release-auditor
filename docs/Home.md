@@ -1,6 +1,7 @@
-# Python Desktop Release Doctor — Vault Home
+# Python Desktop Release Auditor — Vault Home
 
-Local diagnostic toolkit for auditing Python desktop applications before distribution.
+Static release-readiness auditing for Python desktop applications. **Security.
+Dependencies. Packaging. Release readiness.**
 
 ## Start here
 
@@ -63,6 +64,7 @@ Local diagnostic toolkit for auditing Python desktop applications before distrib
 - [[adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration|0019 — Agensi skill packaging & CLI orchestration]]
 - [[adr/ADR-0020-distribution-packaging-and-release-supply-chain|0020 — Distribution packaging & release supply chain]]
 - [[adr/ADR-0021-posix-project-relative-paths|0021 — POSIX project-relative paths]]
+- [[adr/ADR-0022-product-rebranding-and-stable-identifiers|0022 — Product rebranding & stable identifiers]]
 
 ## Prompt archive
 
@@ -122,7 +124,7 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
 
 ## Quick facts
 
-- Product: Python Desktop Release Doctor
+- Product: Python Desktop Release Auditor
 - Distribution: `python-desktop-release-doctor`
 - Package: `release_doctor`
 - CLI: `doctor`

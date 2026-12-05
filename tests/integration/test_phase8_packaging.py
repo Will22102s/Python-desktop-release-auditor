@@ -96,7 +96,7 @@ def test_skill_is_an_orchestrator_not_a_second_engine() -> None:
     text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     assert text.startswith("---\n")
     frontmatter = text.split("---", 2)[1]
-    assert "name: python-desktop-release-doctor" in frontmatter
+    assert "name: python-desktop-release-auditor" in frontmatter
     assert "description:" in frontmatter
     assert "doctor audit" in text
     assert "release-doctor-report.json" in text

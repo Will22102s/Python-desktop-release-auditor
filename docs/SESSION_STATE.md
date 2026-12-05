@@ -8,12 +8,12 @@
 - **Release:** `v1.0.0` tag not created; the release manager follows [RELEASING.md](RELEASING.md).
 - **Repository:** local checkout (absolute path intentionally omitted)
 - **Branch:** `main`
-- **Commit:** `a7e51c4` (initial); Phase 2–8 work, the V1 release preparation, and the
-  knowledge infrastructure are uncommitted
+- **Commit:** `1a14dc0` (Windows path normalization); the product rebranding changes are
+  committed on top of that commit
 
 ## One-paragraph state
 
-Python Desktop Release Doctor is a static-only diagnostic CLI for Python desktop
+Python Desktop Release Auditor is a static-only diagnostic CLI for Python desktop
 applications. Phases 0–6 and 8 are complete. The package has an engine, module registry,
 readiness/policy evaluators, CLI, project fingerprinting, dependency inspection,
 resource/path inspection, framework deployment inspection, release-artifact inspection,
@@ -61,20 +61,33 @@ read-only. Runtime execution remains deferred to V1.1.
 - See [ADR-0021](adr/ADR-0021-posix-project-relative-paths.md) and
   [CURRENT_STATUS.md](status/CURRENT_STATUS.md).
 
+## Product rebranding (2026-12-05)
+
+- Public identity: **Python Desktop Release Auditor** (short name **Release Auditor**),
+  tagline "Audit your Python desktop application before it reaches your users", positioning
+  "Security. Dependencies. Packaging. Release readiness."
+- Updated active docs, README, `SKILL.md`, CLI banners, report display strings, schema
+  titles, package display metadata, and the Agensi bundle directory.
+- Stable identifiers remain `python-desktop-release-doctor` (distribution), `doctor` (CLI),
+  `release_doctor` (import), `release-doctor.toml` (config), the report filenames, rule IDs,
+  report schema `1.0`, schema `$id`, and `tool.name` (ADR-0022).
+- Licensing is intentionally unchanged: `Proprietary`, no `LICENSE`, no badge. The owner
+  will configure licensing separately.
+
 ## Last verified results
 
 ```text
 .venv/bin/python -m pytest -q
-567 passed in 5.71s
+571 passed
 
 .venv/bin/python -m pytest --cov=release_doctor --cov-report=term
-TOTAL 6712 statements, 573 missed, 91%
+TOTAL 6712 statements, 570 missed, 92%
 
 .venv/bin/ruff check .
 All checks passed!
 
 .venv/bin/ruff format --check .
-189 files already formatted
+191 files already formatted
 
 .venv/bin/mypy src
 Success: no issues found in 69 source files
@@ -86,8 +99,9 @@ doctor 1.0.0
 security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)
 ```
 
-Clean install, wheel/sdist, workflow YAML, and performance evidence are recorded in
-[phases/PHASE_08.md](phases/PHASE_08.md).
+Rebrand build, clean-install, wheel/sdist, and bundle evidence is recorded in
+[CURRENT_STATUS.md](status/CURRENT_STATUS.md); older workflow and performance evidence is
+in [phases/PHASE_08.md](phases/PHASE_08.md).
 
 Python used locally: 3.13.15 in `.venv` (created with `uv`). Python 3.11/3.12 have not
 been run locally; they remain a CI matrix item.
@@ -145,7 +159,7 @@ been run locally; they remain a CI matrix item.
   wheel verification, and tag-triggered GitHub release artifacts.
 - User documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
   `docs/RELEASING.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
-- 567 tests, 91% coverage, Ruff and Mypy clean.
+- 571 tests, 92% coverage, Ruff and Mypy clean.
 - No runtime third-party dependencies.
 
 ## Key architecture decisions
@@ -168,6 +182,7 @@ been run locally; they remain a CI matrix item.
 - Security/installer boundaries: ADR-0017.
 - Reporting/config/CI boundaries: ADR-0018.
 - Agensi skill packaging and CLI orchestration: ADR-0019.
+- Product identity and stable technical identifiers: ADR-0022.
 
 ## Important limitations
 
@@ -204,6 +219,7 @@ Read, in order:
 9. `docs/REPORT_SCHEMA.md`
 10. `docs/CI.md`
 11. `docs/adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md`
+12. `docs/adr/ADR-0022-product-rebranding-and-stable-identifiers.md`
 
 Then run:
 

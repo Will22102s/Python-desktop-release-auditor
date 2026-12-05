@@ -41,8 +41,8 @@ def run_inspect(args: argparse.Namespace) -> int:
         finding.rule_id in {"SYS-002", "SYS-003", "SYS-004"} for finding in report.findings
     )
 
-    print("PYTHON DESKTOP RELEASE DOCTOR")
-    print("=============================")
+    print("PYTHON DESKTOP RELEASE AUDITOR")
+    print("==============================")
     print()
     print(f"Project: {root}")
     print("Path validation: OK")

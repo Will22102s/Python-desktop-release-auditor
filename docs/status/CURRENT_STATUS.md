@@ -2,8 +2,8 @@
 
 - **Verified:** 2026-12-05
 - **Branch:** `main`
-- **Baseline commit:** `a7e51c4` (initial); Phase 2–8 work, the V1 release preparation, and
-  the knowledge infrastructure are uncommitted working-tree changes.
+- **Baseline commit:** `1a14dc0` (Windows path normalization); the product rebranding and
+  its documentation changes are committed on top of that commit.
 - **Phase:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1). V1 is feature-complete and
   release-prepared as `1.0.0`; the `v1.0.0` tag has not been created.
 
@@ -99,7 +99,7 @@
   `--verbose`), `audit` (`--artifact`, `--installer`, `--target`, `--verbose`, `--ci`,
   `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`, `--format`,
   `--force`, `--exclude`, `--config`), `rules list`, `rules show`.
-- 567 tests; no runtime third-party dependencies.
+- 571 tests; no runtime third-party dependencies.
 
 ## Windows CI path normalization (2026-12-05)
 
@@ -128,14 +128,40 @@ Verification on Linux:
 
 | Command | Actual result |
 |---|---|
-| `.venv/bin/python -m pytest -q` | `567 passed in 5.71s` |
-| `.venv/bin/python -m pytest --cov=release_doctor --cov-report=term` | `TOTAL 6712 statements, 573 missed, 91%` |
+| `.venv/bin/python -m pytest -q` | `571 passed` (run recorded after the rebranding change) |
+| `.venv/bin/python -m pytest --cov=release_doctor --cov-report=term` | `TOTAL 6712 statements, 570 missed, 92%` |
 | `.venv/bin/ruff check .` | `All checks passed!` |
-| `.venv/bin/ruff format --check .` | `189 files already formatted` |
+| `.venv/bin/ruff format --check .` | `191 files already formatted` |
 | `.venv/bin/mypy src` | `Success: no issues found in 69 source files` |
 | `.venv/bin/python scripts/check_security_invariants.py` | `security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)` |
 
 Windows host execution remains CI evidence; the local host is Linux.
+
+## Product rebranding (2026-12-05)
+
+The public product identity is **Python Desktop Release Auditor** (short name **Release
+Auditor**), with the tagline "Audit your Python desktop application before it reaches your
+users" and the positioning "Security. Dependencies. Packaging. Release readiness."
+
+- Updated the README, `SKILL.md`, active product documentation, CLI banners, report
+  headings and footers, schema titles, package display metadata, and the curated Agensi
+  bundle directory.
+- Retained the distribution name `python-desktop-release-doctor`, CLI `doctor`, import
+  package `release_doctor`, configuration and report filenames, rule IDs, report schema
+  `1.0`, schema `$id`, and `tool.name` constant for compatibility (ADR-0022).
+- Updated the GitHub repository to `Will22102s/Python-desktop-release-auditor`; the
+  application version remains `1.0.0`.
+- Kept historical ADRs, phase records, and prompt archives unchanged where the previous
+  name is historically accurate.
+- Licensing was intentionally not changed: `pyproject.toml` remains `Proprietary`, no root
+  `LICENSE` file is added, and no license badge is introduced. The owner will configure
+  licensing separately (ADR-0022).
+- Verified: 571 tests pass; coverage 92% (6712 statements, 570 missed); Ruff check/format
+  clean (191 files); Mypy clean (69 source files); security invariants OK; `doctor 1.0.0`.
+  The sdist and wheel build with `twine check` PASSED, and a clean wheel install runs
+  `doctor 1.0.0`, `inspect`, and an audit that writes JSON/Markdown/HTML. The rebuilt
+  bundle is `python-desktop-release-auditor/` with 118 files; its launcher prints
+  `doctor 1.0.0`, and it contains no bytecode caches or private session/vault data.
 
 ## What does not exist yet
 
@@ -184,7 +210,7 @@ against the implementation.
   present and internal docs are absent, scans artifacts for private markers, enforces
   action SHA pins, and verifies the release-tooling declaration.
 - **Agensi bundle:** `scripts/build_agensi_bundle.py` produces the curated
-  `dist/agensi-bundle/python-desktop-release-doctor/` shape from public product docs only;
+  `dist/agensi-bundle/python-desktop-release-auditor/` shape from public product docs only;
   it refuses to overwrite without `--force`.
 - **Obsidian plugins:** `.obsidian/plugins/` and `.obsidian/community-plugins.json` are
   gitignored as local tooling; portable vault configuration remains tracked.
@@ -229,6 +255,11 @@ against the implementation.
   marketplace publication are documented in [[RELEASING]].
 
 ## Verification evidence
+
+> This table records the pre-rebrand V1 release verification, including the previous
+> bundle directory name. The current rebranding verification is the
+> [Windows CI path normalization](#windows-ci-path-normalization-2026-12-05) result above
+> and the product-rebranding checks.
 
 Run from the repository root on 2026-12-05:
 
@@ -314,7 +345,7 @@ Run from the repository root on 2026-12-05:
 - `--ci` disables HTML generation; a separate non-CI invocation is required for HTML.
 - `--allow-incomplete` can be enabled from the CLI but cannot override a configured
   `true` back to strict mode.
-- Overall line coverage is 91%; a few defensive parser branches remain below the
+- Overall line coverage is 92%; a few defensive parser branches remain below the
   per-package 90% target. The gap is documented in `TEST_STRATEGY.md`.
 - Windows execution and Python 3.11/3.12 are CI matrix items, not verified on this Linux
   host. The workflow matrix is committed; a local Linux run is not evidence for Windows
@@ -330,7 +361,7 @@ Run from the repository root on 2026-12-05:
 - The sdist/wheel content test is skipped when the `build` frontend is not installed; CI
   installs it through the `dev` extra.
 - The application version is `1.0.0`. The release manager creates and pushes the `v1.0.0`
-  tag; this working tree is uncommitted.
+  tag; the rebranding changes are committed.
 
 ## Related notes
 

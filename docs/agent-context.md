@@ -1,4 +1,4 @@
-# Agent Context — Python Desktop Release Doctor
+# Agent Context — Python Desktop Release Auditor
 
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
@@ -7,12 +7,12 @@
 
 - **Phase 8 complete; V1 feature-complete and release-prepared at `1.0.0`; Phase 7 deferred
   to V1.1.** The `v1.0.0` tag has not been created.
-- 567 tests pass (including the release packaging tests); coverage 91%; Ruff and Mypy clean
+- 571 tests pass (including the release packaging tests); coverage 92%; Ruff and Mypy clean
   (69 source files).
 - Release preparation: `CHANGELOG.md`, curated sdist allowlist, `release` extra,
   `scripts/build_agensi_bundle.py`, pinned GitHub Actions, and the `.obsidian/plugins`
   Git decision (ADR-0020). The Agensi bundle is reproducible from
-  `dist/agensi-bundle/python-desktop-release-doctor/`.
+  `dist/agensi-bundle/python-desktop-release-auditor/`.
 - V1 blocker remediation: session metadata sanitized; internal session/status/phase/prompt
   docs excluded from the sdist and bundle; Graphify tooling kept local and gitignored;
   bundle verification uses `PYTHONDONTWRITEBYTECODE=1`; release workflow has a quality gate.
@@ -59,7 +59,7 @@
 
 ## 1. Project in one paragraph
 
-Python Desktop Release Doctor is a local, deterministic diagnostic CLI that audits Python
+Python Desktop Release Auditor is a local, deterministic diagnostic CLI that audits Python
 desktop applications before distribution. It inspects project metadata, packaging
 configuration, and release artifacts, then emits a JSON/Markdown report with
 evidence-backed findings and a four-state release readiness. It is Windows-first,
@@ -155,9 +155,9 @@ than adding a third description.
   `--force`; `--ci` writes JSON and disables HTML; policy is always evaluated; config
   precedence is CLI > config > defaults. ADR-0018.
 - **Agensi packaging:** `SKILL.md` orchestrates the CLI and interprets JSON; it does not
-  reimplement checks. The bundle contains `SKILL.md` + `src/` + `scripts/` + docs; the
-  installed `doctor` entry point remains primary and `scripts/doctor.py` is a fallback.
-  ADR-0019.
+  reimplement checks. The bundle directory is `python-desktop-release-auditor/` and
+  contains `SKILL.md` + `src/` + `scripts/` + docs; the installed `doctor` entry point
+  remains primary and `scripts/doctor.py` is a fallback. ADR-0019 and ADR-0022.
 - **Distribution & supply chain:** the sdist is an explicit allowlist, the wheel is
   package-only, the Agensi bundle is built by `scripts/build_agensi_bundle.py`, Obsidian
   plugin bundles are gitignored, GitHub Actions are pinned to commit SHAs, and `build` /
@@ -165,6 +165,11 @@ than adding a third description.
 - **Path representation:** project-relative model and report paths use POSIX `/` on every
   host; normalize with `io.paths` before deduplication, sorting, or storage; absolute
   paths, user-configured paths, and filesystem access stay native. ADR-0021.
+- **Product identity:** the public name is **Python Desktop Release Auditor** (short name
+  **Release Auditor**), positioned as "Security. Dependencies. Packaging. Release
+  readiness." The distribution name, CLI `doctor`, import package `release_doctor`,
+  configuration/report filenames, rule IDs, and report schema are stable compatibility
+  identifiers. ADR-0022.
 
 ## 5. Vocabulary
 

@@ -1,5 +1,8 @@
 # CLI Reference
 
+Command-line interface for **Python Desktop Release Auditor** — static release-readiness
+auditing for Python desktop applications.
+
 - **Status:** Phase 8 implemented
 - **Related:** [CI.md](CI.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [SECURITY_MODEL.md](SECURITY_MODEL.md)
 

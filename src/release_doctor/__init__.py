@@ -1,4 +1,4 @@
-"""Python Desktop Release Doctor."""
+"""Python Desktop Release Auditor."""
 
 from release_doctor.version import __version__
 

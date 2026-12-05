@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Python Desktop Release Doctor are recorded here.
+All notable changes to Python Desktop Release Auditor are recorded here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) for the
@@ -77,6 +77,12 @@ Windows-first targets, with PyInstaller as the fully supported packager.
 
 ### Changed
 
+- Renamed the public product to **Python Desktop Release Auditor** (short name
+  **Release Auditor**) with the positioning "Security. Dependencies. Packaging. Release
+  readiness." The `doctor` CLI, `release_doctor` import package, distribution name,
+  configuration and report filenames, rule IDs, and report schema remain unchanged
+  (ADR-0022). The Agensi bundle directory is now
+  `python-desktop-release-auditor/`.
 - The application version is `1.0.0`.
 - The source distribution is now a curated subset of the working tree: package source,
   tests, public product documentation, schemas, scripts, `SKILL.md`, `README.md`, and this
@@ -107,5 +113,5 @@ Windows-first targets, with PyInstaller as the fully supported packager.
 
 - Runtime smoke testing is deferred to V1.1 (Phase 7; ADR-0009). V1 remains static-only.
 
-[Unreleased]: https://github.com/Will22102s/Python-desktop-application-doctor/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/Will22102s/Python-desktop-application-doctor/releases/tag/v1.0.0
+[Unreleased]: https://github.com/Will22102s/Python-desktop-release-auditor/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Will22102s/Python-desktop-release-auditor/releases/tag/v1.0.0

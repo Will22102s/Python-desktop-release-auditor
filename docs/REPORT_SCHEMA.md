@@ -1,4 +1,4 @@
-# Report Schema — Python Desktop Release Doctor
+# Report Schema — Python Desktop Release Auditor
 
 - **Status:** Phase 6 implemented (authoritative for wire format)
 - **Schema version:** `1.0`
@@ -83,7 +83,9 @@ A passing check has no finding. A failed check has at least one finding. A skipp
 }
 ```
 
-- `name` is constant.
+- `name` is the stable distribution identifier `python-desktop-release-doctor`. It is
+  intentionally not the public display name (**Python Desktop Release Auditor**) and must
+  not change without a schema-major migration (ADR-0022).
 - `version` is the tool package version (semver).
 - `rule_catalog_version` identifies the exact rule metadata set. Two reports with different catalog versions are not directly comparable.
 

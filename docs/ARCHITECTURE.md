@@ -1,9 +1,13 @@
-# Architecture — Python Desktop Release Doctor
+# Architecture — Python Desktop Release Auditor
 
 - **Status:** Phase 8 implemented (authoritative for technical structure)
 - **Version:** 0.4
 - **Date:** 2026-12-05
 - **Related:** [PRODUCT_SPEC.md](PRODUCT_SPEC.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [SECURITY_MODEL.md](SECURITY_MODEL.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md)
+
+> Public identity: **Python Desktop Release Auditor**. The `doctor` CLI, `release_doctor`
+> import package, distribution name, configuration, and report contract remain stable
+> technical identifiers (ADR-0022).
 
 > This document is the authoritative source for **package layout, module boundaries, interfaces, execution lifecycle, and dependency direction**.
 > Finding semantics live in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md); wire format lives in [REPORT_SCHEMA.md](REPORT_SCHEMA.md).
@@ -253,7 +257,7 @@ security module never runs an inspected file; the only subprocess is a fixed-arg
 Phase 0 creates only documentation, schemas, and repository configuration. Phases 1–2 create the implemented package below.
 
 ```text
-python-desktop-release-doctor/
+python-desktop-release-auditor/
 ├── AGENTS.md
 ├── README.md
 ├── SKILL.md                        # Agensi orchestration contract (Phase 8)

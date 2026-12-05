@@ -1,4 +1,4 @@
-# Phase Roadmap — Python Desktop Release Doctor
+# Phase Roadmap — Python Desktop Release Auditor
 
 - **Status:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1)
 - **Version:** 0.5
@@ -665,7 +665,8 @@ the V1 static-only product.
   Ruff check/format clean; Mypy clean (68 files); `doctor 0.1.0`.
 - Post-phase V1 release preparation (2026-12-05) set the application version to `1.0.0`,
   curated the distributions, and raised the suite to 548 tests; the Windows path
-  normalization later raised it to 567. See the internal status record,
+  normalization later raised it to 567; the product rebranding raised it to 571. See the
+  internal status record,
   [ADR-0020](adr/ADR-0020-distribution-packaging-and-release-supply-chain.md), and
   [ADR-0021](adr/ADR-0021-posix-project-relative-paths.md).
 
@@ -673,6 +674,17 @@ the V1 static-only product.
 - New diagnostic domains.
 - V2/V3 platform support.
 - Runtime execution (V1.1/Phase 7; ADR-0009 remains in force).
+
+---
+
+## Post-V1 — Product identity (2026-12-05)
+
+The public product is **Python Desktop Release Auditor** (short name **Release Auditor**).
+This is a branding and documentation change; the diagnostic scope, version `1.0.0`, CLI
+`doctor`, import package `release_doctor`, rule IDs, configuration, and report contract are
+unchanged. The distribution name is unchanged; the GitHub repository is now
+`Will22102s/Python-desktop-release-auditor`. See
+[ADR-0022](adr/ADR-0022-product-rebranding-and-stable-identifiers.md).
 
 ---
 

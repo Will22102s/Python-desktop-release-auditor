@@ -3,12 +3,32 @@
 - **Date:** 2026-12-05
 - **Phase:** Phase 8 complete; V1 feature-complete
 - **Next phase:** none scheduled. Phase 7 (runtime smoke test) remains deferred to V1.1.
-- **Repository:** `Will22102s/Python-desktop-application-doctor`
+- **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
-- **Git state:** Phase 2–8 work and knowledge infrastructure are uncommitted on top of `a7e51c4`
+- **Git state:** Phase 2–8 work through `1a14dc0`; the product rebranding changes are
+  committed on top of that commit
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
+
+## Product rebranding (2026-12-05)
+
+The public identity is **Python Desktop Release Auditor** (short name **Release Auditor**),
+with the tagline "Audit your Python desktop application before it reaches your users" and
+the positioning "Security. Dependencies. Packaging. Release readiness."
+
+- Updated the README, `SKILL.md`, active product documentation, CLI banners, report display
+  strings, schema titles, package display metadata, and the Agensi bundle directory.
+- Stable identifiers remain `python-desktop-release-doctor` (distribution), `doctor` (CLI),
+  `release_doctor` (import), `release-doctor.toml` (config), the report filenames, rule
+  IDs, report schema `1.0`, schema `$id`, and `tool.name` (ADR-0022).
+- Licensing is intentionally unchanged: `Proprietary`, no root `LICENSE`, no badge. The
+  owner will configure licensing separately.
+- Historical ADRs, phase records, and prompt archives keep the previous name where it is
+  historically accurate.
+- Verified: 571 tests, 92% coverage, Ruff check/format clean (191 files), Mypy clean (69
+  source files), security invariants OK, `doctor 1.0.0`, sdist/wheel `twine check` PASSED,
+  clean wheel install works, and the 118-file bundle launcher runs without bytecode caches.
 
 ## Windows CI path normalization (2026-12-05)
 
@@ -34,7 +54,7 @@ differed from Linux.
   [ARCHITECTURE.md](ARCHITECTURE.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), and
   [TEST_STRATEGY.md](TEST_STRATEGY.md).
 
-Verification on Linux: `567 passed in 5.71s`; Ruff check clean; 189 files formatted;
+Verification on Linux: `567 passed`; Ruff check clean; 189 files formatted;
 Mypy clean (69 source files); security invariants OK (69 source files). Windows host
 execution remains CI evidence; the local host is Linux.
 
@@ -513,6 +533,7 @@ the Phase 2 master prompt and closed the gaps:
 
 | Item | Value |
 |---|---|
+| Public identity | **Python Desktop Release Auditor**; short name **Release Auditor** (ADR-0022) |
 | Production modules | `fingerprint`, `dependencies`, `resources`, `framework`, `artifacts`, `installer`, `security` |
 | Report writers | JSON, Markdown, HTML (Phase 6) |
 | Artifact manifest | Written when an artifact is supplied and output is enabled |
@@ -522,11 +543,11 @@ the Phase 2 master prompt and closed the gaps:
 | Release workflow | Tag-triggered sdist/wheel build, `twine check`, wheel verification, GitHub release |
 | Runtime execution | None (V1.1; ADR-0009) |
 | `SKILL.md` | Present; orchestrates the CLI and interprets JSON (ADR-0019) |
-| Bundle layout | `SKILL.md` + `src/` + `scripts/` + `schemas/` + public docs; built by `scripts/build_agensi_bundle.py` (ADR-0020) |
+| Bundle layout | `python-desktop-release-auditor/` containing `SKILL.md` + `src/` + `scripts/` + `schemas/` + public docs; built by `scripts/build_agensi_bundle.py` (ADR-0020, ADR-0022) |
 | Python baseline | 3.11+ |
 | Runtime dependencies | None (stdlib only) |
-| Tests | **567 passed** |
-| Coverage | **91%** (6712 statements, 573 missed) |
+| Tests | **571 passed** |
+| Coverage | **92%** (6712 statements, 570 missed) |
 | Ruff | Clean |
 | Mypy | Clean, 69 source files |
 | CLI version | `doctor 1.0.0` (release prepared; tag not yet created) |
@@ -711,7 +732,7 @@ archive and the authoritative docs.
 ## 11. Graphify memory
 
 Eight durable notes were saved to Graphify Memory for
-`Will22102s/Python-desktop-application-doctor` covering status, architecture, scan/target
+`Will22102s/Python-desktop-release-auditor` covering status, architecture, scan/target
 rules, CLI, documentation, tests, limitations, and the fresh-session start.
 
 Graphify uses `review_required` publication for this workspace. The notes are queued as

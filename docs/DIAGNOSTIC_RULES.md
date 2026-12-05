@@ -1,4 +1,4 @@
-# Diagnostic Rules — Python Desktop Release Doctor
+# Diagnostic Rules — Python Desktop Release Auditor
 
 - **Status:** Phase 6 implemented (authoritative for finding semantics)
 - **Version:** 0.4

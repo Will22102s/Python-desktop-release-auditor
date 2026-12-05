@@ -52,7 +52,7 @@ def test_json_report_redacts_dynamic_text(project_dir: Path) -> None:
 def test_markdown_checklist_contains_findings_and_coverage(project_dir: Path) -> None:
     report = build_report(project_dir)
     markdown = render_markdown(report)
-    assert "# Release Doctor Checklist" in markdown
+    assert "# Release Auditor Checklist" in markdown
     assert "## Release checklist" in markdown
     assert "## Coverage" in markdown
     for finding in report.findings:

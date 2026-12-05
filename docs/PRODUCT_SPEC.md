@@ -1,4 +1,4 @@
-# Product Specification — Python Desktop Release Doctor
+# Product Specification — Python Desktop Release Auditor
 
 - **Status:** Phase 8 implemented; V1 feature-complete (authoritative for product scope)
 - **Version:** 0.3
@@ -14,7 +14,9 @@
 
 ## 1. Vision
 
-**Python Desktop Release Doctor** is a local diagnostic toolkit that audits Python desktop applications before they are distributed.
+**Python Desktop Release Auditor** (short name: **Release Auditor**) is a local diagnostic
+toolkit that provides static release-readiness auditing for Python desktop applications.
+Its positioning is **Security. Dependencies. Packaging. Release readiness.**
 
 It answers one question:
 
@@ -24,7 +26,10 @@ The product inspects the project, its packaging configuration, and its release a
 
 ### One-line promise
 
-> Audit your Python desktop application before release. Find packaging failures, missing dependencies, resource problems, security risks, and distribution issues before they reach your users.
+> Audit your Python desktop application before it reaches your users.
+
+Find packaging failures, missing dependencies, resource problems, security risks, and
+distribution issues before they reach your users.
 
 ### What the product is not
 
@@ -242,7 +247,7 @@ A project can use Poetry for dependencies, Setuptools as its build backend, and 
 
 ### Differentiation
 
-| Typical packaging assistant | Python Desktop Release Doctor |
+| Typical packaging assistant | Python Desktop Release Auditor |
 |---|---|
 | Generates packaging configuration | Audits existing configuration and artifacts |
 | Creates installers | Inspects installer configuration for upgrade/data risks |

@@ -261,8 +261,8 @@ def _print_report(
     manifest_path: Path | None,
 ) -> None:
     summary = report.summary
-    print("PYTHON DESKTOP RELEASE DOCTOR")
-    print("=============================")
+    print("PYTHON DESKTOP RELEASE AUDITOR")
+    print("==============================")
     print()
     print(f"Project: {root}")
     print(f"Name: {report.project.name or 'unknown'}")

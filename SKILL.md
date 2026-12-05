@@ -1,14 +1,22 @@
 ---
-name: python-desktop-release-doctor
-description: "Audit a Python desktop application before distribution. Use when the user asks to check a PyInstaller, PySide6, PyQt6, Tkinter, or Flet desktop app for packaging, dependency, resource, framework, artifact, installer, security, or release-readiness problems, or asks whether an app will work after packaging. Runs a deterministic static CLI and interprets its JSON report; it does not execute the target application."
+name: python-desktop-release-auditor
+description: "Static release-readiness auditing for Python desktop applications. Use when the user asks to audit a PyInstaller, PySide6, PyQt6, Tkinter, or Flet desktop app for security, dependency, packaging, resource, framework, artifact, installer, or release-readiness risks before distribution, or asks whether an app will work after packaging. Runs a deterministic static CLI and interprets its JSON report; it does not execute the target application."
 ---
 
-# Python Desktop Release Doctor
+# Python Desktop Release Auditor
 
-This skill audits a Python desktop application **before** it is distributed. The
-diagnostic engine is a local, deterministic, static-only CLI. The skill's job is to run
-that CLI and explain its evidence-backed findings; it is **not** a second diagnostic
-implementation.
+**Security. Dependencies. Packaging. Release readiness.**
+
+*Audit your Python desktop application before it reaches your users.*
+
+This skill audits a Python desktop application **before it reaches its users**. It covers
+security, dependencies, packaging, and release readiness. The diagnostic engine is a
+local, deterministic, static-only CLI. The skill's job is to run that CLI and explain its
+evidence-backed findings; it is **not** a second diagnostic implementation.
+
+The public product name is **Python Desktop Release Auditor** (short name **Release
+Auditor**). The `doctor` CLI, `release_doctor` import package, configuration file, report
+filenames, and report schema remain unchanged for compatibility (ADR-0022).
 
 ## What this skill is for
 

@@ -7,8 +7,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Will22102s/Python-desktop-application-doctor/actions/workflows/ci.yml">
-    <img src="https://github.com/Will22102s/Python-desktop-application-doctor/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI">
+  <em>Static release-readiness auditing for Python desktop applications.</em>
+  <br>
+  Short name: <strong>Release Auditor</strong>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Will22102s/Python-desktop-release-auditor/actions/workflows/ci.yml">
+    <img src="https://github.com/Will22102s/Python-desktop-release-auditor/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI">
   </a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/Analysis-Static%20Only-success" alt="Static Analysis Only">
@@ -22,6 +28,10 @@
 ## Overview
 
 **Python Desktop Release Auditor** is a static release-readiness auditing tool for Python desktop applications.
+
+For compatibility, the Python distribution remains `python-desktop-release-doctor`, the
+command remains `doctor`, the import package remains `release_doctor`, and the
+configuration and report filenames are unchanged.
 
 It examines application source code, dependencies, resources, framework configurations, build artifacts, security exposure, and installer configurations to identify potential release problems before distribution.
 
@@ -280,9 +290,9 @@ The core package has no third-party runtime dependencies.
 Clone the repository:
 
 ```bash
-git clone https://github.com/Will22102s/Python-desktop-application-doctor.git
+git clone https://github.com/Will22102s/Python-desktop-release-auditor.git
 
-cd Python-desktop-application-doctor
+cd Python-desktop-release-auditor
 ```
 
 Install the package:
@@ -533,6 +543,10 @@ python scripts/build_agensi_bundle.py \
   --output dist/agensi-bundle \
   --force
 ```
+
+The bundle directory is `python-desktop-release-auditor/`, containing `SKILL.md`, `src/`,
+`scripts/`, `schemas/`, `LICENSE`, and the public documentation. The installed `doctor`
+entry point remains the primary path; `scripts/doctor.py` is the fallback launcher.
 
 ---
 

@@ -1,4 +1,4 @@
-# Project Overview — Python Desktop Release Doctor
+# Project Overview — Python Desktop Release Auditor
 
 > Orientation note. The canonical product scope, users, support matrix, and limitations
 > live in [[PRODUCT_SPEC]]. This note only explains the shape of the project so a new
@@ -6,10 +6,12 @@
 
 ## What it is
 
-Python Desktop Release Doctor is a local, deterministic diagnostic CLI that audits a
-Python desktop application **before distribution**. It reads project metadata, packaging
-configuration, and release artifacts, then reports evidence-backed findings and a
-four-state release readiness.
+Python Desktop Release Auditor is a local, deterministic diagnostic CLI that provides
+static release-readiness auditing for Python desktop applications. Its positioning is
+**Security. Dependencies. Packaging. Release readiness.** It audits an application
+**before it reaches its users**: it reads project metadata, packaging configuration, and
+release artifacts, then reports evidence-backed findings and a four-state release
+readiness.
 
 It is built for developers who ship Python desktop apps on Windows, especially with
 PyInstaller, and who need to catch missing resources, dependency mistakes, packaging

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://release-doctor.local/schemas/artifact-manifest.schema.json",
-  "title": "Python Desktop Release Doctor Artifact Manifest",
+  "title": "Python Desktop Release Auditor Artifact Manifest",
   "type": "object",
   "required": [
     "schema_version",

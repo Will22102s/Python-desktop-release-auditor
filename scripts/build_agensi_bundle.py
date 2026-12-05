@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BUNDLE_NAME = "python-desktop-release-doctor"
+BUNDLE_NAME = "python-desktop-release-auditor"
 
 BUNDLE_FILES = (
     "SKILL.md",

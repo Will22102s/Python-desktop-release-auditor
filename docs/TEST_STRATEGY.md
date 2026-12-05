@@ -1,4 +1,4 @@
-# Test Strategy — Python Desktop Release Doctor
+# Test Strategy — Python Desktop Release Auditor
 
 - **Status:** Phase 8 implemented (authoritative for testing)
 - **Version:** 0.5

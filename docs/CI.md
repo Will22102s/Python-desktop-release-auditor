@@ -3,7 +3,7 @@
 - **Status:** Phase 8 implemented
 - **Related:** [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [ARCHITECTURE.md](ARCHITECTURE.md#10-cicd-integration-architecture), [ADR-0008](adr/ADR-0008-ci-exit-codes-and-policy.md), [ADR-0018](adr/ADR-0018-reporting-configuration-and-ci-boundaries.md)
 
-Python Desktop Release Doctor is designed to be a CI gate. It is local, deterministic,
+Python Desktop Release Auditor is designed to be a CI gate. It is local, deterministic,
 static-only, and has no network or telemetry behavior.
 
 ## Basic command

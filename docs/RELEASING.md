@@ -4,11 +4,17 @@
 - **Related:** [CI.md](CI.md), [TEST_STRATEGY.md](TEST_STRATEGY.md),
   [SECURITY_MODEL.md](SECURITY_MODEL.md),
   [ADR-0019](adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md),
-  [ADR-0020](adr/ADR-0020-distribution-packaging-and-release-supply-chain.md)
+  [ADR-0020](adr/ADR-0020-distribution-packaging-and-release-supply-chain.md),
+  [ADR-0022](adr/ADR-0022-product-rebranding-and-stable-identifiers.md)
 
-This page is the release checklist for Python Desktop Release Doctor and the Agensi
+This page is the release checklist for Python Desktop Release Auditor and the Agensi
 bundle. It records the version policy, the verification gates, the distribution contents,
 and the exact commands. It does not claim a release tag that has not been created.
+
+The public identity is **Python Desktop Release Auditor**. The distribution name
+(`python-desktop-release-doctor`), CLI (`doctor`), import package (`release_doctor`),
+configuration and report filenames, rule IDs, and report schema remain stable
+compatibility identifiers (ADR-0022).
 
 ## Version policy
 
@@ -156,10 +162,10 @@ working tree. Build it with the release script rather than copying files by hand
 python scripts/build_agensi_bundle.py --output dist/agensi-bundle --force
 ```
 
-The result is `dist/agensi-bundle/python-desktop-release-doctor/` with this exact shape:
+The result is `dist/agensi-bundle/python-desktop-release-auditor/` with this exact shape:
 
 ```text
-python-desktop-release-doctor/
+python-desktop-release-auditor/
 ├── SKILL.md                 # orchestration contract for the agent
 ├── README.md
 ├── CHANGELOG.md
@@ -183,7 +189,7 @@ obtain the test suite.
 Verify the bundle before upload:
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 python dist/agensi-bundle/python-desktop-release-doctor/scripts/doctor.py --version
+PYTHONDONTWRITEBYTECODE=1 python dist/agensi-bundle/python-desktop-release-auditor/scripts/doctor.py --version
 find dist/agensi-bundle -type d -name __pycache__ -o -type f -name '*.pyc'
 ```
 
@@ -253,7 +259,7 @@ this sequence is automated by the working tree; the commands are the procedure.
 
    ```bash
    python scripts/build_agensi_bundle.py --output dist/agensi-bundle --force
-   PYTHONDONTWRITEBYTECODE=1 python dist/agensi-bundle/python-desktop-release-doctor/scripts/doctor.py --version
+   PYTHONDONTWRITEBYTECODE=1 python dist/agensi-bundle/python-desktop-release-auditor/scripts/doctor.py --version
    find dist/agensi-bundle -type d -name __pycache__ -o -type f -name '*.pyc'
    ```
 
@@ -264,7 +270,7 @@ this sequence is automated by the working tree; the commands are the procedure.
 7. **Create and push an annotated tag:**
 
    ```bash
-   git tag -a v1.0.0 -m "Python Desktop Release Doctor 1.0.0"
+   git tag -a v1.0.0 -m "Python Desktop Release Auditor 1.0.0"
    git push origin main
    git push origin v1.0.0
    ```

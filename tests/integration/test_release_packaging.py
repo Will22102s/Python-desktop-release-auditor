@@ -382,7 +382,7 @@ def test_agensi_bundle_is_curated_runs_and_stays_bytecode_free(tmp_path: Path) -
     )
     assert completed.returncode == 0, completed.stderr
 
-    bundle = tmp_path / "python-desktop-release-doctor"
+    bundle = tmp_path / "python-desktop-release-auditor"
     assert {path.name for path in bundle.iterdir()} == BUNDLE_TOP_LEVEL
     for forbidden in BUNDLE_FORBIDDEN:
         assert not (bundle / forbidden).exists(), f"bundle contains {forbidden}"

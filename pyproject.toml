@@ -3,14 +3,27 @@ requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [project]
+# Public product name: Python Desktop Release Auditor. The distribution name is retained
+# for installation compatibility with 1.0.0 (ADR-0022).
 name = "python-desktop-release-doctor"
 dynamic = ["version"]
-description = "Audit Python desktop applications before distribution."
+description = "Static release-readiness auditing for Python desktop applications."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Proprietary" }
-authors = [{ name = "Python Desktop Release Doctor" }]
-keywords = ["python", "desktop", "packaging", "pyinstaller", "release", "qa"]
+# Display label, not a legal copyright holder. Licensing is unchanged (ADR-0022).
+authors = [{ name = "Python Desktop Release Auditor" }]
+keywords = [
+  "python",
+  "desktop",
+  "packaging",
+  "pyinstaller",
+  "release",
+  "release-readiness",
+  "security",
+  "static-analysis",
+  "qa",
+]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: Console",

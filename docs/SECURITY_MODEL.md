@@ -1,4 +1,4 @@
-# Security Model — Python Desktop Release Doctor
+# Security Model — Python Desktop Release Auditor
 
 - **Status:** Phase 6 implemented (authoritative for security boundaries)
 - **Version:** 0.4

@@ -1,4 +1,4 @@
-# AGENTS.md — Python Desktop Release Doctor
+# AGENTS.md — Python Desktop Release Auditor
 
 ## Read this first
 
@@ -187,8 +187,14 @@ not be reported as complete, until every item is true.
   public artifacts; internal docs removed from the sdist/bundle; bundle verification uses
   `PYTHONDONTWRITEBYTECODE=1`; Graphify tooling kept local; release workflow gained a
   quality gate. See `docs/status/CURRENT_STATUS.md` and ADR-0020.
-- V1 is feature-complete. The working tree is uncommitted; no tag, push, or publication was
+- V1 is feature-complete. The rebranding change is committed; no tag, push, or publication was
   performed.
+- Product rebranding 2026-12-05: the public identity is **Python Desktop Release Auditor**
+  (short name **Release Auditor**), with the tagline "Audit your Python desktop
+  application before it reaches your users" and the positioning "Security. Dependencies.
+  Packaging. Release readiness." The distribution name, CLI `doctor`, import package
+  `release_doctor`, configuration/report filenames, rule IDs, report schema, and version
+  `1.0.0` are unchanged (ADR-0022). Licensing was intentionally left untouched.
 - Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make
   Obsidian and Graphify synchronization mandatory for every phase. No application code
   changed in either documentation-only update.

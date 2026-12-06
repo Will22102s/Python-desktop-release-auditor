@@ -3,12 +3,19 @@
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
 
-## 0. Resume snapshot (2026-12-05)
+## 0. Resume snapshot (2026-12-06)
 
 - **Phase 8 complete; V1 feature-complete and release-prepared at `1.0.0`; Phase 7 deferred
   to V1.1.** The `v1.0.0` tag has not been created.
-- 571 tests pass (including the release packaging tests); coverage 92%; Ruff and Mypy clean
-  (69 source files).
+- 606 tests pass, 1 skipped (the PowerShell clone test; `pwsh` is absent on this host);
+  coverage 92% (6784 statements, 575 missed); Ruff and Mypy clean (69 source files).
+- Skill provisioning: canonical `SKILL.md` pins full commit
+  `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`, supports Bash and PowerShell, uses a
+  per-revision cache, refuses modified/unrelated checkouts, reuses a valid cache offline,
+  and writes a verified runner. The bundle builder copies `SKILL.md` byte-for-byte.
+- Engine regression fixes: INST-002/INST-004 user-data detection and DEP-006 development
+  tools declared for production. They are uncommitted and not in the pinned public
+  revision; advance the pin after commit and publication.
 - Release preparation: `CHANGELOG.md`, curated sdist allowlist, `release` extra,
   `scripts/build_agensi_bundle.py`, pinned GitHub Actions, and the `.obsidian/plugins`
   Git decision (ADR-0020). The Agensi bundle is reproducible from
@@ -37,8 +44,11 @@
   detection (`INST-008`).
 - Redaction: `PatternRedactor`; secrets are never echoed or hashed and are redacted in
   JSON, Markdown, and HTML.
-- Agensi skill: `SKILL.md` orchestrates the CLI and interprets the authoritative JSON
-  report; it does not reimplement checks (ADR-0019).
+- Agensi skill: `SKILL.md` is canonical and pins an immutable full commit SHA. It
+  provisions the engine when only the skill file is uploaded, runs the verified launcher,
+  and interprets the authoritative JSON report; it does not reimplement checks. Bash and
+  PowerShell are supported; the generated bundle is byte-checked against the canonical
+  skill (ADR-0019, ADR-0024).
 - Bundled launcher: `scripts/doctor.py`. Static release gate:
   `scripts/check_security_invariants.py`. Performance harness:
   `scripts/benchmark_large_project.py`.
@@ -154,9 +164,13 @@ than adding a third description.
   audit is read-only and writing requires `--output`/`--format`/`--ci`; existing files need
   `--force`; `--ci` writes JSON and disables HTML; policy is always evaluated; config
   precedence is CLI > config > defaults. ADR-0018.
-- **Agensi packaging:** `SKILL.md` orchestrates the CLI and interprets JSON; it does not
-  reimplement checks. The bundle directory is `python-desktop-release-auditor/` and
-  contains `SKILL.md` + `src/` + `scripts/` + docs; the installed `doctor` entry point
+- **Agensi packaging:** `SKILL.md` is the canonical skill contract and orchestrates the
+  CLI; it does not reimplement checks. When only `SKILL.md` is uploaded, it verifies Python
+  3.11+ and Git, fetches or reuses the immutable pinned full commit SHA in a per-revision
+  cache using Bash (Linux/macOS) or PowerShell (Windows), and calls the verified runner
+  (ADR-0024). A valid cache works offline. The bundle directory is
+  `python-desktop-release-auditor/`; the builder copies the canonical `SKILL.md`
+  byte-for-byte and the packaging tests fail on drift. The installed `doctor` entry point
   remains primary and `scripts/doctor.py` is a fallback. ADR-0019 and ADR-0022.
 - **Distribution & supply chain:** the sdist is an explicit allowlist, the wheel is
   package-only, the Agensi bundle is built by `scripts/build_agensi_bundle.py`, Obsidian
@@ -252,10 +266,13 @@ Completion evidence: `docs/phases/PHASE_08.md`.
 - Repo root is the Obsidian vault; `docs/` is the canonical knowledge base; index
   `docs/Home.md`. Read relevant notes before implementation and update them after.
 - `graphify-out/` is gitignored and regenerable. The local graph was refreshed after the
-  Phase 8 structural change, the V1 release-preparation change, and the V1 blocker
-  remediation on 2026-12-05. Use `graphify query` before significant cross-module changes
-  and `graphify update .` after structural changes (AST-only, no API cost). Verify the
-  refresh succeeded and check the source before trusting an edge.
+  Phase 8 structural change, the V1 release-preparation change, the V1 blocker remediation
+  on 2026-12-05, and the skill-provisioning and engine-fix change on 2026-12-06. The
+  2026-12-06 refresh (2332 nodes, 6770 edges, 183 communities) was verified with queries
+  for the bootstrap tests, installer user-data detection, and dependency rules. Use
+  `graphify query` before significant cross-module changes and `graphify update .` after
+  structural changes (AST-only, no API cost). Verify the refresh succeeded and check the
+  source before trusting an edge.
 - The **Phase completion checklist** in `AGENTS.md` is mandatory for every phase.
 - The optional Graphify skill/plugin under `.opencode/` are generated by the external
   `graphifyy` package (Apache-2.0, version 0.9.115). They are kept local and gitignored,

@@ -47,7 +47,11 @@ If the product owner decides to schedule runtime testing:
     license/provenance review and the required attribution.
 12. Verify the bundle with `PYTHONDONTWRITEBYTECODE=1` and confirm no `__pycache__` or
     `.pyc` files remain before upload.
-13. Do not change the licensing metadata without an ADR; the project is MIT licensed
+13. After publishing a new engine revision, advance the full-SHA pin in both `SKILL.md`
+    bootstrap blocks and the reference links, rerun the bootstrap tests, rebuild the
+    bundle, and record the new SHA in `docs/RELEASING.md` and
+    `docs/status/CURRENT_STATUS.md`. Never edit only the generated bundle.
+14. Do not change the licensing metadata without an ADR; the project is MIT licensed
     (ADR-0023). Do not publish to a marketplace without explicit owner approval of the
     distribution terms.
 

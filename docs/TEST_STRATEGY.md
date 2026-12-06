@@ -359,6 +359,9 @@ Table-driven tests for all combinations in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULE
   `0`.
 - `SKILL.md` starts with YAML frontmatter, names the skill, references the real CLI and
   report files, and contains no rule implementation.
+- The skill pins a full 40-character commit SHA in the Bash and PowerShell blocks, never
+  tracks `main`, and documents `recommendation`, the three `completeness.status` values,
+  source-only audits, and the untrusted-evidence rule.
 - Required Phase 8 documents and workflows exist.
 - Relative Markdown links in the new documents resolve.
 - The CI workflow contains the Windows/Linux and Python 3.11–3.13 matrix and the quality
@@ -393,6 +396,21 @@ Table-driven tests for all combinations in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULE
   both `verify` and `quality`.
 - All relative links in the public documents resolve.
 - `CHANGELOG.md` contains an entry for the current application version.
+
+### 5.6 Skill provisioning tests (ADR-0024)
+
+- `tests/integration/test_skill_bootstrap.py` extracts the Bash bootstrap from `SKILL.md`
+  and runs it against a temporary Git remote for: a fresh pinned clone, reuse, offline
+  reuse, an unrelated cache directory, a checkout at a different revision, a modified
+  checkout, missing Git, an unreachable repository, a missing revision, bundle mode, the
+  published runner without provisioning, and Git error classification.
+- The PowerShell block is checked statically for the pin, per-revision cache, interpreter
+  preference (`py -3`, `python`), runner, bundle mode, and error classes. A PowerShell clone
+  test runs when `pwsh` is available.
+- The bundle builder copies the canonical `SKILL.md` byte-for-byte; tests assert identity
+  and that a drifted bundle is refused.
+- A repository-launcher test validates the real JSON report fields, including
+  `recommendation`, `completeness.status`, and `summary.failed_modules`.
 
 ---
 
@@ -607,3 +625,10 @@ gate or a prediction for a specific codebase.
   codes, and readiness vocabulary; the packaging test asserts no rule implementation.
 - Clean install from a fresh virtual environment, `python -m build`, and `twine check` pass.
 - Performance pass recorded in the internal Phase 8 record.
+
+### Post-V1 maintenance (2026-12-06)
+- Skill provisioning and engine regression tests added (INST-002/INST-004, DEP-006,
+  `summary.failed_modules`).
+- Current local Linux result: `606 passed, 1 skipped` (`pwsh` absent), 92% coverage
+  (6784 statements, 575 missed), Ruff check/format clean, Mypy clean (69 source files),
+  security invariants clean.

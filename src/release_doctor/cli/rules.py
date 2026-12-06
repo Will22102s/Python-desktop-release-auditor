@@ -43,7 +43,7 @@ def _show_rule(catalog: RuleCatalog, rule_id: str) -> int:
     print(f"Default severity: {rule.default_severity.value}")
     print(f"Default confidence: {rule.default_confidence.value}")
     print(f"Description: {rule.description}")
-    print(f"Remediation: {rule.remediation}")
+    print(f"Recommendation: {rule.remediation}")
     print(f"Applies to: {', '.join(rule.applies_to)}")
     if rule.required_capabilities:
         print(f"Required capabilities: {', '.join(rule.required_capabilities)}")

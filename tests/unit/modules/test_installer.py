@@ -148,6 +148,94 @@ def test_installer_results_are_deterministic() -> None:
     ]
 
 
+def test_inst_002_recognizes_normalized_user_data_hints(tmp_path: Path) -> None:
+    for hint in ("userdata", "user_data", "user-data", "appdata", "saves"):
+        script = f'[Setup]\nAppName=Demo\nAppVersion=1.0\n[Dirs]\nName: "{{app}}\\{hint}"\n'
+        base = tmp_path / hint
+        base.mkdir()
+        result = run_installer(_project_with_iss(base, script))
+        assert len(findings_by_rule(result, "INST-002")) == 1, hint
+
+
+def test_inst_002_ignores_ordinary_application_directories(tmp_path: Path) -> None:
+    script = (
+        "[Setup]\nAppName=Demo\nAppVersion=1.0\n"
+        '[Dirs]\nName: "{app}\\assets"\nName: "{app}\\plugins"\n'
+    )
+    result = run_installer(_project_with_iss(tmp_path, script))
+    assert findings_by_rule(result, "INST-002") == []
+
+
+def test_inst_002_inspects_files_destinations(tmp_path: Path) -> None:
+    script = (
+        "[Setup]\nAppName=Demo\nAppVersion=1.0\n"
+        '[Files]\nSource: "assets\\config.json"; DestDir: "{app}\\config"\n'
+    )
+    result = run_installer(_project_with_iss(tmp_path, script))
+    findings = findings_by_rule(result, "INST-002")
+    assert len(findings) == 1
+    assert repr("{app}\\config") in findings[0].evidence[0].summary
+
+
+def test_inst_002_uses_destination_not_source(tmp_path: Path) -> None:
+    script = (
+        "[Setup]\nAppName=Demo\nAppVersion=1.0\n"
+        '[Files]\nSource: "userdata\\seed.txt"; DestDir: "{app}\\assets"\n'
+    )
+    result = run_installer(_project_with_iss(tmp_path, script))
+    assert findings_by_rule(result, "INST-002") == []
+
+
+def test_inst_002_dispatches_from_dirs_and_files_once(tmp_path: Path) -> None:
+    script = (
+        "[Setup]\nAppName=Demo\nAppVersion=1.0\n"
+        '[Dirs]\nName: "{app}\\userdata"\n'
+        '[Files]\nSource: "assets\\seed.json"; DestDir: "{app}\\userdata"\n'
+    )
+    result = run_installer(_project_with_iss(tmp_path, script))
+    assert len(findings_by_rule(result, "INST-002")) == 1
+
+
+def test_inst_004_whole_app_deletion_with_user_data(tmp_path: Path) -> None:
+    result = run_installer(_project_with_iss(tmp_path, _ISS_WHOLE_APP_WITH_USER_DATA))
+    findings = findings_by_rule(result, "INST-004")
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.severity is Severity.HIGH
+    assert finding.confidence is Confidence.MEDIUM
+    assert "{app}" in finding.evidence[0].summary
+    assert "user_data" in finding.evidence[0].summary
+    assert "conservative heuristic" in finding.description
+
+
+def test_inst_004_whole_app_deletion_without_user_data(tmp_path: Path) -> None:
+    result = run_installer(_project_with_iss(tmp_path, _ISS_WHOLE_APP_WITHOUT_USER_DATA))
+    assert findings_by_rule(result, "INST-004") == []
+
+
+def test_inst_004_explicit_user_data_subdirectory_is_reported(tmp_path: Path) -> None:
+    result = run_installer(_project_with_iss(tmp_path, _ISS_EXPLICIT_USER_DATA_DELETE))
+    findings = findings_by_rule(result, "INST-004")
+    assert len(findings) == 1
+    assert repr("{app}\\data") in findings[0].evidence[0].summary
+
+
+def test_inst_004_ordinary_file_cleanup_is_not_reported(tmp_path: Path) -> None:
+    result = run_installer(_project_with_iss(tmp_path, _ISS_ORDINARY_DELETE))
+    assert findings_by_rule(result, "INST-004") == []
+
+
+def test_inst_004_whole_app_detection_handles_case_and_separators(tmp_path: Path) -> None:
+    script = (
+        "[Setup]\nAppName=Demo\nAppVersion=1.0\n"
+        '[Files]\nSource: "seed.json"; DestDir: "{app}/UserData"\n'
+        '[UninstallDelete]\nType: filesandordirs; Name: "{APP}\\"\n'
+    )
+    result = run_installer(_project_with_iss(tmp_path, script))
+    findings = findings_by_rule(result, "INST-004")
+    assert len(findings) == 1
+
+
 def _project_with_iss(tmp_path: Path, script: str) -> Path:
     directory = tmp_path / "project"
     directory.mkdir()
@@ -183,4 +271,40 @@ AppName=Demo
 AppVersion=1.0
 PrivilegesRequired=lowest
 DefaultDirName={pf}\\Demo
+"""
+
+_ISS_WHOLE_APP_WITH_USER_DATA = """
+[Setup]
+AppName=Demo
+AppVersion=1.0
+[Dirs]
+Name: "{app}\\user_data"
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}"
+"""
+
+_ISS_WHOLE_APP_WITHOUT_USER_DATA = """
+[Setup]
+AppName=Demo
+AppVersion=1.0
+[Files]
+Source: "Demo.exe"; DestDir: "{app}"
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}"
+"""
+
+_ISS_EXPLICIT_USER_DATA_DELETE = """
+[Setup]
+AppName=Demo
+AppVersion=1.0
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\\data"
+"""
+
+_ISS_ORDINARY_DELETE = """
+[Setup]
+AppName=Demo
+AppVersion=1.0
+[UninstallDelete]
+Type: files; Name: "{app}\\Demo.exe"
 """

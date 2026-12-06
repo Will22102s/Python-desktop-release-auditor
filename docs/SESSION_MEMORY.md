@@ -1,15 +1,58 @@
 # Session Memory — Phase 8 Completion and Handoff
 
-- **Date:** 2026-12-05
+- **Date:** 2026-12-06
 - **Phase:** Phase 8 complete; V1 feature-complete
 - **Next phase:** none scheduled. Phase 7 (runtime smoke test) remains deferred to V1.1.
 - **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
 - **Git state:** Phase 2–8 work through `1a14dc0`; the product rebranding changes are
-  committed on top of that commit
+  committed on top of that commit. The skill-provisioning rewrite and engine regression
+  fixes are uncommitted in the working tree; do not treat the pinned public revision as
+  containing them.
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
+
+## Skill provisioning amendment (2026-12-06)
+
+`SKILL.md` is canonical and pins the immutable full commit
+`7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`. It verifies Python 3.11+ and Git, then fetches
+or reuses a per-revision cache at
+`${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<sha>` (Linux/macOS)
+or `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<sha>` (Windows). A valid checkout
+requires `HEAD` at the pin, the fixed `origin`, the three required files, and a clean tree.
+Reuse works offline; an unrelated or modified checkout is refused and left untouched.
+Provisioning is implemented in Bash and PowerShell and writes a verified runner
+(`run-doctor`/`run-doctor.ps1`) that revalidates the engine. `doctor` on `PATH` and
+`pip install .` are not used. Failures report `PROVISION_FAILED` (`10`–`16`); runner
+failures report `ENGINE_INVALID` (`20`). Git errors are sanitized and classified as `DNS`,
+`TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`, `REVISION_NOT_FOUND`, or `UNKNOWN`.
+
+- Decision: [ADR-0024](adr/ADR-0024-skill-self-provisioning.md), amended.
+- Agensi accepts multi-file bundles; the builder copies the canonical `SKILL.md`
+  byte-for-byte and the packaging tests reject drift. A standalone skill still needs
+  first-run network; the bundle does not.
+- Tests: `tests/integration/test_skill_bootstrap.py` (18 scenarios) plus bundle-identity
+  assertions in `tests/integration/test_release_packaging.py`; full suite is 606 passed,
+  1 skipped (`pwsh` clone test), 92% coverage.
+- Windows PowerShell is statically checked on this Linux host; the PowerShell clone test
+  runs when `pwsh` is present. Do not claim local Windows execution from this host.
+
+## Engine regression fixes (2026-12-06, uncommitted)
+
+- `INST-002` now checks `[Dirs]` and `[Files]` destinations with case-insensitive,
+  separator-normalized user-data segments (`userdata`, `user_data`, `user-data`, `appdata`,
+  `saves`, and related names).
+- `INST-004` detects whole-`{app}` uninstall deletion only when user-data paths exist and
+  includes them in evidence.
+- `DEP-006` flags a maintained catalog of development tools (`pytest`, `mypy`, `black`,
+  `ruff`, `coverage`, and related tools) declared for production and imported by
+  first-party source or listed as PyInstaller hidden imports. A declaration alone is not a
+  finding.
+- `summary.failed_modules` counts completed modules with at least one failed check; it is
+  not an engine-error count. A dedicated engine test covers this.
+- These fixes are not in the pinned public revision. Commit, publish, then update the pin
+  and rebuild the bundle before uploading.
 
 ## Product rebranding (2026-12-05)
 
@@ -26,9 +69,11 @@ the positioning "Security. Dependencies. Packaging. Release readiness."
   the package metadata, README, and docs agree (ADR-0023).
 - Historical ADRs, phase records, and prompt archives keep the previous name where it is
   historically accurate.
-- Verified: 571 tests, 92% coverage, Ruff check/format clean (192 files), Mypy clean (69
-  source files), security invariants OK, `doctor 1.0.0`, sdist/wheel `twine check` PASSED,
-  clean wheel install works, and the 120-file bundle launcher runs without bytecode caches.
+- Rebranding-pass verification (2026-12-05): 578 tests, 92% coverage, Ruff check/format
+  clean (194 files), Mypy clean (69 source files), security invariants OK, `doctor 1.0.0`,
+  sdist/wheel `twine check` PASSED, clean wheel install works, and the 121-file bundle
+  launcher runs without bytecode caches. Current counts are in the canonical-state table in
+  §2 (`606 passed, 1 skipped`).
 
 ## Windows CI path normalization (2026-12-05)
 
@@ -122,7 +167,7 @@ TOTAL 6704 statements, 587 missed, 91%
 All checks passed!
 
 .venv/bin/ruff format --check .
-192 files already formatted
+194 files already formatted
 
 .venv/bin/mypy src
 Success: no issues found in 68 source files
@@ -542,12 +587,12 @@ the Phase 2 master prompt and closed the gaps:
 | Cross-platform CI | Linux + Windows, Python 3.11–3.13; clean-install package job |
 | Release workflow | Tag-triggered sdist/wheel build, `twine check`, wheel verification, GitHub release |
 | Runtime execution | None (V1.1; ADR-0009) |
-| `SKILL.md` | Present; orchestrates the CLI and interprets JSON (ADR-0019) |
+| `SKILL.md` | Canonical; pins full SHA `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`; Bash + PowerShell; bundle is byte-identical (ADR-0019, ADR-0024) |
 | Bundle layout | `python-desktop-release-auditor/` containing `SKILL.md` + `src/` + `scripts/` + `schemas/` + public docs; built by `scripts/build_agensi_bundle.py` (ADR-0020, ADR-0022) |
 | Python baseline | 3.11+ |
 | Runtime dependencies | None (stdlib only) |
-| Tests | **571 passed** |
-| Coverage | **92%** (6712 statements, 570 missed) |
+| Tests | **606 passed, 1 skipped** |
+| Coverage | **92%** (6784 statements, 575 missed) |
 | Ruff | Clean |
 | Mypy | Clean, 69 source files |
 | CLI version | `doctor 1.0.0` (release prepared; tag not yet created) |

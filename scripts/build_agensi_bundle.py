@@ -7,8 +7,9 @@ and the documentation the skill links to. Local vault/AI tooling, GitHub workflo
 tests, caches, and generated output are excluded (ADR-0020).
 
 The script is deterministic in content and refuses to replace an existing bundle unless
-``--force`` is supplied. It never executes the packaged CLI; verification is a separate
-release step.
+``--force`` is supplied. The canonical ``SKILL.md`` is copied byte-for-byte and verified
+after the copy, so the bundle cannot silently drift from the repository skill contract.
+It never executes the packaged CLI; verification is a separate release step.
 """
 
 from __future__ import annotations
@@ -107,7 +108,17 @@ def _build(output: Path, *, force: bool) -> Path:
             )
         else:
             shutil.copy2(source, destination)
+    _verify_skill_identity(target)
     return target
+
+
+def _verify_skill_identity(target: Path) -> None:
+    """Refuse a bundle whose skill contract differs from the canonical file."""
+
+    canonical = (ROOT / "SKILL.md").read_bytes()
+    bundled = (target / "SKILL.md").read_bytes()
+    if bundled != canonical:
+        raise SystemExit("error: bundled SKILL.md differs from the canonical repository SKILL.md")
 
 
 def _summary(target: Path) -> tuple[int, int]:

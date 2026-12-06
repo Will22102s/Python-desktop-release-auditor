@@ -75,6 +75,8 @@ Then verify:
       complete.
 - [ ] The performance pass is recorded in the internal Phase 8 record.
 - [ ] `SKILL.md` examples match actual CLI behavior.
+- [ ] The pinned full commit SHA in `SKILL.md` is the published revision, and the reference
+      links use the same SHA.
 - [ ] No unsupported claim appears in the README, skill, or docs.
 - [ ] `CHANGELOG.md` has an entry for the version being released.
 - [ ] The source distribution and wheel contain only the curated files described below.
@@ -82,6 +84,7 @@ Then verify:
 - [ ] Internal session/status/phase/prompt/agent-workflow docs are absent from the sdist
       and bundle.
 - [ ] The Agensi bundle builds and its launcher prints the same version.
+- [ ] The bundled `SKILL.md` is byte-identical to the canonical repository `SKILL.md`.
 - [ ] The bundle contains no `__pycache__` or `.pyc` files after verification.
 - [ ] The release workflow quality gate (tests, security, lint, format, type check) passes.
 - [ ] The wheel installs in a clean virtual environment and `doctor --version` works.
@@ -197,10 +200,59 @@ find dist/agensi-bundle -type d -name __pycache__ -o -type f -name '*.pyc'
 The `find` command must print nothing. Bytecode caches are never part of the final bundle;
 `PYTHONDONTWRITEBYTECODE=1` prevents the verification run from creating them.
 
-The skill calls `doctor` when the package is installed and `python scripts/doctor.py`
-otherwise. Both paths reach the same CLI. The skill must not include a second rule
-implementation. Do not upload a wheel as the skill bundle: the marketplace needs
-`SKILL.md` at the bundle root.
+The skill always runs the repository launcher; it never requires `doctor` on `PATH` and
+never installs the package. The skill must not include a second rule implementation. Do not
+upload a wheel as the skill bundle: the marketplace needs `SKILL.md` at the bundle root.
+
+### Standalone `SKILL.md` upload
+
+Agensi can upload a single `SKILL.md`. In that case the skill provisions the engine itself:
+
+- It requires Python 3.11+ and Git for the first run. POSIX prefers `python3`; Windows
+  prefers `py -3`.
+- It reuses a verified checkout at
+  `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<full-sha>` on
+  Linux/macOS or `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<full-sha>` on
+  Windows. A valid checkout works offline.
+- It otherwise fetches the pinned full commit SHA (never `main`) from the fixed
+  `Will22102s/Python-desktop-release-auditor` URL into a temporary sibling directory,
+  verifies `HEAD`, `origin`, `scripts/doctor.py`, `src/release_doctor/cli/app.py`, and
+  `pyproject.toml`, and moves it into place only after validation.
+- It refuses to overwrite or repair a cache directory it does not recognize, and it never
+  updates a pinned checkout automatically.
+- It writes a verified `run-doctor` (POSIX) or `run-doctor.ps1` (Windows) runner and runs
+  every command through it.
+
+First use needs network access; later runs reuse the checkout. No global install and no
+`pip install .` is performed (ADR-0024). If a prerequisite fails, the skill reports the
+exact failure classification and no audit runs.
+
+### Skill engine pin
+
+The current pin is:
+
+```text
+7cf6ba9aef14ad9c9bc501dec894324b9638a9cf
+```
+
+This is the revision the standalone bootstrap fetches and the revision used by the
+reference links in `SKILL.md`. It is a full commit SHA, not a branch or a tag. The
+`v1.0.0` annotated tag points at commit
+`1a14dc0b79d9d94b705acbb2d9e8b7f836383777`; it is **not** the current pin.
+
+After publishing a new engine revision, update the pin deliberately:
+
+1. Confirm the new commit is on the public `main`, CI passed, and the release was reviewed.
+2. Replace the SHA in `SKILL.md` (both Bash and PowerShell blocks and the reference links).
+3. Run the bootstrap tests, including the offline-reuse and bundle-identity tests.
+4. Rebuild the Agensi bundle. The builder verifies that the bundled `SKILL.md` is
+   byte-identical to the canonical file.
+5. Verify the bundle launcher and the absence of bytecode caches.
+6. Record the new SHA in `docs/RELEASING.md`, `docs/status/CURRENT_STATUS.md`, and the
+   release notes.
+
+Never edit only the generated bundle. The repository `SKILL.md` is canonical; a bundle that
+differs fails the builder and the packaging tests.
 
 ## Release workflow
 

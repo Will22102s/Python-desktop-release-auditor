@@ -79,7 +79,7 @@ A passing check has no finding. A failed check has at least one finding. A skipp
 {
   "name": "python-desktop-release-doctor",
   "version": "1.0.0",
-  "rule_catalog_version": "2026.12.2"
+  "rule_catalog_version": "2026.12.3"
 }
 ```
 
@@ -403,7 +403,10 @@ Checks use the full six-value status set. Findings use:
 - The writer also emits module counts (`modules_registered`, `modules_executed`,
   `completed_modules`, `failed_modules`, `errored_modules`, `skipped_modules`). They are
   additive and are not required by the schema. `completed_modules` counts modules that
-  returned without `ERROR` or `SKIPPED`; `failed_modules` is a subset of that count.
+  returned without `ERROR` or `SKIPPED`, regardless of whether their checks passed or
+  failed. `failed_modules` is a subset of that count: modules with at least one `FAILED`
+  check. `failed_modules` is not an engine-error count and does not overlap
+  `errored_modules`; a module with a failed check is still a completed execution.
 
 ---
 

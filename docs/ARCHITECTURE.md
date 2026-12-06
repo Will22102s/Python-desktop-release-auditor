@@ -374,11 +374,17 @@ python-desktop-release-auditor/
 The original proposal used `scripts/*.py`. A package with typed models and a registry is required for deterministic aggregation, testing, and future packaging as a bundled skill. The CLI remains a thin entry point. Phase 8 adds a single `scripts/doctor.py` launcher for the Agensi bundle; it only adds `src/` to `sys.path` and calls the existing CLI. It is not a second implementation.
 
 ### Agensi skill orchestration
-`SKILL.md` is the marketplace contract. It runs `doctor audit` (or the launcher), reads the
-authoritative JSON report, and explains the findings. It must not implement a rule, invent a
-finding, upgrade a heuristic, or claim clean-machine validation. The installed `doctor`
-entry point is primary; the launcher is a fallback for a bundle sandbox. See
-[ADR-0019](adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md).
+`SKILL.md` is the marketplace contract and the canonical skill source. It runs `doctor
+audit` (or the launcher), reads the authoritative JSON report, and explains the findings.
+It must not implement a rule, invent a finding, upgrade a heuristic, or claim clean-machine
+validation. The installed `doctor` entry point is primary; the launcher is a fallback for a
+bundle sandbox. Agensi supports multi-file bundles, and the bundle builder copies the
+canonical `SKILL.md` byte-for-byte and verifies the identity. When the marketplace receives
+only `SKILL.md`, the skill provisions an immutable pinned full commit SHA into a
+per-revision user cache using Bash on Linux/macOS or PowerShell on Windows, then always
+calls the verified runner. A valid cached checkout works offline. See
+[ADR-0019](adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md) and
+[ADR-0024](adr/ADR-0024-skill-self-provisioning.md).
 
 ### Distribution packaging
 The wheel contains only `src/release_doctor` and its metadata. The sdist is an explicit

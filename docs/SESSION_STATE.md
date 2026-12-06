@@ -2,7 +2,7 @@
 
 > Durable Phase 8 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
 
-- **Snapshot date:** 2026-12-05
+- **Snapshot date:** 2026-12-06
 - **Current phase:** Phase 8 complete; V1 feature-complete and release-prepared at `1.0.0`
 - **Next phase:** none scheduled. Phase 7 (runtime smoke test) remains deferred to V1.1.
 - **Release:** `v1.0.0` tag not created; the release manager follows [RELEASING.md](RELEASING.md).
@@ -19,8 +19,9 @@ readiness/policy evaluators, CLI, project fingerprinting, dependency inspection,
 resource/path inspection, framework deployment inspection, release-artifact inspection,
 security inspection, installer inspection, JSON/Markdown/HTML reporting, artifact-manifest
 integration, `release-doctor.toml` configuration, and CI policy/exit-code integration. Phase
-8 adds an Agensi `SKILL.md` orchestrator, a bundled launcher, cross-platform CI and release
-workflows, user documentation, a security review, and a performance harness. The production
+8 adds an Agensi `SKILL.md` orchestrator that provisions the pinned engine when it is the
+only uploaded file, a bundled launcher, cross-platform CI and release workflows, user
+documentation, a security review, and a performance harness. The production
 registry contains exactly `fingerprint`, `dependencies`, `resources`, `framework`,
 `artifacts`, `installer`, and `security`. Report output is opt-in; a plain audit remains
 read-only. Runtime execution remains deferred to V1.1.
@@ -61,6 +62,27 @@ read-only. Runtime execution remains deferred to V1.1.
 - See [ADR-0021](adr/ADR-0021-posix-project-relative-paths.md) and
   [CURRENT_STATUS.md](status/CURRENT_STATUS.md).
 
+## Skill provisioning and engine regression fixes (2026-12-06)
+
+- `SKILL.md` is canonical and pins the immutable full commit
+  `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`. It supports Bash (Linux/macOS) and
+  PowerShell (Windows) and never tracks `main`.
+- Per-revision cache:
+  `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<sha>` or
+  `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<sha>`. A verified checkout is
+  reused offline; an unrelated or modified one is refused and left untouched.
+- A verified runner (`run-doctor` / `run-doctor.ps1`) revalidates the engine and invokes
+  `scripts/doctor.py`; `doctor` on `PATH` and `pip install .` are not used.
+- Provisioning reports `ENGINE_READY` or `PROVISION_FAILED` (`10`–`16`); runner failures
+  report `ENGINE_INVALID` (`20`). Git failures are classified and sanitized.
+- The generated bundle copies `SKILL.md` byte-for-byte; the builder and packaging tests
+  fail on drift. Agensi supports multi-file bundles, so the bundle needs no first-run
+  network; a standalone skill does.
+- `INST-002`/`INST-004` user-data detection and `DEP-006` production-declared development
+  tools were fixed; `summary.failed_modules` semantics are now covered by a dedicated test.
+- ADR-0024 amended. The engine fixes are uncommitted and are not in the pinned public
+  revision; advance the pin after committing and publishing.
+
 ## Product rebranding (2026-12-05)
 
 - Public identity: **Python Desktop Release Auditor** (short name **Release Auditor**),
@@ -78,16 +100,16 @@ read-only. Runtime execution remains deferred to V1.1.
 
 ```text
 .venv/bin/python -m pytest -q
-571 passed
+606 passed, 1 skipped (pwsh clone test; pwsh absent)
 
 .venv/bin/python -m pytest --cov=release_doctor --cov-report=term
-TOTAL 6712 statements, 570 missed, 92%
+TOTAL 6784 statements, 575 missed, 92%
 
 .venv/bin/ruff check .
 All checks passed!
 
 .venv/bin/ruff format --check .
-192 files already formatted
+194 files already formatted
 
 .venv/bin/mypy src
 Success: no issues found in 69 source files
@@ -159,7 +181,7 @@ been run locally; they remain a CI matrix item.
   wheel verification, and tag-triggered GitHub release artifacts.
 - User documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
   `docs/RELEASING.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
-- 571 tests, 92% coverage, Ruff and Mypy clean.
+- 606 tests, 92% coverage, Ruff and Mypy clean; 1 PowerShell test skipped on Linux.
 - No runtime third-party dependencies.
 
 ## Key architecture decisions

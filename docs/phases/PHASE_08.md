@@ -199,3 +199,85 @@ Performance evidence (synthetic project, wall clock includes process startup):
   when the release is cut. This phase does not fabricate a tag from an uncommitted tree.
 - Runtime behavior, clean-machine compatibility, and SmartScreen reputation remain out of
   scope.
+
+---
+
+## Addendum — skill provisioning and engine regression fixes (2026-12-06)
+
+This addendum records post-completion maintenance; the Phase 8 acceptance record above is
+unchanged.
+
+### What changed
+
+- Root `SKILL.md` is canonical and now provisions the engine when it is the only uploaded
+  file. It pins the immutable full commit
+  `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`, implements Bash (Linux/macOS) and PowerShell
+  (Windows) bootstrap blocks, and uses a per-revision user cache. A valid checkout is
+  reused offline; unrelated or modified checkouts are refused and left untouched. The
+  bootstrap writes a verified `run-doctor`/`run-doctor.ps1` runner and never requires
+  `doctor` on `PATH` or `pip install .`.
+- `scripts/build_agensi_bundle.py` copies the canonical `SKILL.md` byte-for-byte and fails
+  on drift; the packaging tests assert identity.
+- `INST-002` now detects user-data destinations in `[Dirs]` and `[Files]` after
+  case-insensitive, separator-normalized matching (`userdata`, `user_data`, `user-data`,
+  `appdata`, `saves`, and related names). `INST-004` reports whole-`{app}` uninstall
+  deletion only when user-data paths exist and lists those paths as evidence.
+- `DEP-006` now also detects a maintained catalog of development tools (`pytest`, `mypy`,
+  `black`, `ruff`, `coverage`, and related tools) declared for production and imported by
+  first-party source or listed as a PyInstaller hidden import. A declaration alone is not a
+  finding; test-only and `TYPE_CHECKING` imports and local modules are ignored.
+- The rule catalog version is `2026.12.3`. `summary.failed_modules` is documented and
+  tested as the count of completed modules with at least one `FAILED` check, not an engine
+  error count.
+- ADR-0024 was amended; the CLI labels rule guidance as `Recommendation:` while the report
+  field remains `recommendation`.
+
+### Verification evidence
+
+Local Linux host, 2026-12-06:
+
+```text
+.venv/bin/python -m pytest -q
+606 passed, 1 skipped in 6.38s
+# skip: tests/integration/test_skill_bootstrap.py:555 (pwsh is required)
+
+.venv/bin/python -m pytest --cov=release_doctor --cov-report=term
+TOTAL 6784 statements, 575 missed, 92%
+
+.venv/bin/ruff check .
+All checks passed!
+
+.venv/bin/ruff format --check .
+194 files already formatted
+
+.venv/bin/mypy src
+Success: no issues found in 69 source files
+
+.venv/bin/doctor --version
+doctor 1.0.0
+
+.venv/bin/python scripts/check_security_invariants.py
+security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)
+```
+
+- `tests/integration/test_release_packaging.py` and `test_skill_bootstrap.py`: 27 passed,
+  1 skipped (`pwsh` absent).
+- Schema tests: 4 passed.
+- The generated bundle contains 121 files and 1,098,314 bytes; its `SKILL.md` is
+  byte-identical to the repository file, and no `__pycache__`/`.pyc` files are present.
+- The real published GitHub URL was exercised from a temporary `HOME`: the Bash bootstrap
+  fetched the pinned revision, the runner printed `doctor 1.0.0`, and a source-only audit
+  wrote schema-valid JSON with `readiness=REVIEW_REQUIRED`, `completeness=PARTIAL`, and
+  `policy=PASS` under `--allow-incomplete --fail-on critical`.
+- Graphify was refreshed (2332 nodes, 6770 edges, 183 communities) and follow-up queries
+  found the bootstrap tests, installer user-data detection, and dependency rules.
+
+### Known limitations
+
+- PowerShell was checked statically only; `pwsh` is absent on this Linux host, so the
+  Windows bootstrap test is skipped locally and remains CI evidence.
+- The engine fixes and rewritten skill are uncommitted. The pinned public revision
+  `7cf6ba9…` does not contain the INST/DEP changes; commit and publish them, then advance
+  the pin in both bootstrap blocks and the reference links, rebuild the bundle, and record
+  the new SHA (see [RELEASING.md](../RELEASING.md)).
+- The marketplace still has to accept the bundle on a real upload.

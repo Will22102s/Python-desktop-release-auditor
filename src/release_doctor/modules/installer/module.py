@@ -81,6 +81,7 @@ _USER_DEFAULT_TOKENS = (
 )
 _USER_DATA_SEGMENTS = frozenset(
     {
+        "appdata",
         "cache",
         "config",
         "configs",
@@ -88,8 +89,15 @@ _USER_DATA_SEGMENTS = frozenset(
         "database",
         "db",
         "logs",
+        "save",
+        "savedata",
+        "save_data",
+        "saves",
         "settings",
         "user",
+        "user-data",
+        "user_data",
+        "userdata",
         "users",
     }
 )
@@ -337,28 +345,35 @@ def _inst_001(catalog: RuleCatalog, parsed: list[IssInfo]) -> list[Finding]:
 def _inst_002(catalog: RuleCatalog, parsed: list[IssInfo]) -> list[Finding]:
     values: list[Finding] = []
     for info in parsed:
-        for entry in info.section("Dirs"):
-            destination = _destination(entry)
-            if not _under_app(destination) or not _has_user_data_hint(destination):
-                continue
-            values.append(
-                _finding(
-                    catalog,
-                    "INST-002",
-                    status=FindingStatus.WARNING,
-                    severity=Severity.HIGH,
-                    confidence=Confidence.MEDIUM,
-                    file=info.path,
-                    line=entry.line,
-                    summary=f"User-data directory {destination!r} is created under the app.",
-                    description=(
-                        "The installer creates a directory that appears to hold user data "
-                        "under the application installation directory."
-                    ),
+        seen: set[str] = set()
+        for section in ("Dirs", "Files"):
+            for entry in info.section(section):
+                destination = _destination(entry)
+                normalized = _normalize_path(destination)
+                if not destination or normalized in seen:
+                    continue
+                if not _under_app(destination) or not _has_user_data_hint(destination):
+                    continue
+                seen.add(normalized)
+                values.append(
+                    _finding(
+                        catalog,
+                        "INST-002",
+                        status=FindingStatus.WARNING,
+                        severity=Severity.HIGH,
+                        confidence=Confidence.MEDIUM,
+                        file=info.path,
+                        line=entry.line,
+                        summary=(f"User-data path {destination!r} is created under the app."),
+                        description=(
+                            "The installer creates a directory or copies files into a path "
+                            "that appears to hold user data under the application "
+                            "installation directory."
+                        ),
+                    )
                 )
-            )
-            if len(values) >= _MAX_PER_RULE:
-                return values
+                if len(values) >= _MAX_PER_RULE:
+                    return values
     return values
 
 
@@ -402,9 +417,44 @@ def _inst_003(catalog: RuleCatalog, parsed: list[IssInfo]) -> list[Finding]:
 def _inst_004(catalog: RuleCatalog, parsed: list[IssInfo]) -> list[Finding]:
     values: list[Finding] = []
     for info in parsed:
+        user_data_paths = _user_data_paths(info)
         for entry in info.section("UninstallDelete"):
             name = first_parameter(entry, "name") or ""
-            if not name or not _has_user_data_hint(name):
+            if not name:
+                continue
+            if _is_whole_app_path(name):
+                if not user_data_paths:
+                    continue
+                listed = ", ".join(repr(path) for path in user_data_paths[:3])
+                if len(user_data_paths) > 3:
+                    listed += f", and {len(user_data_paths) - 3} more"
+                values.append(
+                    _finding(
+                        catalog,
+                        "INST-004",
+                        status=FindingStatus.WARNING,
+                        severity=Severity.HIGH,
+                        confidence=Confidence.MEDIUM,
+                        file=info.path,
+                        line=entry.line,
+                        summary=(
+                            f"The uninstaller deletes the entire installation directory "
+                            f"{name!r}; apparent user-data paths: {listed}."
+                        ),
+                        description=(
+                            "The uninstaller removes the whole {app} directory, and the "
+                            "installer also creates paths that appear to hold user data "
+                            "inside it. Uninstalling may therefore delete data the user "
+                            "expects to keep. This is a conservative heuristic: the paths "
+                            "may be defaults or read-only assets rather than data the user "
+                            "can change."
+                        ),
+                    )
+                )
+                if len(values) >= _MAX_PER_RULE:
+                    return values
+                continue
+            if not _has_user_data_hint(name):
                 continue
             values.append(
                 _finding(
@@ -536,18 +586,54 @@ def _destination_with_name(entry: IssEntry) -> str:
     return f"{destination}\\{PurePosixPath(source.replace(chr(92), '/')).name}"
 
 
+def _user_data_paths(info: IssInfo) -> tuple[str, ...]:
+    """Return apparent user-data destinations created inside ``{app}``.
+
+    ``[Files]`` destinations are combined with ``DestName`` (or the source file
+    name) so a configuration file copied directly into ``{app}`` is still
+    visible. Source directories are never used on their own.
+    """
+    paths: dict[str, str] = {}
+    for section in ("Dirs", "Files"):
+        for entry in info.section(section):
+            destination = (
+                _destination_with_name(entry) if section == "Files" else _destination(entry)
+            )
+            if not destination or not _under_app(destination):
+                continue
+            if not _has_user_data_hint(destination):
+                continue
+            paths.setdefault(_normalize_path(destination), destination)
+    return tuple(paths[key] for key in sorted(paths))
+
+
+def _normalize_path(path: str) -> str:
+    normalized = path.strip().strip('"').replace("/", "\\").lower()
+    while "\\\\" in normalized:
+        normalized = normalized.replace("\\\\", "\\")
+    return normalized.rstrip("\\")
+
+
 def _is_protected(path: str) -> bool:
     lowered = path.lower()
     return any(token in lowered for token in _PROTECTED_TOKENS)
 
 
 def _under_app(path: str) -> bool:
-    lowered = path.lower().replace("/", "\\")
+    lowered = _normalize_path(path)
     return lowered == "{app}" or lowered.startswith("{app}\\")
 
 
+def _is_whole_app_path(path: str) -> bool:
+    normalized = _normalize_path(path)
+    for suffix in ("\\*", "\\*.*"):
+        if normalized.endswith(suffix):
+            return normalized[: -len(suffix)] == "{app}"
+    return normalized == "{app}"
+
+
 def _has_user_data_hint(path: str) -> bool:
-    lowered = path.lower().replace("/", "\\")
+    lowered = _normalize_path(path)
     segments = [segment for segment in lowered.split("\\") if segment]
     if any(segment in _USER_DATA_SEGMENTS for segment in segments):
         return True

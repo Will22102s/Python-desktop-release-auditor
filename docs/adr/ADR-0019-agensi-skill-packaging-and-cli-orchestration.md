@@ -57,6 +57,8 @@ engine or makes the CLI and the skill disagree.
 - The bundle works with or without installation.
 - The security boundary stays static-only and auditable.
 - The release checklist and version policy are explicit.
+- The skill can run from a standalone `SKILL.md` upload by provisioning the engine into a
+  user cache directory (ADR-0024).
 
 **Negative**
 - The bundle must keep `src/` and `scripts/` in sync; the launcher adds a small maintenance

@@ -35,7 +35,7 @@ configuration and report filenames are unchanged.
 
 It examines application source code, dependencies, resources, framework configurations, build artifacts, security exposure, and installer configurations to identify potential release problems before distribution.
 
-It produces deterministic, evidence-backed findings containing severity, confidence, and remediation guidance.
+It produces deterministic, evidence-backed findings containing severity, confidence, and recommendation guidance.
 
 Its purpose is straightforward:
 
@@ -315,6 +315,9 @@ The repository and Agensi bundle include a launcher:
 python scripts/doctor.py --version
 ```
 
+A standalone `SKILL.md` upload provisions the same launcher into a user cache directory
+before the audit; see [Agensi Skill Integration](#agensi-skill-integration).
+
 The launcher uses the same diagnostic engine as the installed command-line application.
 
 ### Development Installation
@@ -516,7 +519,7 @@ Inspect an individual rule:
 doctor rules show SEC-006
 ```
 
-Findings include relevant evidence, severity, confidence, and remediation guidance.
+Findings include relevant evidence, severity, confidence, and recommendations.
 
 Heuristic observations are not presented as confirmed defects.
 
@@ -531,10 +534,23 @@ The skill:
 1. Invokes the existing diagnostic CLI.
 2. Reads the authoritative JSON report.
 3. Explains findings using actual evidence.
-4. Presents severity, confidence, readiness, and remediation.
+4. Presents severity, confidence, readiness, and recommendations.
 5. Communicates limitations and unresolved conditions.
 
 It does not implement a second diagnostic engine or invent findings.
+
+Agensi accepts a multi-file ZIP (up to 1,000 files and 50 MB on the website; 100 files and
+5 MB through the agent upload). The recommended distribution is the bundle built below,
+which needs no Git clone and no first-run network access. A standalone `SKILL.md` upload is
+also supported and provisions the engine itself before an audit: it requires Python 3.11+
+and Git, reuses a verified checkout of the pinned full commit
+`7cf6ba9aef14ad9c9bc501dec894324b9638a9cf` under
+`${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<sha>` on Linux/macOS
+or `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<sha>` on Windows, and otherwise
+fetches that exact revision from the fixed repository URL. The Bash and PowerShell
+bootstrap blocks verify `HEAD`, `origin`, the required files, and a clean tree before use.
+A valid cached checkout works offline. The skill never requires `doctor` on `PATH`, never
+installs the package, and never tracks `main`.
 
 Build the curated marketplace bundle:
 
@@ -545,8 +561,9 @@ python scripts/build_agensi_bundle.py \
 ```
 
 The bundle directory is `python-desktop-release-auditor/`, containing `SKILL.md`, `src/`,
-`scripts/`, `schemas/`, `LICENSE`, and the public documentation. The installed `doctor`
-entry point remains the primary path; `scripts/doctor.py` is the fallback launcher.
+`scripts/`, `schemas/`, `LICENSE`, and the public documentation. The bundled `SKILL.md` is
+verified byte-for-byte against the canonical repository file. The installed `doctor` entry
+point remains the primary path; `scripts/doctor.py` is the fallback launcher.
 
 ---
 

@@ -88,7 +88,7 @@ List rule IDs, default severity, module, and title in deterministic order.
 ## `doctor rules show <RULE-ID>`
 
 Show one rule's module, category, title, default severity, default confidence, description,
-remediation, references, and applicability. Example:
+recommendation, references, and applicability. Example:
 
 ```bash
 doctor rules show SEC-006

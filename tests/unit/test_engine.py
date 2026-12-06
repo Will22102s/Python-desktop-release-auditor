@@ -170,6 +170,16 @@ def test_controlled_error_is_isolated(project_dir: Path) -> None:
     assert any(check.check_id == "TST-001" for check in report.checks)
 
 
+def test_failed_check_is_a_completed_module_not_an_error(project_dir: Path) -> None:
+    report = run_modules(project_dir, [HighFindingModule()])
+    assert report.summary.modules_executed == 1
+    assert report.summary.completed_modules == 1
+    assert report.summary.failed_modules == 1
+    assert report.summary.errored_modules == 0
+    assert report.summary.skipped_modules == 0
+    assert report.audit.engine_status is EngineStatus.COMPLETE
+
+
 def test_unexpected_exception_is_isolated(project_dir: Path) -> None:
     report = run_modules(project_dir, [CrashModule(), PassingModule()])
     assert report.summary.errored_modules == 1

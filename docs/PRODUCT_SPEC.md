@@ -148,10 +148,19 @@ Primary audience: developers who **already have a working application** and need
 - Clearly labeled as a same-machine smoke test, not clean-machine validation.
 
 ### 4.11 Agensi skill and packaging (V1)
-- `SKILL.md` orchestrates the CLI and interprets the authoritative JSON report.
+- `SKILL.md` is the canonical skill contract. It orchestrates the CLI and interprets the
+  authoritative JSON report.
 - The skill never reimplements a rule, invents a finding, or upgrades a heuristic.
-- The bundle contains `SKILL.md`, `src/release_doctor/`, `scripts/`, and the linked docs.
-- The installed `doctor` entry point is primary; `scripts/doctor.py` is a bundle fallback.
+- Agensi supports multi-file bundles; the generated bundle copies the canonical `SKILL.md`
+  byte-for-byte and the builder rejects drift.
+- The skill also works when it is the only uploaded file: it verifies Python 3.11+ and
+  Git, then fetches or reuses an immutable pinned full commit SHA in a per-revision cache
+  using Bash on Linux/macOS or PowerShell on Windows. A valid cache works offline.
+- All commands run through the verified runner, which invokes
+  `python <engine>/scripts/doctor.py`; `doctor` on `PATH` and `pip install .` are not
+  required.
+- The bundle contains `SKILL.md`, `src/release_doctor/`, `scripts/`, `schemas/`, and the
+  linked public docs.
 - Cross-platform CI and a release workflow verify the package on Linux and Windows.
 
 ---

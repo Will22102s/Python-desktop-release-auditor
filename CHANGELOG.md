@@ -10,7 +10,44 @@ independent contracts; see [docs/REPORT_SCHEMA.md](docs/REPORT_SCHEMA.md) and
 
 ## [Unreleased]
 
-No changes yet.
+### Added
+
+- `SKILL.md` can run from a standalone marketplace upload without an installed `doctor` or a
+  repository bundle. It verifies Python 3.11+ and Git, reuses a verified checkout of the
+  immutable full commit `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf` in a per-revision user
+  cache, or fetches that exact revision from the fixed repository URL. Bash (Linux/macOS)
+  and PowerShell (Windows) bootstrap blocks validate `HEAD`, `origin`, the required engine
+  files, and a clean tree, use atomic staging, report `PROVISION_FAILED`/`ENGINE_INVALID`
+  with sanitized Git classifications, and write a verified `run-doctor`/`run-doctor.ps1`
+  runner. A valid cached checkout works offline; unrelated or modified directories are
+  refused and left untouched (ADR-0024).
+- The Agensi bundle builder copies the canonical `SKILL.md` byte-for-byte and fails on
+  drift; packaging tests assert identity.
+- `INST-002` detects user-data destinations in both `[Dirs]` and `[Files]` with
+  case-insensitive, separator-normalized names (`userdata`, `user_data`, `user-data`,
+  `appdata`, `saves`, and related names). `INST-004` reports whole-`{app}` uninstall
+  deletion only when user-data paths exist and lists them as evidence.
+- `DEP-006` detects a maintained catalog of development tools (`pytest`, `mypy`, `black`,
+  `ruff`, `coverage`, and related tools) declared as production dependencies and imported
+  by first-party source or listed as PyInstaller hidden imports. A declaration alone is not
+  a finding; local modules and test-only imports are ignored.
+- Tests cover the skill bootstrap (pinned clone, reuse, offline reuse, unrelated cache,
+  wrong revision, modified checkout, missing Git, unreachable repository, missing revision,
+  bundle mode, runner revalidation, and Git error classification), the installer fixes, the
+  dependency catalog, and `summary.failed_modules` semantics.
+
+### Changed
+
+- `SKILL.md` no longer requires `doctor` on `PATH` and no longer instructs `pip install .`.
+  Every command runs through the verified repository launcher. The command reference,
+  workflow, exit codes, troubleshooting, and safety rules describe the provisioned path;
+  documentation now uses the report's `recommendation` field, the three
+  `completeness.status` values, and honest source-only audit guidance.
+- `doctor rules show` labels the field `Recommendation:` instead of `Remediation:`; the
+  report field name is unchanged.
+- The rule catalog version is `2026.12.3`. `summary.failed_modules` is documented and
+  tested as the count of completed modules with at least one failed check, not an engine
+  error count.
 
 ## [1.0.0] — 2026-12-05
 

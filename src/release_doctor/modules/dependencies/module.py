@@ -108,6 +108,22 @@ _PACKAGING_TOOLS = {
     "uv",
     "wheel",
 }
+# Small, maintained catalog of packages that are normally development-only. The
+# catalog is not a blanket defect list: a finding still requires a production
+# declaration plus a first-party import or hidden import (DEP-006).
+_DEV_TOOL_IMPORTS: dict[str, tuple[str, ...]] = {
+    "black": ("black",),
+    "coverage": ("coverage",),
+    "flake8": ("flake8",),
+    "hypothesis": ("hypothesis",),
+    "isort": ("isort",),
+    "mypy": ("mypy",),
+    "nox": ("nox",),
+    "pytest": ("pytest", "_pytest"),
+    "pytest_cov": ("pytest_cov", "pytestcov"),
+    "ruff": ("ruff",),
+    "tox": ("tox",),
+}
 _PLATFORM_MARKERS = ("sys_platform", "platform_system", "os_name", "platform_machine")
 
 
@@ -574,45 +590,102 @@ def _dev_contamination(
     local_modules: frozenset[str],
 ) -> tuple[Finding, ...]:
     dev_names = {dependency.normalized_name for dependency in metadata.dev_dependencies}
-    if not dev_names:
+    production_names = {
+        dependency.normalized_name for dependency in metadata.production_dependencies
+    }
+    dev_roots: dict[str, str] = {}
+    for name in sorted(dev_names):
+        for root in (*_IMPORT_OVERRIDES.get(name, ()), name):
+            dev_roots.setdefault(root.lower(), name)
+    production_tool_roots: dict[str, str] = {}
+    for name in sorted(production_names):
+        for root in _DEV_TOOL_IMPORTS.get(name, ()):
+            production_tool_roots.setdefault(root.lower(), name)
+    if not dev_roots and not production_tool_roots:
         return ()
-    dev_roots = set(dev_names)
-    for name in dev_names:
-        dev_roots.update(root.lower() for root in _IMPORT_OVERRIDES.get(name, ()))
+
     findings: list[Finding] = []
+    reported: set[tuple[str, int | None, str]] = set()
     for relative, analysis in analyses.items():
         for record in analysis.imports:
             if record.type_checking:
                 continue
             root = record.root.lower()
-            if root not in dev_roots or root in local_modules:
+            if root in local_modules:
                 continue
-            findings.append(
-                make_finding(
-                    catalog,
-                    "DEP-006",
-                    module_id="dependencies",
-                    status=FindingStatus.FAILED,
-                    evidence=(
-                        Evidence(
-                            kind="DEV_IMPORT",
-                            summary=(
-                                f"{relative}:{record.line} imports dev-only module {record.module}."
+            key = (relative, record.line, root)
+            if key in reported:
+                continue
+            dev_package = dev_roots.get(root)
+            production_tool = production_tool_roots.get(root)
+            if dev_package is not None and dev_package not in production_names:
+                reported.add(key)
+                findings.append(
+                    make_finding(
+                        catalog,
+                        "DEP-006",
+                        module_id="dependencies",
+                        status=FindingStatus.FAILED,
+                        evidence=(
+                            Evidence(
+                                kind="DEV_IMPORT",
+                                summary=(
+                                    f"{relative}:{record.line} imports dev-only module "
+                                    f"{record.module}."
+                                ),
                             ),
                         ),
-                    ),
-                    file=relative,
-                    location=_location(record),
-                    description=(
-                        f"{record.module} is declared only as a development dependency "
-                        "but is imported by first-party source."
-                    ),
-                    confidence=Confidence.MEDIUM,
+                        file=relative,
+                        location=_location(record),
+                        description=(
+                            f"{record.module} is declared only as a development dependency "
+                            "but is imported by first-party source."
+                        ),
+                        confidence=Confidence.MEDIUM,
+                    )
                 )
-            )
+            elif production_tool is not None:
+                reported.add(key)
+                findings.append(
+                    make_finding(
+                        catalog,
+                        "DEP-006",
+                        module_id="dependencies",
+                        status=FindingStatus.FAILED,
+                        evidence=(
+                            Evidence(
+                                kind="DEV_TOOL_IMPORT",
+                                summary=(
+                                    f"{relative}:{record.line} imports {record.module}; "
+                                    f"{production_tool} is declared as a production dependency."
+                                ),
+                            ),
+                        ),
+                        file=relative,
+                        location=_location(record),
+                        description=(
+                            f"{record.module} is imported by first-party source and "
+                            f"{production_tool} is declared as a production dependency, "
+                            "but it is normally a development-only tool. If the application "
+                            "genuinely uses it at runtime, document and test that use; "
+                            "otherwise move it to a development dependency."
+                        ),
+                        confidence=Confidence.MEDIUM,
+                    )
+                )
+    reported_specs: set[tuple[str, str]] = set()
     for spec in metadata.specs:
         for hidden in spec.hiddenimports:
-            if hidden.lower() in dev_roots:
+            root = hidden.lower().split(".", 1)[0]
+            if root in local_modules:
+                continue
+            spec_key = (spec.path, root)
+            if spec_key in reported_specs:
+                continue
+            dev_package = dev_roots.get(root)
+            production_tool = production_tool_roots.get(root)
+            if dev_package is not None and dev_package not in production_names:
+                reported_specs.add(spec_key)
                 findings.append(
                     make_finding(
                         catalog,
@@ -623,6 +696,27 @@ def _dev_contamination(
                             Evidence(
                                 kind="DEV_HIDDEN_IMPORT",
                                 summary=(f"{spec.path} lists dev-only hidden import {hidden}."),
+                            ),
+                        ),
+                        file=spec.path,
+                        confidence=Confidence.MEDIUM,
+                    )
+                )
+            elif production_tool is not None:
+                reported_specs.add(spec_key)
+                findings.append(
+                    make_finding(
+                        catalog,
+                        "DEP-006",
+                        module_id="dependencies",
+                        status=FindingStatus.FAILED,
+                        evidence=(
+                            Evidence(
+                                kind="DEV_TOOL_HIDDEN_IMPORT",
+                                summary=(
+                                    f"{spec.path} lists hidden import {hidden}; "
+                                    f"{production_tool} is declared as a production dependency."
+                                ),
                             ),
                         ),
                         file=spec.path,

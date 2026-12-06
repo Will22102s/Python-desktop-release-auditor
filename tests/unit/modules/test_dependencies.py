@@ -107,6 +107,84 @@ def test_dev_dependency_in_source_is_reported(tmp_path: Path) -> None:
     assert any(finding.rule_id == "DEP-006" for finding in result.findings)
 
 
+def test_production_declared_dev_tool_import_is_reported(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'ContaminatedApp'\nrequires-python = '>=3.11'\n"
+        "dependencies = ['pytest==8.3.4']\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.py").write_text("import pytest\n", encoding="utf-8")
+    result = run_dependencies(tmp_path)
+    findings = [finding for finding in result.findings if finding.rule_id == "DEP-006"]
+    assert len(findings) == 1
+    assert findings[0].confidence.value == "MEDIUM"
+    assert "development-only tool" in findings[0].description
+
+
+def test_production_declared_dev_tool_without_import_is_not_reported(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'CleanApp'\nrequires-python = '>=3.11'\n"
+        "dependencies = ['pytest==8.3.4']\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.py").write_text("print('hello')\n", encoding="utf-8")
+    result = run_dependencies(tmp_path)
+    assert not any(finding.rule_id == "DEP-006" for finding in result.findings)
+
+
+def test_dev_tool_imported_only_from_tests_is_not_contamination(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'TestedApp'\nrequires-python = '>=3.11'\n"
+        "dependencies = ['pytest==8.3.4']\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.py").write_text("print('hello')\n", encoding="utf-8")
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_app.py").write_text("import pytest\n", encoding="utf-8")
+    result = run_dependencies(tmp_path)
+    assert not any(finding.rule_id == "DEP-006" for finding in result.findings)
+
+
+def test_local_module_named_like_a_dev_tool_is_not_contamination(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'LocalMypy'\nrequires-python = '>=3.11'\n"
+        "dependencies = ['mypy==1.13.0']\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.py").write_text("import mypy\n", encoding="utf-8")
+    (tmp_path / "mypy.py").write_text("VALUE = 1\n", encoding="utf-8")
+    result = run_dependencies(tmp_path)
+    assert not any(finding.rule_id == "DEP-006" for finding in result.findings)
+
+
+def test_production_dev_tool_hidden_import_is_reported(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'HiddenPytest'\nrequires-python = '>=3.11'\n"
+        "dependencies = ['pytest==8.3.4']\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.py").write_text("print('hello')\n", encoding="utf-8")
+    (tmp_path / "app.spec").write_text(
+        "a = Analysis(['main.py'], hiddenimports=['pytest'])\n", encoding="utf-8"
+    )
+    result = run_dependencies(tmp_path)
+    findings = [finding for finding in result.findings if finding.rule_id == "DEP-006"]
+    assert len(findings) == 1
+    assert "hidden import" in findings[0].evidence[0].summary
+
+
+def test_ordinary_production_dependency_is_not_dev_contamination(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'RequestsApp'\nrequires-python = '>=3.11'\n"
+        "dependencies = ['requests==2.32.3']\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.py").write_text("import requests\n", encoding="utf-8")
+    result = run_dependencies(tmp_path)
+    assert not any(finding.rule_id == "DEP-006" for finding in result.findings)
+
+
 def test_all_dependency_rules_have_checks() -> None:
     result = run_dependencies(FIXTURES / "healthy_pyside6")
     check_ids = {check.check_id for check in result.checks}

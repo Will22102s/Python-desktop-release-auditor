@@ -329,13 +329,15 @@ def build_default_catalog() -> RuleCatalog:
             category=Category.DEPENDENCIES,
             title="Development dependency included in production configuration",
             description=(
-                "A dev-only package is imported by first-party source or listed in "
-                "PyInstaller hidden imports."
+                "A dev-only package, or a recognized development tool such as pytest, "
+                "mypy, black, ruff, or coverage, is imported by first-party source or "
+                "listed in PyInstaller hidden imports while being declared for production."
             ),
             default_severity=Severity.HIGH,
             default_confidence=Confidence.MEDIUM,
             remediation=(
-                "Move the package to production dependencies or remove it from the release."
+                "Move the package to development dependencies and remove it from the "
+                "release, unless the application genuinely uses it at runtime."
             ),
         )
     )

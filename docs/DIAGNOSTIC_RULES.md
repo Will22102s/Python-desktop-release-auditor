@@ -54,7 +54,7 @@ Rules:
 | Informational | `PASSED`/`INFO` | Observation, no violation claimed | Detected `pysidedeploy.spec`; deep checks unsupported |
 | Unverifiable | `NOT_APPLICABLE` | Capability or API unavailable | SmartScreen reputation cannot be calculated locally |
 
-A finding with `status=FAILED` and `confidence=LOW` is allowed only for rules explicitly designed that way (for example, a high-impact secret heuristic), and must carry a `WARNING`-style remediation ("verify manually"). Default to `WARNING` instead.
+A finding with `status=FAILED` and `confidence=LOW` is allowed only for rules explicitly designed that way (for example, a high-impact secret heuristic), and must carry a `WARNING`-style recommendation ("verify manually"). Default to `WARNING` instead.
 
 ---
 
@@ -167,10 +167,32 @@ Legend: **P2** fingerprint/dependencies, **P3** resources/static analysis, **P4*
 | `DEP-003` | Dynamic import detected | `LOW` | `MEDIUM` | P2 |
 | `DEP-004` | Possible hidden import for PyInstaller | `MEDIUM` | `MEDIUM` | P2 |
 | `DEP-005` | Platform-specific import lacks an environment marker | `MEDIUM` | `MEDIUM` | P2 |
-| `DEP-006` | Development dependency included in production packaging configuration | `HIGH` | `MEDIUM` | P2 |
+| `DEP-006` | Development dependency included in production configuration | `HIGH` | `MEDIUM` | P2 |
 | `DEP-007` | Production dependency is unpinned | `LOW` | `HIGH` | P2 |
 | `DEP-008` | Dependency metadata files disagree | `MEDIUM` | `MEDIUM` | P2 |
 | `DEP-009` | Native extension dependency requires platform-specific handling | `INFO` | `HIGH` | P2 |
+
+#### 5.2.1 DEP-006 semantics
+
+- **Two independent triggers.** `DEP-006` reports either (a) a dependency declared only as a
+  development dependency that is imported by first-party application source, or (b) a
+  known development-only tool declared as a production dependency *and* imported by
+  first-party source or listed as a PyInstaller hidden import.
+- **A declaration alone is not a finding.** `pytest`, `mypy`, `black`, `ruff`, `coverage`,
+  `flake8`, `isort`, `hypothesis`, `nox`, `tox`, and `pytest-cov` are only reported when
+  the code or packaging configuration actually references them. A dev dependency in
+  `requirements-dev.txt` that the application never imports is normal.
+- **Test-only imports are not application imports.** The source scan excludes test
+  directories, and `TYPE_CHECKING` imports are ignored. An import that exists only in
+  tests does not trigger the rule.
+- **Local modules win.** A local module or package with the same root name is not treated
+  as a third-party development tool.
+- **Legitimate runtime use.** If an application genuinely uses a tool such as `coverage`
+  at runtime, the finding describes that possibility instead of asserting misuse. Document
+  and test the runtime use, or move the package to a development dependency. The finding
+  is `MEDIUM` confidence, not proof of a packaging defect.
+- **Hidden imports count.** A PyInstaller `hiddenimports` entry for a known development
+  tool declared as production is also evidence, because it pulls the tool into the bundle.
 
 ### 5.3 Resource and path inspection (`RES`)
 
@@ -347,14 +369,21 @@ recognized only through a recognized loader API and a path separator.
 - **INST-001** requires an explicit `PrivilegesRequired=lowest` (or `none`) together with a
   `[Files]`/`[Dirs]` destination under a protected token such as `{pf}`, `{commonpf}`,
   `{commonappdata}`, `{win}`, or `{sys}`.
-- **INST-002** requires a `[Dirs]` entry under `{app}` whose path contains a user-data
-  segment (`data`, `config`, `settings`, `user`, `logs`, and similar). It is
-  `WARNING`/`HIGH`/`MEDIUM`, not a confirmed failure.
+- **INST-002** requires a `[Dirs]` or `[Files]` destination under `{app}` whose normalized
+  path contains a user-data segment. Normalization is case-insensitive, treats `/` and `\`
+  as separators, and collapses repeated separators. Recognized segments include `data`,
+  `config`, `settings`, `user`, `logs`, `userdata`, `user_data`, `user-data`, `appdata`,
+  `saves`, and related names; user-data file suffixes such as `.ini`, `.json`, `.sqlite`,
+  and `.log` also count. It is `WARNING`/`HIGH`/`MEDIUM`, not a confirmed failure.
 - **INST-003** requires a `[Files]` entry under `{app}` whose destination looks like
   configuration or data and whose `Flags` do not contain `onlyifdoesntexist` or
   `uninsneveruninstall`. It is `FAILED`/`CRITICAL`/`MEDIUM`; the `MEDIUM` confidence
   reflects the possibility that the file is a default rather than user data.
-- **INST-004** requires an `[UninstallDelete]` entry whose name contains a user-data hint.
+- **INST-004** has two forms. An `[UninstallDelete]` entry whose name directly contains a
+  user-data hint is reported. A whole-`{app}` deletion is reported only when the installer
+  also creates user-data paths under `{app}` (the same evidence used by `INST-002`); the
+  evidence lists those paths. A whole-`{app}` deletion without any apparent user-data path
+  is not reported.
 - **INST-005** is raised only for `Uninstallable=no`.
 - **INST-006** is raised when `[Setup] AppVersion` is missing or empty.
 - **INST-007** compares `PrivilegesRequired` with `DefaultDirName`: `lowest`/`none` with a
@@ -462,7 +491,10 @@ Mandatory controls:
 2. **Framework ambiguity lowers confidence.** If both PySide6 and PyQt6 are detected, Qt rules run with `MEDIUM` confidence and a `PROJ-006` finding.
 3. **Dynamic imports are candidates.** `DEP-003`/`DEP-004` are `WARNING` at most, never `FAILED`.
 4. **Path literals are checked, not guessed.** Only statically resolvable paths produce `RES-001`; f-strings and variables produce `RES-007`.
-5. **Development dependency leakage requires packaging evidence.** A dev dependency in `requirements-dev.txt` is normal; only inclusion in production packaging configuration triggers `DEP-006`.
+5. **Development dependency leakage requires packaging evidence.** A dev dependency in
+   `requirements-dev.txt` is normal. `DEP-006` requires a known development tool to be
+   declared for production *and* imported by first-party source or listed as a hidden
+   import; a production declaration alone is not a finding.
 6. **Secrets require context.** A high-entropy string in a test fixture is a `MEDIUM`/`LOW` warning unless it is a private key block or a known credential file.
 7. **No severity inflation.** A `WARNING` cannot become `FAILED` without new deterministic evidence.
 8. **Test/fixture paths are not automatically trusted or ignored.** Secret scanning includes them, but confidence reflects test context.

@@ -66,6 +66,7 @@ Dependencies. Packaging. Release readiness.**
 - [[adr/ADR-0021-posix-project-relative-paths|0021 — POSIX project-relative paths]]
 - [[adr/ADR-0022-product-rebranding-and-stable-identifiers|0022 — Product rebranding & stable identifiers]]
 - [[adr/ADR-0023-adopt-the-mit-license|0023 — Adopt the MIT License]]
+- [[adr/ADR-0024-skill-self-provisioning|0024 — Skill self-provisioning]]
 
 ## Prompt archive
 
@@ -118,6 +119,11 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
 - V1 blocker remediation (2026-12-05): session metadata sanitized; internal docs excluded
   from public artifacts; Graphify tooling kept local; bundle bytecode eliminated; release
   workflow quality gate added; licensing decision documented (now MIT, ADR-0023).
+- Standalone skill provisioning (2026-12-06): `SKILL.md` fetches or reuses the immutable
+  pinned engine revision in a per-revision user cache on Bash and PowerShell, runs the
+  verified repository launcher without a global install, and the generated bundle is
+  byte-checked against the canonical skill; ADR-0024. Engine regression fixes cover
+  INST-002/INST-004 user-data detection and DEP-006 production-declared development tools.
 - Internal session/status/phase/prompt notes are maintainer records; they are excluded from
   the published sdist and Agensi bundle.
 - Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make
@@ -134,5 +140,6 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
 - Runtime dependencies: none
 - Primary target: Windows x64, PyInstaller
 - Frameworks: Tkinter, PySide6, PyQt6 (full defined coverage); Flet (partial)
-- Skill: `SKILL.md` orchestrates the CLI; it does not reimplement checks
+- Skill: `SKILL.md` provisions the engine and orchestrates the CLI; it does not reimplement
+  checks
 - Version: `1.0.0` (release prepared; tag not yet created)

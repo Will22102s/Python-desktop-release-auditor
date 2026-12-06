@@ -44,9 +44,11 @@ readiness. Windows-first, PyInstaller-first, standard-library-only. Canonical sc
 - **Report output is Phase 6 behavior.** JSON is authoritative; Markdown and HTML render
   the same model. A plain audit stays read-only; writing requires `--output`, `--format`,
   or `--ci`. See ADR-0018.
-- **The product `SKILL.md` orchestrates the CLI.** It exists as of Phase 8. It must run
-  `doctor` and interpret the authoritative JSON report; it must never reimplement a rule,
-  invent a finding, or upgrade a heuristic. The Graphify skill under
+- **The product `SKILL.md` orchestrates the CLI.** It exists as of Phase 8 and is the
+  canonical skill source. When only the skill file is uploaded, it provisions the pinned
+  engine into a per-revision user cache and runs the verified launcher; it must never
+  require a global install, reimplement a rule, invent a finding, or upgrade a heuristic.
+  See ADR-0024. The Graphify skill under
   `.opencode/skills/graphify/` is optional local development tooling, gitignored and not
   shipped; it is not the product skill. See ADR-0019 and ADR-0020.
 - **Runtime execution stays out of V1.** Phase 7 is deferred to V1.1; do not add execution
@@ -196,6 +198,12 @@ not be reported as complete, until every item is true.
   Packaging. Release readiness." The distribution name, CLI `doctor`, import package
   `release_doctor`, configuration/report filenames, rule IDs, report schema, and version
   `1.0.0` are unchanged (ADR-0022). The project is MIT licensed; see ADR-0023.
+- Standalone skill provisioning 2026-12-06: `SKILL.md` is canonical and pins an immutable
+  full commit SHA. The Bash (Linux/macOS) and PowerShell (Windows) bootstrap blocks fetch or
+  reuse a verified per-revision cache, refuse unrelated or modified directories, reuse a
+  valid checkout offline, and run every command through a verified runner. The generated
+  bundle copies `SKILL.md` byte-for-byte and rejects drift (ADR-0024). Engine regression
+  fixes cover INST-002/INST-004 and DEP-006.
 - Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make
   Obsidian and Graphify synchronization mandatory for every phase. No application code
   changed in either documentation-only update.

@@ -42,8 +42,8 @@ misconfiguration, and distribution risks before users see them.
 - Inno Setup: deep inspection; NSIS/MSI: detection.
 - JSON report authoritative; Markdown and self-contained HTML render the same model.
 - Report output is opt-in; a plain audit is read-only.
-- An Agensi `SKILL.md` orchestrates the CLI and interprets the report; it does not
-  reimplement checks.
+- An Agensi `SKILL.md` provisions the engine when needed, orchestrates the CLI, and
+  interprets the report; it does not reimplement checks (ADR-0024).
 - Cross-platform CI (Linux + Windows, Python 3.11–3.13) and a tag-triggered release
   workflow.
 - Runtime smoke testing is deferred to V1.1.
@@ -54,7 +54,8 @@ misconfiguration, and distribution risks before users see them.
 - It does not install or resolve the project's dependencies.
 - It does not modify the inspected project during a plain audit.
 - It does not execute target code, specs, installers, or packaged apps.
-- Its `SKILL.md` orchestrates the CLI; it is not a second diagnostic engine.
+- Its `SKILL.md` provisions the engine when only the skill file is uploaded, then
+  orchestrates the CLI; it is not a second diagnostic engine.
 
 See [LIMITATIONS.md](LIMITATIONS.md) for the complete list.
 

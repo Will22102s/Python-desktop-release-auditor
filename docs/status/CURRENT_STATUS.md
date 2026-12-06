@@ -1,6 +1,6 @@
 # Current Status
 
-- **Verified:** 2026-12-05
+- **Verified:** 2026-12-06
 - **Branch:** `main`
 - **Baseline commit:** `1a14dc0` (Windows path normalization); the product rebranding and
   its documentation changes are committed on top of that commit.
@@ -99,7 +99,7 @@
   `--verbose`), `audit` (`--artifact`, `--installer`, `--target`, `--verbose`, `--ci`,
   `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`, `--format`,
   `--force`, `--exclude`, `--config`), `rules list`, `rules show`.
-- 571 tests; no runtime third-party dependencies.
+- 606 tests; no runtime third-party dependencies.
 
 ## Windows CI path normalization (2026-12-05)
 
@@ -128,10 +128,10 @@ Verification on Linux:
 
 | Command | Actual result |
 |---|---|
-| `.venv/bin/python -m pytest -q` | `571 passed` (run recorded after the rebranding change) |
+| `.venv/bin/python -m pytest -q` | `578 passed` |
 | `.venv/bin/python -m pytest --cov=release_doctor --cov-report=term` | `TOTAL 6712 statements, 570 missed, 92%` |
 | `.venv/bin/ruff check .` | `All checks passed!` |
-| `.venv/bin/ruff format --check .` | `192 files already formatted` |
+| `.venv/bin/ruff format --check .` | `194 files already formatted` |
 | `.venv/bin/mypy src` | `Success: no issues found in 69 source files` |
 | `.venv/bin/python scripts/check_security_invariants.py` | `security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)` |
 
@@ -155,12 +155,73 @@ users" and the positioning "Security. Dependencies. Packaging. Release readiness
   name is historically accurate.
 - Licensing: the owner adopted the MIT License (root `LICENSE`); `pyproject.toml`, the
   README, and the maintainer documentation now agree (ADR-0023).
-- Verified: 571 tests pass; coverage 92% (6712 statements, 570 missed); Ruff check/format
-  clean (192 files); Mypy clean (69 source files); security invariants OK; `doctor 1.0.0`.
-  The sdist and wheel build with `twine check` PASSED, and a clean wheel install runs
+- Verified after the rebranding change; the current results are in the verification table
+  above. The sdist and wheel build with `twine check` PASSED, and a clean wheel install runs
   `doctor 1.0.0`, `inspect`, and an audit that writes JSON/Markdown/HTML. The rebuilt
-  bundle is `python-desktop-release-auditor/` with 120 files; its launcher prints
-  `doctor 1.0.0`, and it contains no bytecode caches or private session/vault data.
+  bundle is `python-desktop-release-auditor/`; its launcher prints `doctor 1.0.0`, and it
+  contains no bytecode caches or private session/vault data.
+
+## Skill self-provisioning and engine regression fixes (2026-12-06)
+
+Agensi supports a multi-file bundle (up to 1,000 files / 50 MB on the website; 100 files /
+5 MB through the agent upload) and a standalone `SKILL.md` upload. The bundle is the
+recommended shape; the standalone skill provisions the engine itself.
+
+- `SKILL.md` is canonical and pins the immutable full SHA
+  `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf` (the published `main` revision at the time
+  of writing). It never tracks `main`, a branch, or a tag.
+- Bash (Linux/macOS) and PowerShell (Windows) bootstrap blocks implement the same
+  per-revision cache, validation, atomic staging, runner, and failure classes. The cache is
+  `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<sha>` or
+  `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<sha>`.
+- A valid checkout requires `HEAD` at the pin, the fixed `origin`, the three required
+  files, and a clean tree. Reuse does not contact the network, so a valid cache works
+  offline. An unrelated or modified cache is refused and left untouched.
+- Provisioning reports `ENGINE_READY` or `PROVISION_FAILED` with codes `10`–`16`; the
+  runner reports `ENGINE_INVALID` with code `20`. Git failures are classified as `DNS`,
+  `TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`, `REVISION_NOT_FOUND`, or `UNKNOWN`, and
+  only one sanitized line is shown. A network failure is never an audit result.
+- The generated bundle copies the canonical `SKILL.md` byte-for-byte; the builder and the
+  packaging tests fail on drift.
+- `tests/integration/test_skill_bootstrap.py` covers the fresh pinned clone, reuse, offline
+  reuse, unrelated cache, checkout at a different revision, modified checkout, missing Git,
+  unreachable repository, missing revision, bundle mode, runner revalidation, Git error
+  classification, and the report contract. PowerShell execution is skipped on this Linux
+  host (no `pwsh`); the block is checked statically and the clone test runs when `pwsh`
+  exists.
+- `INST-002` now inspects `[Dirs]` and `[Files]` destinations with case-insensitive,
+  separator-normalized user-data detection (`userdata`, `user_data`, `user-data`,
+  `appdata`, `saves`, and related names). `INST-004` reports whole-`{app}` uninstall
+  deletion only when user-data paths exist, and lists them as evidence.
+- `DEP-006` now also detects a maintained catalog of development tools (`pytest`, `mypy`,
+  `black`, `ruff`, `coverage`, and related tools) declared as production dependencies and
+  imported by first-party source or listed as PyInstaller hidden imports. A declaration
+  alone is not a finding; local modules and test-only imports are ignored.
+- `summary.failed_modules` semantics are unchanged and now covered by an explicit engine
+  test: a module with a failed check is completed, not errored.
+- The engine fixes are in the working tree and are **not** in the pinned public revision
+  `7cf6ba9…`. The pin must be advanced to the new published full SHA, and the bundle rebuilt,
+  before the marketplace copy includes these fixes (see
+  [[RELEASING|../RELEASING]] § Skill engine pin).
+
+Verification on Linux (2026-12-06):
+
+| Command | Actual result |
+|---|---|
+| `.venv/bin/python -m pytest -q` | `606 passed, 1 skipped` (the skip is the `pwsh` clone test) |
+| `.venv/bin/python -m pytest --cov=release_doctor --cov-report=term` | `TOTAL 6784 statements, 575 missed, 92%` |
+| `.venv/bin/ruff check .` | `All checks passed!` |
+| `.venv/bin/ruff format --check .` | `194 files already formatted` |
+| `.venv/bin/mypy src` | `Success: no issues found in 69 source files` |
+| `.venv/bin/doctor --version` | `doctor 1.0.0` |
+| `.venv/bin/python scripts/check_security_invariants.py` | `security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)` |
+
+The real published URL was exercised from a temporary `HOME`: the Bash bootstrap fetched
+`7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`, printed `ENGINE_READY (cloned)`, the runner
+printed `doctor 1.0.0`, and a CI audit wrote a schema-valid JSON report for
+`healthy_resources` with `readiness=REVIEW_REQUIRED`, `completeness=PARTIAL`, and
+`policy=PASS` under explicit `--allow-incomplete --fail-on critical`. Windows PowerShell
+was not executed on this Linux host; it remains static-test and CI evidence.
 
 ## What does not exist yet
 
@@ -257,9 +318,9 @@ against the implementation.
 ## Verification evidence
 
 > This table records the pre-rebrand V1 release verification, including the previous
-> bundle directory name. The current rebranding verification is the
-> [Windows CI path normalization](#windows-ci-path-normalization-2026-12-05) result above
-> and the product-rebranding checks.
+> bundle directory name. The current verification is the
+> [Skill self-provisioning and engine regression fixes (2026-12-06)](#skill-self-provisioning-and-engine-regression-fixes-2026-12-06)
+> result above.
 
 Run from the repository root on 2026-12-05:
 
@@ -301,9 +362,11 @@ Run from the repository root on 2026-12-05:
   phase records, `CURRENT_STATUS.md`, and internal links current.
 - **Graphify:** CLI 0.9.115; optional local skill/plugin under `.opencode/` (gitignored,
   not shipped); local graph in `graphify-out/` (gitignored). Refreshed after the Phase 8,
-  V1 release-preparation, and V1 blocker-remediation changes and verified with a follow-up
-  query. Query before significant cross-module changes, refresh after structural changes,
-  and check the source before trusting an edge. No paid API or cloud upload was enabled.
+  V1 release-preparation, V1 blocker-remediation, and 2026-12-06 skill/engine changes, and
+  verified with follow-up queries for the bootstrap tests, installer user-data detection,
+  and dependency rules. Query before significant cross-module changes, refresh after
+  structural changes, and check the source before trusting an edge. No paid API or cloud
+  upload was enabled.
 
 ## Known limitations
 

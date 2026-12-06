@@ -47,8 +47,9 @@ If the product owner decides to schedule runtime testing:
     license/provenance review and the required attribution.
 12. Verify the bundle with `PYTHONDONTWRITEBYTECODE=1` and confirm no `__pycache__` or
     `.pyc` files remain before upload.
-13. Do not change the proprietary licensing metadata or publish to a marketplace without
-    explicit owner approval of the distribution terms.
+13. Do not change the licensing metadata without an ADR; the project is MIT licensed
+    (ADR-0023). Do not publish to a marketplace without explicit owner approval of the
+    distribution terms.
 
 ## Acceptance criteria for a V1 release
 
@@ -63,7 +64,8 @@ If the product owner decides to schedule runtime testing:
 - The sdist and bundle contain no private paths/workspace URLs and no internal session,
   status, phase, prompt, or agent-workflow docs.
 - The bundle contains no `__pycache__` or `.pyc` files after launcher verification.
-- Licensing/distribution terms have owner approval if publishing to a marketplace.
+- Distribution terms have owner approval if publishing to a marketplace; the license is
+  MIT (ADR-0023).
 - The version is `1.0.0`, the release notes are in [[CHANGELOG]], and the release manager
   creates the `v1.0.0` tag after the checklist passes.
 

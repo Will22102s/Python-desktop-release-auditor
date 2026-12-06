@@ -30,6 +30,7 @@
 | Distribution & supply chain | Curated sdist allowlist and public-doc bundle; internal session/status/phase/prompt notes excluded; wheel package-only; Obsidian plugins and Graphify tooling gitignored; Actions pinned to commit SHAs; release tooling is an extra, not a runtime dependency; release workflow has a quality gate | [[adr/ADR-0020-distribution-packaging-and-release-supply-chain|0020]] |
 | Path representation | Project-relative model/report paths use POSIX `/` on every host; absolute paths and filesystem operations stay native; normalize before dedup/sort/storage | [[adr/ADR-0021-posix-project-relative-paths|0021]] |
 | Product identity | Public name is Python Desktop Release Auditor; distribution, CLI, import package, config/report filenames, rule IDs, and schema contract remain stable | [[adr/ADR-0022-product-rebranding-and-stable-identifiers|0022]] |
+| Licensing | MIT License; root `LICENSE` is authoritative; package metadata and docs agree | [[adr/ADR-0023-adopt-the-mit-license|0023]] |
 
 ## How to add a decision
 

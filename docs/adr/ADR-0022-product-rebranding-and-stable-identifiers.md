@@ -25,9 +25,9 @@ and documented contracts. Renaming them would be a compatibility break that is n
 justified by a display-name change, especially while the application version remains
 `1.0.0`.
 
-Licensing is a separate owner decision. The copyright holder was not verified in the
-repository, and the owner elected to configure the license separately. This ADR therefore
-does not relicense the project or change its licensing metadata.
+Licensing was a separate owner decision at the time of this rebranding and is recorded
+independently in [ADR-0023](ADR-0023-adopt-the-mit-license.md). The rebranding does not
+itself relicense the project.
 
 ## Decision
 
@@ -62,9 +62,9 @@ does not relicense the project or change its licensing metadata.
 7. The Python distribution name remains unchanged for V1. A future major release may
    introduce a new distribution name only with an explicit migration plan, install
    instructions, and a superseding ADR.
-8. Licensing is not changed by this ADR. `pyproject.toml` remains `Proprietary`, no root
-   `LICENSE` is added, and no license badge is introduced. The owner will configure the
-   license and copyright holder separately.
+8. Licensing is not changed by this ADR. The owner adopted the MIT License in a separate
+   decision recorded in [ADR-0023](ADR-0023-adopt-the-mit-license.md); this ADR neither
+   grants nor withdraws any license.
 
 ## Consequences
 
@@ -78,7 +78,7 @@ does not relicense the project or change its licensing metadata.
   a future rename cannot silently break the compatibility contract.
 - README and product documentation explain the distinction between the display name and
   the retained technical identifiers.
-- The licensing statements in the repository remain accurate for the current tree and are
+- Licensing is governed by [ADR-0023](ADR-0023-adopt-the-mit-license.md) and is
   intentionally outside this change.
 
 ## Alternatives considered
@@ -93,9 +93,9 @@ does not relicense the project or change its licensing metadata.
   require a schema-major migration.
 - **Rewrite historical ADRs and phase records mechanically.** Rejected: it would falsify
   the historical record and obscure when the rename happened.
-- **Combine the rebranding with the license migration.** Rejected: the copyright holder is
-  unverified, licensing is an independent owner decision, and the two changes have
-  different review and approval needs.
+- **Combine the rebranding with the license decision.** Rejected: licensing is an
+  independent owner decision with different review and approval needs. The owner adopted
+  the MIT License separately; see [ADR-0023](ADR-0023-adopt-the-mit-license.md).
 
 ## Verification
 

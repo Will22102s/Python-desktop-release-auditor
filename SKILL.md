@@ -49,7 +49,7 @@ python scripts/doctor.py --version
 
 The launcher only bootstraps `src/` and calls the same CLI. It does not implement checks.
 
-The bundle contains `SKILL.md`, `README.md`, `CHANGELOG.md`, `pyproject.toml`,
+The bundle contains `SKILL.md`, `README.md`, `CHANGELOG.md`, `LICENSE`, `pyproject.toml`,
 `src/release_doctor/`, `scripts/doctor.py`, `scripts/build_agensi_bundle.py`,
 `scripts/check_security_invariants.py`, `scripts/benchmark_large_project.py`, `schemas/`,
 and the public product documentation under `docs/`. Internal session notes, status pages,

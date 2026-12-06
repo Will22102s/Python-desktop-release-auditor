@@ -83,6 +83,8 @@ Windows-first targets, with PyInstaller as the fully supported packager.
   configuration and report filenames, rule IDs, and report schema remain unchanged
   (ADR-0022). The Agensi bundle directory is now
   `python-desktop-release-auditor/`.
+- The project is licensed under the **MIT License**. The root `LICENSE` is authoritative;
+  `pyproject.toml` and the README now agree with it (ADR-0023).
 - The application version is `1.0.0`.
 - The source distribution is now a curated subset of the working tree: package source,
   tests, public product documentation, schemas, scripts, `SKILL.md`, `README.md`, and this

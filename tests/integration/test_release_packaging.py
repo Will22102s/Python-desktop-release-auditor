@@ -28,6 +28,7 @@ SDIST_INCLUDE = {
     "/SKILL.md",
     "/README.md",
     "/CHANGELOG.md",
+    "/LICENSE",
     "/pyproject.toml",
 }
 SDIST_EXCLUDE = {
@@ -107,6 +108,7 @@ BUNDLE_TOP_LEVEL = {
     "SKILL.md",
     "README.md",
     "CHANGELOG.md",
+    "LICENSE",
     "pyproject.toml",
     "src",
     "scripts",

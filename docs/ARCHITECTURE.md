@@ -383,7 +383,7 @@ entry point is primary; the launcher is a fallback for a bundle sandbox. See
 ### Distribution packaging
 The wheel contains only `src/release_doctor` and its metadata. The sdist is an explicit
 allowlist: `src/`, `tests/`, the public product docs, `schemas/`, `scripts/`, `SKILL.md`,
-`README.md`, `CHANGELOG.md`, and `pyproject.toml`. Internal session notes, status pages,
+`README.md`, `CHANGELOG.md`, `LICENSE`, and `pyproject.toml`. Internal session notes, status pages,
 phase completion records, prompt archives, agent workflow notes, local vault/AI tooling, and
 generated output are excluded. The Agensi bundle is built reproducibly by
 `scripts/build_agensi_bundle.py` from the same public roots; it never includes internal

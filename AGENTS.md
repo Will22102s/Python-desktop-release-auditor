@@ -66,6 +66,7 @@ readiness. Windows-first, PyInstaller-first, standard-library-only. Canonical sc
 | What are the commands and flags? | `docs/CLI.md` |
 | What does the tool not prove? | `docs/LIMITATIONS.md` |
 | How do I release or bundle it? | `docs/RELEASING.md` + `SKILL.md` |
+| What are the license terms? | `LICENSE` + `docs/adr/ADR-0023-adopt-the-mit-license.md` |
 | What changed in this release? | `CHANGELOG.md` |
 | What may the tool execute? | `docs/SECURITY_MODEL.md` |
 | How do we prove correctness? | `docs/TEST_STRATEGY.md` |
@@ -194,7 +195,7 @@ not be reported as complete, until every item is true.
   application before it reaches your users" and the positioning "Security. Dependencies.
   Packaging. Release readiness." The distribution name, CLI `doctor`, import package
   `release_doctor`, configuration/report filenames, rule IDs, report schema, and version
-  `1.0.0` are unchanged (ADR-0022). Licensing was intentionally left untouched.
+  `1.0.0` are unchanged (ADR-0022). The project is MIT licensed; see ADR-0023.
 - Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make
   Obsidian and Graphify synchronization mandatory for every phase. No application code
   changed in either documentation-only update.

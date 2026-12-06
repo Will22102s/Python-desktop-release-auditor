@@ -25,6 +25,7 @@ BUNDLE_FILES = (
     "SKILL.md",
     "README.md",
     "CHANGELOG.md",
+    "LICENSE",
     "pyproject.toml",
 )
 

@@ -34,14 +34,14 @@ not change the runtime dependency contract.
 ## Decision
 
 - **The sdist is an explicit allowlist.** `[tool.hatch.build.targets.sdist]` includes
-  `src/`, `tests/`, `docs/`, `schemas/`, `scripts/`, `SKILL.md`, `README.md`, `AGENTS.md`,
+  `src/`, `tests/`, `docs/`, `schemas/`, `scripts/`, `SKILL.md`, `README.md`, `LICENSE`,
   `CHANGELOG.md`, and `pyproject.toml`. It excludes `.github/`, `.obsidian/`, `.opencode/`,
   `opencode.json`, `.graphifyignore`, `graphify-out/`, build output, and caches.
 - **The wheel contains only the package.** `[tool.hatch.build.targets.wheel]` keeps
   `packages = ["src/release_doctor"]`; documentation, tests, and tooling are not installed.
 - **The Agensi bundle is built by a script.** `scripts/build_agensi_bundle.py` copies the
   curated bundle shape from ADR-0019 into `dist/agensi-bundle/`. It includes `SKILL.md`,
-  `README.md`, `AGENTS.md`, `CHANGELOG.md`, `pyproject.toml`, `src/`, `scripts/`,
+  `README.md`, `LICENSE`, `CHANGELOG.md`, `pyproject.toml`, `src/`, `scripts/`,
   `schemas/`, and `docs/`. It excludes `tests/`, `.github/`, `.obsidian/`, `.opencode/`,
   `opencode.json`, `.graphifyignore`, `graphify-out/`, caches, and generated output.
 - **Third-party Obsidian plugins are local tooling.** `.obsidian/plugins/` and

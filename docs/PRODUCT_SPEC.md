@@ -262,12 +262,19 @@ A project can use Poetry for dependencies, Setuptools as its build backend, and 
 
 ### Distribution
 - Agensi `SKILL.md` product with bundled Python utilities.
-- The bundle layout is `SKILL.md` + `src/release_doctor/` + `scripts/` + docs; the
-  installed `doctor` entry point remains the primary path. See
+- The bundle directory is `python-desktop-release-auditor/`, containing `SKILL.md` +
+  `src/release_doctor/` + `scripts/` + `schemas/` + docs; the installed `doctor` entry
+  point remains the primary path. See
   [ADR-0019](adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md) and
   [RELEASING.md](RELEASING.md).
 - The CLI must also be usable standalone so the deterministic engine is independently
   valuable.
+
+### Licensing
+- The project is licensed under the **MIT License**; the root `LICENSE` file is
+  authoritative (ADR-0023).
+- Pricing and marketplace publication remain separate owner decisions and are not implied
+  by the license.
 
 ---
 

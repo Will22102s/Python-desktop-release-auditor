@@ -170,6 +170,8 @@ than adding a third description.
   readiness." The distribution name, CLI `doctor`, import package `release_doctor`,
   configuration/report filenames, rule IDs, and report schema are stable compatibility
   identifiers. ADR-0022.
+- **License:** MIT. The root `LICENSE` is authoritative; `pyproject.toml`, the README, and
+  the maintainer docs must agree with it. ADR-0023.
 
 ## 5. Vocabulary
 

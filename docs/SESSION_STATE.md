@@ -71,8 +71,8 @@ read-only. Runtime execution remains deferred to V1.1.
 - Stable identifiers remain `python-desktop-release-doctor` (distribution), `doctor` (CLI),
   `release_doctor` (import), `release-doctor.toml` (config), the report filenames, rule IDs,
   report schema `1.0`, schema `$id`, and `tool.name` (ADR-0022).
-- Licensing is intentionally unchanged: `Proprietary`, no `LICENSE`, no badge. The owner
-  will configure licensing separately.
+- Licensing: the owner adopted the MIT License; the root `LICENSE` is authoritative and
+  the package metadata, README, and docs agree (ADR-0023).
 
 ## Last verified results
 
@@ -87,7 +87,7 @@ TOTAL 6712 statements, 570 missed, 92%
 All checks passed!
 
 .venv/bin/ruff format --check .
-191 files already formatted
+192 files already formatted
 
 .venv/bin/mypy src
 Success: no issues found in 69 source files

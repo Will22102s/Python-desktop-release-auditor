@@ -30,6 +30,7 @@ Architecture Decision Records (ADRs) capture decisions that are expensive to rev
 | [0020](ADR-0020-distribution-packaging-and-release-supply-chain.md) | Distribution packaging and release supply chain | Accepted |
 | [0021](ADR-0021-posix-project-relative-paths.md) | Canonical POSIX project-relative paths | Accepted |
 | [0022](ADR-0022-product-rebranding-and-stable-identifiers.md) | Product rebranding and stable technical identifiers | Accepted |
+| [0023](ADR-0023-adopt-the-mit-license.md) | Adopt the MIT License | Accepted |
 
 ## Conventions
 

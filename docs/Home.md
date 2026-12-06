@@ -65,6 +65,7 @@ Dependencies. Packaging. Release readiness.**
 - [[adr/ADR-0020-distribution-packaging-and-release-supply-chain|0020 — Distribution packaging & release supply chain]]
 - [[adr/ADR-0021-posix-project-relative-paths|0021 — POSIX project-relative paths]]
 - [[adr/ADR-0022-product-rebranding-and-stable-identifiers|0022 — Product rebranding & stable identifiers]]
+- [[adr/ADR-0023-adopt-the-mit-license|0023 — Adopt the MIT License]]
 
 ## Prompt archive
 
@@ -116,7 +117,7 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
   on every host and normalized before deduplication/sorting; ADR-0021; 567 tests.
 - V1 blocker remediation (2026-12-05): session metadata sanitized; internal docs excluded
   from public artifacts; Graphify tooling kept local; bundle bytecode eliminated; release
-  workflow quality gate added; licensing decision documented.
+  workflow quality gate added; licensing decision documented (now MIT, ADR-0023).
 - Internal session/status/phase/prompt notes are maintainer records; they are excluded from
   the published sdist and Agensi bundle.
 - Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make
@@ -128,6 +129,7 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
 - Distribution: `python-desktop-release-doctor`
 - Package: `release_doctor`
 - CLI: `doctor`
+- License: MIT (`LICENSE`)
 - Python: 3.11+
 - Runtime dependencies: none
 - Primary target: Windows x64, PyInstaller

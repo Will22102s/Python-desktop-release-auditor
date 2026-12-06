@@ -95,11 +95,18 @@ def test_report_titles_and_cli_banner_use_the_public_name(
     assert "PYTHON DESKTOP RELEASE AUDITOR" in capsys.readouterr().out
 
 
-def test_stable_identifiers_and_licensing_are_unchanged() -> None:
+def test_stable_identifiers_are_unchanged_and_the_license_is_mit() -> None:
     project = _project()
     assert project["name"] == "python-desktop-release-doctor"
     assert project["scripts"]["doctor"] == "release_doctor.cli.app:main"
-    assert project["license"] == {"text": "Proprietary"}
+    assert project["license"] == {"text": "MIT"}
+    assert "License :: OSI Approved :: MIT License" in project["classifiers"]
+
+    license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert license_text.startswith("MIT License")
+    assert "Permission is hereby granted" in license_text
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "MIT License" in readme
 
     assert (ROOT / "src" / "release_doctor" / "__init__.py").is_file()
     assert CONFIG_FILENAME == "release-doctor.toml"

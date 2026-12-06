@@ -22,13 +22,13 @@ the positioning "Security. Dependencies. Packaging. Release readiness."
 - Stable identifiers remain `python-desktop-release-doctor` (distribution), `doctor` (CLI),
   `release_doctor` (import), `release-doctor.toml` (config), the report filenames, rule
   IDs, report schema `1.0`, schema `$id`, and `tool.name` (ADR-0022).
-- Licensing is intentionally unchanged: `Proprietary`, no root `LICENSE`, no badge. The
-  owner will configure licensing separately.
+- Licensing: the owner adopted the MIT License; the root `LICENSE` is authoritative and
+  the package metadata, README, and docs agree (ADR-0023).
 - Historical ADRs, phase records, and prompt archives keep the previous name where it is
   historically accurate.
-- Verified: 571 tests, 92% coverage, Ruff check/format clean (191 files), Mypy clean (69
+- Verified: 571 tests, 92% coverage, Ruff check/format clean (192 files), Mypy clean (69
   source files), security invariants OK, `doctor 1.0.0`, sdist/wheel `twine check` PASSED,
-  clean wheel install works, and the 118-file bundle launcher runs without bytecode caches.
+  clean wheel install works, and the 120-file bundle launcher runs without bytecode caches.
 
 ## Windows CI path normalization (2026-12-05)
 
@@ -71,8 +71,8 @@ execution remains CI evidence; the local host is Linux.
 > were removed from this note; internal session/status/phase/prompt/agent-workflow docs are
 > excluded from the sdist and bundle; `.opencode/` is local and gitignored; bundle
 > verification uses `PYTHONDONTWRITEBYTECODE=1`; the release workflow now has a quality
-> gate. Licensing remains proprietary and marketplace distribution still requires owner
-> approval.
+> gate. The project is now MIT licensed (ADR-0023); marketplace distribution still
+> requires owner approval.
 
 > **2026-12-05 update:** Phase 8 is complete. The production registry contains
 > `fingerprint`, `dependencies`, `resources`, `framework`, `artifacts`, `installer`, and

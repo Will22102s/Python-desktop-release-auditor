@@ -22,7 +22,7 @@ engine or makes the CLI and the skill disagree.
 
 - **The CLI is the only diagnostic interface.** `SKILL.md` orchestrates `doctor` and reads
   the authoritative JSON report. It does not implement, duplicate, or override a rule.
-- **Bundle the typed package.** The Agensi bundle contains `SKILL.md`, the
+- **Bundle the typed package.** The Agensi bundle contains `SKILL.md`, `LICENSE`, the
   `src/release_doctor/` package, the `scripts/` directory, and the documentation needed to
   operate the tool. A thin `scripts/doctor.py` launcher adds `src/` to `sys.path` and calls
   the existing CLI `main()` so the skill works from a bundle without installation.

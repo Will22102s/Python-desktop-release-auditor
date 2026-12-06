@@ -131,7 +131,7 @@ Verification on Linux:
 | `.venv/bin/python -m pytest -q` | `571 passed` (run recorded after the rebranding change) |
 | `.venv/bin/python -m pytest --cov=release_doctor --cov-report=term` | `TOTAL 6712 statements, 570 missed, 92%` |
 | `.venv/bin/ruff check .` | `All checks passed!` |
-| `.venv/bin/ruff format --check .` | `191 files already formatted` |
+| `.venv/bin/ruff format --check .` | `192 files already formatted` |
 | `.venv/bin/mypy src` | `Success: no issues found in 69 source files` |
 | `.venv/bin/python scripts/check_security_invariants.py` | `security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)` |
 
@@ -153,14 +153,13 @@ users" and the positioning "Security. Dependencies. Packaging. Release readiness
   application version remains `1.0.0`.
 - Kept historical ADRs, phase records, and prompt archives unchanged where the previous
   name is historically accurate.
-- Licensing was intentionally not changed: `pyproject.toml` remains `Proprietary`, no root
-  `LICENSE` file is added, and no license badge is introduced. The owner will configure
-  licensing separately (ADR-0022).
+- Licensing: the owner adopted the MIT License (root `LICENSE`); `pyproject.toml`, the
+  README, and the maintainer documentation now agree (ADR-0023).
 - Verified: 571 tests pass; coverage 92% (6712 statements, 570 missed); Ruff check/format
-  clean (191 files); Mypy clean (69 source files); security invariants OK; `doctor 1.0.0`.
+  clean (192 files); Mypy clean (69 source files); security invariants OK; `doctor 1.0.0`.
   The sdist and wheel build with `twine check` PASSED, and a clean wheel install runs
   `doctor 1.0.0`, `inspect`, and an audit that writes JSON/Markdown/HTML. The rebuilt
-  bundle is `python-desktop-release-auditor/` with 118 files; its launcher prints
+  bundle is `python-desktop-release-auditor/` with 120 files; its launcher prints
   `doctor 1.0.0`, and it contains no bytecode caches or private session/vault data.
 
 ## What does not exist yet
@@ -193,7 +192,7 @@ against the implementation.
   Windows/3.11/3.12 execution remains CI evidence rather than local proof. The release
   publish job is gated on a `v*` tag so a manual dispatch from a branch cannot publish a
   branch-named release. Marketplace publication still requires owner approval of the
-  proprietary licensing and distribution terms.
+  distribution terms.
 
 ## V1 release preparation (2026-12-05)
 
@@ -250,9 +249,10 @@ against the implementation.
   are excluded from the sdist and bundle. Public docs are limited to product/engineering
   documents, ADRs, the report example, and the security review. All public document links
   resolve.
-- **P8 — licensing:** `pyproject.toml` remains `Proprietary`; no license terms were changed.
-  The unresolved distribution/pricing decision and the owner approval required for
-  marketplace publication are documented in [[RELEASING]].
+- **P8 — licensing:** at that point `pyproject.toml` still declared `Proprietary` and no
+  license terms had changed. This was superseded by ADR-0023: the project is now MIT
+  licensed with a root `LICENSE` file. Pricing and marketplace publication remain owner
+  decisions and are documented in [[RELEASING]].
 
 ## Verification evidence
 
@@ -356,8 +356,9 @@ Run from the repository root on 2026-12-05:
   existing tests use inline assertions. This is a documented maintenance item.
 - The Agensi bundle shape is reproducible and tested, but marketplace acceptance of the
   layout remains unconfirmed until a real upload.
-- The licensing metadata is `Proprietary` and no root `LICENSE` file exists; distribution
-  and pricing remain undecided. Marketplace publication requires explicit owner approval.
+- The licensing metadata is MIT and the root `LICENSE` file is authoritative (ADR-0023);
+  pricing and marketplace publication remain owner decisions and require explicit
+  approval.
 - The sdist/wheel content test is skipped when the `build` frontend is not installed; CI
   installs it through the `dev` extra.
 - The application version is `1.0.0`. The release manager creates and pushes the `v1.0.0`

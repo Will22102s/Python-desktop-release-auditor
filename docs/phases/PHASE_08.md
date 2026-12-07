@@ -211,7 +211,7 @@ unchanged.
 
 - Root `SKILL.md` is canonical and now provisions the engine when it is the only uploaded
   file. It pins the immutable full commit
-  `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`, implements Bash (Linux/macOS) and PowerShell
+  `d39dd988efdc314234e1d329e03ffc9346fadc8a`, implements Bash (Linux/macOS) and PowerShell
   (Windows) bootstrap blocks, and uses a per-revision user cache. A valid checkout is
   reused offline; unrelated or modified checkouts are refused and left untouched. The
   bootstrap writes a verified `run-doctor`/`run-doctor.ps1` runner and never requires
@@ -242,7 +242,7 @@ Local Linux host, 2026-12-06:
 # skip: tests/integration/test_skill_bootstrap.py:555 (pwsh is required)
 
 .venv/bin/python -m pytest --cov=release_doctor --cov-report=term
-TOTAL 6784 statements, 575 missed, 92%
+TOTAL 6784 statements, 574 missed, 92%
 
 .venv/bin/ruff check .
 All checks passed!
@@ -276,8 +276,108 @@ security invariants: OK (69 source files; subprocess allowlist: parsing/authenti
 
 - PowerShell was checked statically only; `pwsh` is absent on this Linux host, so the
   Windows bootstrap test is skipped locally and remains CI evidence.
-- The engine fixes and rewritten skill are uncommitted. The pinned public revision
-  `7cf6ba9…` does not contain the INST/DEP changes; commit and publish them, then advance
-  the pin in both bootstrap blocks and the reference links, rebuild the bundle, and record
-  the new SHA (see [RELEASING.md](../RELEASING.md)).
+- The engine fixes are committed in the pinned public revision `d39dd98`. The offline
+  bundle, manifest, verifier, sanitizer, and provisioning-hardening changes are committed
+  locally and remain to be pushed. The verification bundle was built from the committed tree
+  and records `source_tree: "clean"`; the engine files match the pin.
+- The marketplace still has to accept the bundle on a real upload.
+
+## Offline bundle and provisioning hardening (2026-12-07)
+
+The multi-file bundle became the preferred restricted/offline delivery path; the standalone
+`SKILL.md` remains a network-dependent fallback.
+
+### What changed
+
+- `scripts/build_agensi_bundle.py` now generates `engine-manifest.json`
+  (`manifest_version` `1`) with the product, engine version, full Git revision,
+  `source_tree` (`clean`/`modified`), required files, and a SHA-256 hash and byte size for
+  every other bundle file. It parses the pin from both bootstraps, verifies that the pin is
+  a commit in the repository, records it as `engine_revision`, marks `source_tree` modified
+  when bundled engine files differ from the pin or the tree is dirty, and self-verifies the
+  manifest. `--allow-dirty` permits a local verification bundle.
+- Added `scripts/verify_engine.py`: the canonical manifest verifier. It checks the format,
+  product, pinned revision, required files, every hash and size, the verifier hash, and
+  rejects unlisted, symlinked, special, escaping, or non-regular entries.
+- Added `schemas/engine-manifest.schema.json` with `$id`
+  `urn:python-desktop-release-doctor:engine-manifest:1`.
+- Added `scripts/sanitize_git_error.py`: the canonical fail-closed Git-error sanitizer. It
+  masks URL credentials, redacts authorization values and token/password/secret assignments,
+  removes known token shapes, replaces the home directory with `~`, strips control
+  characters, and truncates the line. If it fails, the detail is empty and only the generic
+  classification is reported.
+- Rewrote the `SKILL.md` runtime/provisioning section: Bash 3.2+ requirement, `mktemp -d`
+  staging and traps, random GUID PowerShell staging, bundle discovery from
+  `AUDITOR_BUNDLE_DIR`, the auditor-home `bundle/` directory, and documented per-user
+  Agensi/Claude/OpenCode/Codex skill roots; manifest verification; fail-closed sanitizer;
+  the new pin; and exit codes `10`–`17` plus runner code `20`.
+- The generated runner re-verifies the manifest, revision, hashes, verifier hash,
+  interpreter, and launcher version before every audit. A failed check is
+  `ENGINE_INVALID code=20`.
+- Advanced the pin from the previous revision to
+  `d39dd988efdc314234e1d329e03ffc9346fadc8a` across `SKILL.md`, the public docs, the
+  status notes, the ADR, and the tests.
+- Rewrote `tests/integration/test_skill_bootstrap.py` and updated
+  `tests/integration/test_release_packaging.py` for manifest bundles, sanitizer/verifier
+  identity, cross-surface pin consistency, tamper refusal, temporary-directory safety, a
+  real offline bundle audit, and DNS failure.
+
+### Verification evidence
+
+Local Linux host, 2026-12-07:
+
+```text
+.venv/bin/python -m pytest -q
+626 passed, 1 skipped in 9.11s
+# skip: tests/integration/test_skill_bootstrap.py (pwsh is required)
+
+.venv/bin/python -m pytest --cov=release_doctor --cov-report=term
+TOTAL 6784 statements, 574 missed, 92%
+
+.venv/bin/ruff check .
+All checks passed!
+
+.venv/bin/ruff format --check .
+196 files already formatted
+
+.venv/bin/mypy src
+Success: no issues found in 69 source files
+
+.venv/bin/doctor --version
+doctor 1.0.0
+
+.venv/bin/python scripts/check_security_invariants.py
+security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)
+```
+
+- `tests/integration/test_skill_bootstrap.py` and `test_release_packaging.py`: 45 passed,
+  1 skipped (`pwsh` absent).
+- The bundle built from the committed tree: 125 files (about 1.19 MB uncompressed),
+  `source_tree: "clean"`. The ZIP has 150 entries and is about 396 KB.
+- The extracted ZIP passed `scripts/verify_engine.py` with
+  `ENGINE_VERIFIER_SHA256=9fb7651485a201c82451872db391849e9aab5ffc77b38b66d03578da2f6c1d92`
+  and the launcher printed `doctor 1.0.0`.
+- The exact smoke-test invocation through the extracted bundle runner exited `0` with
+  `completeness=COMPLETE`, `policy=PASS`, one MEDIUM `PROJ-009`, and a schema-valid JSON
+  report plus `artifact-manifest.json`.
+- The offline bundle acceptance audit for `healthy_resources` with `--target windows-x64
+  --ci --fail-on high` produced a schema-valid report with `readiness=REVIEW_REQUIRED`,
+  `completeness=PARTIAL`, `policy=FAIL`, and exit `1`.
+- The DNS-failure run exited `13` with `class=DNS`, printed no credentials, and wrote no
+  report, runner, or `engine.conf`. Tampered bundle and missing manifest exited `16`; an
+  invalid cache exited `12` and was left untouched; a valid cache was reused with zero
+  network calls; tampering after provisioning made the runner exit `20`; a forced sanitizer
+  failure reported only the classification.
+- The ZIP contains no internal session/status/phase/prompt docs, no `.github/`,
+  `.obsidian/`, `.opencode/`, `graphify-out/`, `__pycache__`, or `.pyc` files, and no local
+  absolute paths or private workspace URLs.
+
+### Known limitations (offline bundle)
+
+- PowerShell was not executed on this Linux host; it remains static-test and CI evidence.
+- The bundle is an integrity record, not a signature; anyone who can rewrite the bundle can
+  rewrite the manifest.
+- The local verification bundle was built from the committed tree and is not a tagged
+  release artifact. A release bundle must be built from a clean tree whose engine files
+  match the pin.
 - The marketplace still has to accept the bundle on a real upload.

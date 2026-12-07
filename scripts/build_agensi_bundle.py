@@ -3,24 +3,35 @@
 
 The bundle is a deliberate subset of the repository, not a copy of the working tree.
 It contains the skill contract, the typed package, the bundled launcher, the schemas,
-and the documentation the skill links to. Local vault/AI tooling, GitHub workflows,
-tests, caches, and generated output are excluded (ADR-0020).
+the machine-readable engine manifest, and the documentation the skill links to. Local
+vault/AI tooling, GitHub workflows, tests, caches, and generated output are excluded
+(ADR-0020, ADR-0024).
 
 The script is deterministic in content and refuses to replace an existing bundle unless
 ``--force`` is supplied. The canonical ``SKILL.md`` is copied byte-for-byte and verified
 after the copy, so the bundle cannot silently drift from the repository skill contract.
-It never executes the packaged CLI; verification is a separate release step.
+The manifest records the engine revision, version, required files, and a SHA-256 hash for
+every other bundle file. It is an integrity and consistency record, not a signature or a
+publisher-authentication mechanism. It never executes the packaged CLI; verification is a
+separate release step.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE_NAME = "python-desktop-release-auditor"
+MANIFEST_NAME = "engine-manifest.json"
+MANIFEST_VERSION = 1
+PRODUCT = "Python Desktop Release Auditor"
 
 BUNDLE_FILES = (
     "SKILL.md",
@@ -59,6 +70,17 @@ BUNDLE_DOCS = (
     "docs/security/PHASE_8_SECURITY_REVIEW.md",
 )
 
+REQUIRED_FILES = (
+    "SKILL.md",
+    "scripts/doctor.py",
+    "scripts/verify_engine.py",
+    "src/release_doctor/cli/app.py",
+    "src/release_doctor/version.py",
+    "pyproject.toml",
+    "schemas/report.schema.json",
+    "schemas/engine-manifest.schema.json",
+)
+
 IGNORED_NAMES = (
     "__pycache__",
     "*.py[cod]",
@@ -70,7 +92,137 @@ IGNORED_NAMES = (
 )
 
 
-def _build(output: Path, *, force: bool) -> Path:
+def _git(*args: str) -> str:
+    completed = subprocess.run(
+        ["git", "-C", str(ROOT), *args],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if completed.returncode != 0:
+        raise SystemExit(f"error: git {' '.join(args)} failed: {completed.stderr.strip()}")
+    return completed.stdout
+
+
+def _skill_pin() -> str:
+    """Read the one full-SHA pin shared by the Bash and PowerShell bootstraps."""
+
+    text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    bash = re.search(r'AUDITOR_REVISION="([0-9a-f]{40})"', text)
+    powershell = re.search(r"\$AuditorRevision = '([0-9a-f]{40})'", text)
+    if bash is None or powershell is None:
+        raise SystemExit(
+            "error: SKILL.md does not declare a full 40-character pin in both bootstraps"
+        )
+    if bash.group(1) != powershell.group(1):
+        raise SystemExit("error: SKILL.md declares different Bash and PowerShell pins")
+    return bash.group(1)
+
+
+def _engine_version() -> str:
+    text = (ROOT / "src" / "release_doctor" / "version.py").read_text(encoding="utf-8")
+    match = re.search(r'^__version__ = "([^"]+)"$', text, re.MULTILINE)
+    if match is None:
+        raise SystemExit("error: src/release_doctor/version.py does not declare __version__")
+    return match.group(1)
+
+
+def _commit_exists(revision: str) -> bool:
+    completed = subprocess.run(
+        ["git", "-C", str(ROOT), "cat-file", "-e", f"{revision}^{{commit}}"],
+        capture_output=True,
+        timeout=60,
+    )
+    return completed.returncode == 0
+
+
+def _source_state(pin: str, *, pin_available: bool) -> tuple[str, bool]:
+    """Return the engine pin and whether bundled inputs differ from it.
+
+    The skill wrapper may be newer than the pinned engine. The manifest records the engine
+    revision, so ``source_tree`` is clean when the bundled engine files match the pin and the
+    bundle inputs have no uncommitted changes. A shallow checkout that does not contain the
+    pin is treated as modified; ``--allow-dirty`` permits a local verification bundle.
+    """
+
+    paths = [*BUNDLE_FILES, *BUNDLE_DIRECTORIES, *BUNDLE_DOCS]
+    status = _git("status", "--porcelain", "--untracked-files=normal", "--", *paths)
+    if status.strip():
+        return pin, True
+    if not pin_available:
+        return pin, True
+    engine_paths = ("src", "scripts/doctor.py", "pyproject.toml", "schemas/report.schema.json")
+    diff = subprocess.run(
+        ["git", "-C", str(ROOT), "diff", "--quiet", pin, "--", *engine_paths],
+        capture_output=True,
+        timeout=60,
+    )
+    return pin, diff.returncode != 0
+
+
+def _manifest(target: Path, revision: str, source_tree: str) -> dict[str, object]:
+    files: list[dict[str, object]] = []
+    for path in sorted(target.rglob("*")):
+        if path == target / MANIFEST_NAME:
+            continue
+        if path.is_symlink():
+            raise SystemExit(f"error: refusing to package a symlink: {path}")
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        files.append(
+            {
+                "path": path.relative_to(target).as_posix(),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+        )
+    return {
+        "manifest_version": MANIFEST_VERSION,
+        "product": PRODUCT,
+        "engine_version": _engine_version(),
+        "engine_revision": revision,
+        "source_tree": source_tree,
+        "required_files": list(REQUIRED_FILES),
+        "files": files,
+    }
+
+
+def _write_manifest(target: Path, manifest: dict[str, object]) -> None:
+    payload = json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
+    (target / MANIFEST_NAME).write_text(payload, encoding="utf-8")
+
+
+def _verify_manifest(target: Path, revision: str) -> None:
+    """Self-check the generated manifest before reporting success."""
+
+    manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
+    if manifest.get("manifest_version") != MANIFEST_VERSION:
+        raise SystemExit("error: generated manifest has the wrong format version")
+    if manifest.get("product") != PRODUCT:
+        raise SystemExit("error: generated manifest has the wrong product name")
+    if manifest.get("engine_revision") != revision:
+        raise SystemExit("error: generated manifest has the wrong engine revision")
+    if manifest.get("engine_version") != _engine_version():
+        raise SystemExit("error: generated manifest has the wrong engine version")
+    listed = set()
+    for entry in manifest.get("files", []):
+        relative = entry["path"]
+        listed.add(relative)
+        path = target / relative
+        if path.is_symlink() or not path.is_file():
+            raise SystemExit(f"error: manifest entry is not a regular file: {relative}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest != entry["sha256"]:
+            raise SystemExit(f"error: manifest hash does not match: {relative}")
+    for required in REQUIRED_FILES:
+        if required not in listed:
+            raise SystemExit(f"error: manifest does not list a required file: {required}")
+        if not (target / required).is_file():
+            raise SystemExit(f"error: bundle is missing a required file: {required}")
+
+
+def _build(output: Path, *, force: bool, allow_dirty: bool) -> Path:
     target = output / BUNDLE_NAME
     if target.exists():
         if not force:
@@ -86,6 +238,20 @@ def _build(output: Path, *, force: bool) -> Path:
     ]
     if missing:
         raise SystemExit(f"error: missing bundle input: {', '.join(missing)}")
+
+    pin = _skill_pin()
+    pin_available = _commit_exists(pin)
+    if not pin_available and not allow_dirty:
+        raise SystemExit(
+            f"error: the pin {pin} declared by SKILL.md is not a commit in this repository; "
+            "fetch the pinned revision before building the bundle"
+        )
+    revision, dirty = _source_state(pin, pin_available=pin_available)
+    if dirty and not allow_dirty:
+        raise SystemExit(
+            "error: bundled engine inputs differ from the pin; commit them or pass "
+            "--allow-dirty for a local verification bundle"
+        )
 
     target.mkdir(parents=True)
     for name in BUNDLE_FILES:
@@ -108,7 +274,11 @@ def _build(output: Path, *, force: bool) -> Path:
             )
         else:
             shutil.copy2(source, destination)
+
     _verify_skill_identity(target)
+    manifest = _manifest(target, revision, "modified" if dirty else "clean")
+    _write_manifest(target, manifest)
+    _verify_manifest(target, revision)
     return target
 
 
@@ -129,7 +299,7 @@ def _summary(target: Path) -> tuple[int, int]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build the curated Agensi skill bundle (ADR-0020).",
+        description="Build the curated Agensi skill bundle (ADR-0020, ADR-0024).",
     )
     parser.add_argument(
         "--output",
@@ -142,6 +312,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="replace an existing bundle directory",
     )
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="build from uncommitted inputs and record source_tree=modified",
+    )
     args = parser.parse_args(argv)
 
     output = args.output.resolve()
@@ -149,9 +324,13 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --output must not be the repository root", file=sys.stderr)
         return 2
 
-    target = _build(output, force=args.force)
+    target = _build(output, force=args.force, allow_dirty=args.allow_dirty)
     file_count, total_bytes = _summary(target)
+    manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
     print(f"bundle: {target}")
+    print(f"manifest: {target / MANIFEST_NAME}")
+    print(f"engine: {manifest['engine_version']} ({manifest['engine_revision']})")
+    print(f"source tree: {manifest['source_tree']}")
     print(f"files: {file_count}")
     print(f"bytes: {total_bytes}")
     return 0

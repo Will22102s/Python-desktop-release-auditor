@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:python-desktop-release-doctor:engine-manifest:1",
+  "title": "Python Desktop Release Auditor engine manifest",
+  "description": "Integrity and consistency record for a multi-file skill bundle. It is not a signature and does not authenticate a publisher.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifest_version",
+    "product",
+    "engine_version",
+    "engine_revision",
+    "source_tree",
+    "required_files",
+    "files"
+  ],
+  "properties": {
+    "manifest_version": {
+      "const": 1
+    },
+    "product": {
+      "const": "Python Desktop Release Auditor"
+    },
+    "engine_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "engine_revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "source_tree": {
+      "enum": ["clean", "modified"]
+    },
+    "required_files": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "size"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

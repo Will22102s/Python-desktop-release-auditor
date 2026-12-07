@@ -3,19 +3,27 @@
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
 
-## 0. Resume snapshot (2026-12-06)
+## 0. Resume snapshot (2026-12-07)
 
 - **Phase 8 complete; V1 feature-complete and release-prepared at `1.0.0`; Phase 7 deferred
   to V1.1.** The `v1.0.0` tag has not been created.
-- 606 tests pass, 1 skipped (the PowerShell clone test; `pwsh` is absent on this host);
-  coverage 92% (6784 statements, 575 missed); Ruff and Mypy clean (69 source files).
+- 626 tests pass, 1 skipped (the PowerShell clone test; `pwsh` is absent on this host);
+  coverage 92% (6784 statements, 574 missed); Ruff and Mypy clean (69 source files).
 - Skill provisioning: canonical `SKILL.md` pins full commit
-  `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`, supports Bash and PowerShell, uses a
-  per-revision cache, refuses modified/unrelated checkouts, reuses a valid cache offline,
-  and writes a verified runner. The bundle builder copies `SKILL.md` byte-for-byte.
+  `d39dd988efdc314234e1d329e03ffc9346fadc8a`, supports Bash 3.2+ and PowerShell 5.1+,
+  uses a per-revision cache, refuses modified/unrelated checkouts, reuses a valid cache
+  offline, and writes a verified runner. The bundle builder copies `SKILL.md` byte-for-byte.
+- Multi-file bundle: `engine-manifest.json` records the revision, version, source-tree
+  state, required files, and a SHA-256 hash for every other bundle file.
+  `scripts/verify_engine.py` verifies the manifest before an audit; the same verifier is
+  embedded byte-for-byte in both bootstraps. The manifest is an integrity record, not a
+  signature. A valid bundle needs no Git and no network.
+- Provisioning hardening: fail-closed Git-error sanitizer
+  (`scripts/sanitize_git_error.py`), `mktemp`/GUID staging, no pre-deletion of guessed
+  paths, documented bundle discovery roots, and `PROVISION_FAILED code=17` for an
+  unsupported shell. Raw Git output and credentials are never printed.
 - Engine regression fixes: INST-002/INST-004 user-data detection and DEP-006 development
-  tools declared for production. They are uncommitted and not in the pinned public
-  revision; advance the pin after commit and publication.
+  tools declared for production are committed in the pinned public revision.
 - Release preparation: `CHANGELOG.md`, curated sdist allowlist, `release` extra,
   `scripts/build_agensi_bundle.py`, pinned GitHub Actions, and the `.obsidian/plugins`
   Git decision (ADR-0020). The Agensi bundle is reproducible from
@@ -46,10 +54,13 @@
   JSON, Markdown, and HTML.
 - Agensi skill: `SKILL.md` is canonical and pins an immutable full commit SHA. It
   provisions the engine when only the skill file is uploaded, runs the verified launcher,
-  and interprets the authoritative JSON report; it does not reimplement checks. Bash and
-  PowerShell are supported; the generated bundle is byte-checked against the canonical
+  and interprets the authoritative JSON report; it does not reimplement checks. The
+  multi-file bundle is the preferred offline path: it carries `engine-manifest.json`,
+  `scripts/verify_engine.py`, the complete package, schemas, and public docs. Bash 3.2+ and
+  PowerShell 5.1+ are supported; the generated bundle is byte-checked against the canonical
   skill (ADR-0019, ADR-0024).
-- Bundled launcher: `scripts/doctor.py`. Static release gate:
+- Bundled launcher: `scripts/doctor.py`. Engine verifier: `scripts/verify_engine.py`.
+  Git-error sanitizer: `scripts/sanitize_git_error.py`. Static release gate:
   `scripts/check_security_invariants.py`. Performance harness:
   `scripts/benchmark_large_project.py`.
 - Cross-platform CI and release workflows: Linux + Windows, Python 3.11–3.13,

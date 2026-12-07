@@ -402,13 +402,20 @@ Table-driven tests for all combinations in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULE
 - `tests/integration/test_skill_bootstrap.py` extracts the Bash bootstrap from `SKILL.md`
   and runs it against a temporary Git remote for: a fresh pinned clone, reuse, offline
   reuse, an unrelated cache directory, a checkout at a different revision, a modified
-  checkout, missing Git, an unreachable repository, a missing revision, bundle mode, the
+  checkout, missing Git, an unreachable repository, a missing revision, bundle discovery,
+  manifest verification, tampered/unlisted/missing-manifest/wrong-revision bundles, the
   published runner without provisioning, and Git error classification.
+- The suite proves the embedded verifier and sanitizer are byte-identical to
+  `scripts/verify_engine.py` and `scripts/sanitize_git_error.py`, that the pin is consistent
+  across every active surface, and that sanitizer failure is fail-closed.
+- A real offline bundle audit writes a schema-valid JSON report through the actual engine;
+  a DNS failure creates no report, runner, or `engine.conf`.
 - The PowerShell block is checked statically for the pin, per-revision cache, interpreter
   preference (`py -3`, `python`), runner, bundle mode, and error classes. A PowerShell clone
   test runs when `pwsh` is available.
 - The bundle builder copies the canonical `SKILL.md` byte-for-byte; tests assert identity
-  and that a drifted bundle is refused.
+  and that a drifted bundle is refused. `test_release_packaging.py` checks every manifest
+  hash and runs the shipped verifier.
 - A repository-launcher test validates the real JSON report fields, including
   `recommendation`, `completeness.status`, and `summary.failed_modules`.
 
@@ -629,6 +636,6 @@ gate or a prediction for a specific codebase.
 ### Post-V1 maintenance (2026-12-06)
 - Skill provisioning and engine regression tests added (INST-002/INST-004, DEP-006,
   `summary.failed_modules`).
-- Current local Linux result: `606 passed, 1 skipped` (`pwsh` absent), 92% coverage
-  (6784 statements, 575 missed), Ruff check/format clean, Mypy clean (69 source files),
+- Current local Linux result: `626 passed, 1 skipped` (`pwsh` absent), 92% coverage
+  (6784 statements, 574 missed), Ruff check/format clean, Mypy clean (69 source files),
   security invariants clean.

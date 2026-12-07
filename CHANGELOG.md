@@ -14,7 +14,7 @@ independent contracts; see [docs/REPORT_SCHEMA.md](docs/REPORT_SCHEMA.md) and
 
 - `SKILL.md` can run from a standalone marketplace upload without an installed `doctor` or a
   repository bundle. It verifies Python 3.11+ and Git, reuses a verified checkout of the
-  immutable full commit `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf` in a per-revision user
+  immutable full commit `d39dd988efdc314234e1d329e03ffc9346fadc8a` in a per-revision user
   cache, or fetches that exact revision from the fixed repository URL. Bash (Linux/macOS)
   and PowerShell (Windows) bootstrap blocks validate `HEAD`, `origin`, the required engine
   files, and a clean tree, use atomic staging, report `PROVISION_FAILED`/`ENGINE_INVALID`
@@ -23,6 +23,30 @@ independent contracts; see [docs/REPORT_SCHEMA.md](docs/REPORT_SCHEMA.md) and
   refused and left untouched (ADR-0024).
 - The Agensi bundle builder copies the canonical `SKILL.md` byte-for-byte and fails on
   drift; packaging tests assert identity.
+- The multi-file bundle now carries `engine-manifest.json` (`manifest_version` `1`) with
+  the product, engine version, full Git revision, source-tree state, required files, and a
+  SHA-256 hash and byte size for every other bundle file. The manifest excludes itself and
+  is an integrity record, not a signature or publisher-authentication mechanism. The builder
+  records the `SKILL.md` pin as the engine revision; a clean bundle may be built from a skill
+  commit newer than the engine when the bundled engine files match the pin.
+- `scripts/verify_engine.py` verifies the manifest format, product, pinned revision,
+  required files, every hash and size, the verifier hash, and rejects unlisted, symlinked,
+  special, escaping, or non-regular entries. The same verifier is embedded byte-for-byte in
+  both bootstraps and is re-hashed by the generated runner before every audit.
+- The bundle bootstrap discovers the engine from `AUDITOR_BUNDLE_DIR`, the auditor-home
+  `bundle/` directory, or documented per-user Agensi/Claude/OpenCode/Codex skill roots. It
+  never searches the inspected project or the current working directory and never executes
+  a `doctor.py` found in the inspected project. Bundle mode needs no Git and no network.
+- `scripts/sanitize_git_error.py` is the canonical fail-closed Git-error sanitizer. It masks
+  URL credentials, redacts authorization values and token/password/secret assignments,
+  removes known token shapes, replaces the home directory with `~`, strips control
+  characters, and truncates the line. If sanitization fails, only the generic
+  classification is reported; raw Git output is never printed.
+- Provisioning staging uses `mktemp -d` on POSIX and an exclusive random GUID directory on
+  Windows. It never pre-deletes a guessed path and removes only the directory it created.
+  The temporary Git error log is removed on success and failure.
+- The POSIX bootstrap explicitly requires Bash 3.2+ and reports
+  `PROVISION_FAILED code=17` under POSIX `sh`; provisioning codes now run `10`–`17`.
 - `INST-002` detects user-data destinations in both `[Dirs]` and `[Files]` with
   case-insensitive, separator-normalized names (`userdata`, `user_data`, `user-data`,
   `appdata`, `saves`, and related names). `INST-004` reports whole-`{app}` uninstall
@@ -32,9 +56,13 @@ independent contracts; see [docs/REPORT_SCHEMA.md](docs/REPORT_SCHEMA.md) and
   by first-party source or listed as PyInstaller hidden imports. A declaration alone is not
   a finding; local modules and test-only imports are ignored.
 - Tests cover the skill bootstrap (pinned clone, reuse, offline reuse, unrelated cache,
-  wrong revision, modified checkout, missing Git, unreachable repository, missing revision,
-  bundle mode, runner revalidation, and Git error classification), the installer fixes, the
-  dependency catalog, and `summary.failed_modules` semantics.
+  wrong revision, unexpected origin, modified checkout, missing Git, unreachable repository,
+  missing revision, bundle discovery and manifest verification, tampered/unlisted/missing-
+  manifest/wrong-revision bundles, runner revalidation after tampering, fail-closed
+  sanitization, safe temporary directories, separate-shell invocation, and Git error
+  classification), the installer fixes, the dependency catalog, and `summary.failed_modules`
+  semantics. A real offline bundle audit writes a schema-valid JSON report through the
+  actual engine, and a DNS failure creates no report.
 
 ### Changed
 
@@ -45,6 +73,9 @@ independent contracts; see [docs/REPORT_SCHEMA.md](docs/REPORT_SCHEMA.md) and
   `completeness.status` values, and honest source-only audit guidance.
 - `doctor rules show` labels the field `Recommendation:` instead of `Remediation:`; the
   report field name is unchanged.
+- Documented that a relative `--output` path is resolved against the audited project root,
+  not the current working directory, and added a regression test for that behavior. This is
+  existing CLI behavior, not a CLI change.
 - The rule catalog version is `2026.12.3`. `summary.failed_modules` is documented and
   tested as the count of completed modules with at least one failed check, not an engine
   error count.

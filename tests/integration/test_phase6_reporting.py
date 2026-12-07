@@ -86,6 +86,25 @@ def test_default_output_directory_is_project_relative(tmp_path: Path) -> None:
     assert document["ci"]["enabled"] is True
 
 
+def test_relative_output_directory_is_project_relative(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    shutil.copytree(FIXTURES / "missing_literal_resource", project)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    assert audit(str(project), "--target", "windows-x64", "--ci", "--output", "reports") == 1
+
+    assert (project / "reports" / "release-doctor-report.json").is_file()
+    assert not (elsewhere / "reports").exists()
+    document = json.loads(
+        (project / "reports" / "release-doctor-report.json").read_text(encoding="utf-8")
+    )
+    assert "--output reports" in document["audit"]["command"]
+
+
 def test_format_without_output_uses_default_directory(tmp_path: Path) -> None:
     project = tmp_path / "project"
     shutil.copytree(FIXTURES / "missing_literal_resource", project)

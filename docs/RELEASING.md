@@ -85,6 +85,8 @@ Then verify:
       and bundle.
 - [ ] The Agensi bundle builds and its launcher prints the same version.
 - [ ] The bundled `SKILL.md` is byte-identical to the canonical repository `SKILL.md`.
+- [ ] `engine-manifest.json` records the pinned revision, the engine version, the required
+      files, and a hash for every other bundle file; `scripts/verify_engine.py` exits `0`.
 - [ ] The bundle contains no `__pycache__` or `.pyc` files after verification.
 - [ ] The release workflow quality gate (tests, security, lint, format, type check) passes.
 - [ ] The wheel installs in a clean virtual environment and `doctor --version` works.
@@ -165,6 +167,11 @@ working tree. Build it with the release script rather than copying files by hand
 python scripts/build_agensi_bundle.py --output dist/agensi-bundle --force
 ```
 
+For a local verification bundle from a tree with uncommitted bundle inputs, add
+`--allow-dirty`. The manifest then records `source_tree: "modified"`; a release bundle must
+be built from a clean tree whose engine files match the pinned revision and must record
+`source_tree: "clean"`.
+
 The result is `dist/agensi-bundle/python-desktop-release-auditor/` with this exact shape:
 
 ```text
@@ -174,10 +181,13 @@ python-desktop-release-auditor/
 ├── CHANGELOG.md
 ├── LICENSE                  # MIT License
 ├── pyproject.toml
+├── engine-manifest.json     # integrity record: revision, version, required files, hashes
 ├── src/
 │   └── release_doctor/      # the typed package; the only diagnostic implementation
 ├── scripts/
 │   ├── doctor.py            # bundled launcher (adds src/ to sys.path)
+│   ├── verify_engine.py     # manifest/revision/hash verifier used by the bootstrap
+│   ├── sanitize_git_error.py
 │   ├── build_agensi_bundle.py
 │   ├── check_security_invariants.py
 │   └── benchmark_large_project.py
@@ -190,15 +200,35 @@ prompt notes, `.github/`, `.obsidian/`, `.opencode/`, `opencode.json`, `.graphif
 `graphify-out/`, caches, and generated output. The source distribution is the place to
 obtain the test suite.
 
+The current bundle has 125 files (about 1.18 MB uncompressed). That fits the website upload
+limit (1,000 files / 50 MB) but exceeds the 100-file agent-upload path, so upload the ZIP
+through the website rather than the agent upload.
+
 Verify the bundle before upload:
 
 ```bash
+python dist/agensi-bundle/python-desktop-release-auditor/scripts/verify_engine.py \
+  dist/agensi-bundle/python-desktop-release-auditor \
+  d39dd988efdc314234e1d329e03ffc9346fadc8a
 PYTHONDONTWRITEBYTECODE=1 python dist/agensi-bundle/python-desktop-release-auditor/scripts/doctor.py --version
 find dist/agensi-bundle -type d -name __pycache__ -o -type f -name '*.pyc'
 ```
 
-The `find` command must print nothing. Bytecode caches are never part of the final bundle;
-`PYTHONDONTWRITEBYTECODE=1` prevents the verification run from creating them.
+The verifier must print `ENGINE_VERSION`, `ENGINE_REVISION`, and `ENGINE_VERIFIER_SHA256`
+and exit `0`. The launcher must print `doctor 1.0.0`. The `find` command must print
+nothing. Bytecode caches are never part of the final bundle; `PYTHONDONTWRITEBYTECODE=1`
+prevents the verification run from creating them.
+
+The manifest records `manifest_version` `1`, the product name, the engine version, the full
+Git revision, `source_tree` (`clean` or `modified`), the required files, and a SHA-256 hash
+and byte size for every other bundle file. The manifest excludes itself from its own hash
+list. The builder records the pin declared by `SKILL.md` as the engine revision; the skill
+wrapper may be newer than the pinned engine, so `source_tree` is `clean` when the bundled
+engine files match the pin and the bundle inputs are committed. It is an integrity and
+consistency record, **not** a signature and not a publisher-authentication mechanism: anyone
+who can rewrite the bundle can rewrite the manifest. The bootstrap re-verifies the manifest,
+revision, required files, every hash, the verifier hash, and the launcher version before it
+runs an audit.
 
 The skill always runs the repository launcher; it never requires `doctor` on `PATH` and
 never installs the package. The skill must not include a second rule implementation. Do not
@@ -208,8 +238,8 @@ upload a wheel as the skill bundle: the marketplace needs `SKILL.md` at the bund
 
 Agensi can upload a single `SKILL.md`. In that case the skill provisions the engine itself:
 
-- It requires Python 3.11+ and Git for the first run. POSIX prefers `python3`; Windows
-  prefers `py -3`.
+- It requires Bash 3.2+ (run the block with `bash`, not POSIX `sh`) or PowerShell 5.1+,
+  Python 3.11+, and Git for the first run. POSIX prefers `python3`; Windows prefers `py -3`.
 - It reuses a verified checkout at
   `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<full-sha>` on
   Linux/macOS or `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<full-sha>` on
@@ -218,21 +248,35 @@ Agensi can upload a single `SKILL.md`. In that case the skill provisions the eng
   `Will22102s/Python-desktop-release-auditor` URL into a temporary sibling directory,
   verifies `HEAD`, `origin`, `scripts/doctor.py`, `src/release_doctor/cli/app.py`, and
   `pyproject.toml`, and moves it into place only after validation.
+- Temporary staging uses `mktemp -d` on POSIX and a random GUID directory on Windows. It
+  never pre-deletes a guessed path and removes only the directory it created.
 - It refuses to overwrite or repair a cache directory it does not recognize, and it never
   updates a pinned checkout automatically.
+- Git failures are reduced to one sanitized line. Home directories are replaced with `~`,
+  URL credentials are masked, authorization values and token/password/secret assignments
+  are redacted, known token shapes are removed, control characters are stripped, and the
+  line is truncated. If sanitization fails, the detail is empty and only the generic
+  classification is reported; raw Git output is never printed.
 - It writes a verified `run-doctor` (POSIX) or `run-doctor.ps1` (Windows) runner and runs
-  every command through it.
+  every command through it. The runner re-verifies the engine before every invocation.
 
 First use needs network access; later runs reuse the checkout. No global install and no
 `pip install .` is performed (ADR-0024). If a prerequisite fails, the skill reports the
-exact failure classification and no audit runs.
+exact failure classification and no audit runs, no report is created, and no pass/fail
+claim is made.
+
+A multi-file bundle is preferred when the marketplace delivers one. The bootstrap resolves
+the bundle from a documented installed-skill location or `AUDITOR_BUNDLE_DIR`, verifies
+`engine-manifest.json` and every hash, and skips Git and the network entirely. It never
+searches the inspected application or the current working directory for a bundle, and it
+never executes a `doctor.py` found in the inspected project.
 
 ### Skill engine pin
 
 The current pin is:
 
 ```text
-7cf6ba9aef14ad9c9bc501dec894324b9638a9cf
+d39dd988efdc314234e1d329e03ffc9346fadc8a
 ```
 
 This is the revision the standalone bootstrap fetches and the revision used by the
@@ -244,15 +288,21 @@ After publishing a new engine revision, update the pin deliberately:
 
 1. Confirm the new commit is on the public `main`, CI passed, and the release was reviewed.
 2. Replace the SHA in `SKILL.md` (both Bash and PowerShell blocks and the reference links).
-3. Run the bootstrap tests, including the offline-reuse and bundle-identity tests.
-4. Rebuild the Agensi bundle. The builder verifies that the bundled `SKILL.md` is
-   byte-identical to the canonical file.
-5. Verify the bundle launcher and the absence of bytecode caches.
+3. Run the bootstrap tests, including the offline-reuse, bundle-manifest, sanitizer, and
+   bundle-identity tests.
+4. Rebuild the Agensi bundle from a clean tree. The builder verifies that the bundled
+   `SKILL.md` is byte-identical to the canonical file, that the pin is a commit in the
+   repository, and that the bundled engine files match the pin; it records the pin as
+   `engine_revision`.
+5. Run `scripts/verify_engine.py` against the bundle, verify the launcher version, and
+   confirm the absence of bytecode caches.
 6. Record the new SHA in `docs/RELEASING.md`, `docs/status/CURRENT_STATUS.md`, and the
    release notes.
 
 Never edit only the generated bundle. The repository `SKILL.md` is canonical; a bundle that
-differs fails the builder and the packaging tests.
+differs fails the builder and the packaging tests. Never build a release bundle with
+`--allow-dirty`; that flag is only for local verification and records
+`source_tree: "modified"`.
 
 ## Release workflow
 
@@ -312,11 +362,17 @@ this sequence is automated by the working tree; the commands are the procedure.
 
    ```bash
    python scripts/build_agensi_bundle.py --output dist/agensi-bundle --force
+   python dist/agensi-bundle/python-desktop-release-auditor/scripts/verify_engine.py \
+     dist/agensi-bundle/python-desktop-release-auditor \
+     d39dd988efdc314234e1d329e03ffc9346fadc8a
    PYTHONDONTWRITEBYTECODE=1 python dist/agensi-bundle/python-desktop-release-auditor/scripts/doctor.py --version
    find dist/agensi-bundle -type d -name __pycache__ -o -type f -name '*.pyc'
    ```
 
-   The `find` command must print nothing before upload.
+   The verifier must exit `0` and report `ENGINE_VERSION=1.0.0` and
+   `ENGINE_REVISION=d39dd988efdc314234e1d329e03ffc9346fadc8a`. The `find` command must
+   print nothing before upload. The bundle must be built from a clean tree whose engine
+   files match the pin and its manifest must record `source_tree: "clean"`.
 
 6. **Commit the release preparation** with the version, changelog, documentation, and
    packaging changes. Do not tag an uncommitted tree.

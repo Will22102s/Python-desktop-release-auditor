@@ -408,6 +408,46 @@ A true clean-machine test requires a disposable VM or separate machine. The repo
 - CI artifacts should be retained according to the customer's policy; the tool does not upload them.
 - No telemetry, analytics, or network calls in V1.
 
+### 9.1 Skill provisioning and bundle integrity
+
+The marketplace skill is delivered either as a multi-file bundle or as a standalone
+`SKILL.md`. Both shapes have explicit security boundaries:
+
+- **Fixed source.** Standalone provisioning fetches only the pinned full commit SHA from
+  `https://github.com/Will22102s/Python-desktop-release-auditor.git`. It rejects a branch,
+  a tag, a fork, a mirror, a user-supplied URL, and any path derived from the inspected
+  project.
+- **Pinned checkout validation.** A cache checkout must be a Git checkout at the pinned
+  `HEAD`, with the fixed `origin`, the required engine files, and a clean tree. A checkout
+  that fails validation is refused and left untouched; it is never repaired or deleted.
+- **Bundle manifest.** `engine-manifest.json` records the format version, product name,
+  engine version, full Git revision, source-tree state, required files, and a SHA-256 hash
+  and byte size for every other bundle file. It is an integrity and consistency record,
+  not a signature and not a publisher-authentication mechanism. Anyone who can rewrite the
+  bundle can rewrite the manifest.
+- **Bundle verification.** The bootstrap and every runner invocation verify the manifest
+  format, product, pinned revision, required files, every hash, the verifier hash, and the
+  absence of unlisted or non-regular files. A symlink, special file, path escape, missing
+  required file, size mismatch, or hash mismatch is `PROVISION_FAILED code=16` or
+  `ENGINE_INVALID code=20`; the audit never starts.
+- **No project-derived engine.** The bootstrap never searches the inspected project, the
+  current working directory, or a path derived from the project for a bundle or a
+  `doctor.py`. It never executes a `doctor.py` found in the inspected project.
+- **Fail-closed Git diagnostics.** Raw Git stderr is never printed. The sanitizer keeps one
+  line, replaces the home directory with `~`, masks URL credentials, redacts authorization
+  values and token/password/secret assignments, removes known token shapes, strips control
+  characters, and truncates the result. If sanitization fails, the detail is empty and only
+  the generic classification (`DNS`, `TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`,
+  `REVISION_NOT_FOUND`, `UNKNOWN`) is reported.
+- **Safe temporary state.** POSIX staging uses `mktemp -d`; Windows uses an exclusive random
+  GUID directory. The bootstrap never pre-deletes a guessed path and removes only the
+  directory it created. The temporary Git error log is removed on both success and failure.
+- **Explicit shell requirement.** The POSIX block requires Bash 3.2+ and fails with code
+  `17` under POSIX `sh`. It does not claim `sh` compatibility.
+- **Network failure is not an audit result.** With no valid bundle, no valid cache, and no
+  network, the skill reports the sanitized classification, states that no audit ran, creates
+  no report, and makes no pass/fail claim.
+
 ---
 
 ## 10. Known security limitations
@@ -441,6 +481,12 @@ A release is not acceptable unless:
 - [x] A test proves `.spec` files are parsed, not executed (sentinel side effect absent).
 - [x] A test proves release executables are never launched during an audit.
 - [x] A test proves secrets are redacted in JSON, Markdown, HTML, logs, and errors.
+- [x] A test proves the provisioning sanitizer is fail-closed and never prints raw Git
+      output or credentials.
+- [x] A test proves a tampered, incomplete, or unlisted bundle is rejected before an audit.
+- [x] A test proves provisioning never deletes a pre-existing guessed temporary path.
+- [x] A test proves an offline bundle audit writes a real report and a DNS failure creates
+      no report.
 - [x] A test proves HTML contains no unescaped project content and no external resources.
 - [x] A test proves a plain audit does not write output files or modify the project.
 - [x] A test proves symlinks outside the root are not read.

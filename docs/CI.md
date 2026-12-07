@@ -17,8 +17,10 @@ doctor audit . \
 ```
 
 `--ci` is non-interactive and writes the authoritative JSON report to
-`release-doctor-output/release-doctor-report.json` (or `--output DIR`). HTML generation is
-disabled in CI mode. `--ci --format markdown` also writes `release-checklist.md`.
+`release-doctor-output/release-doctor-report.json` (or `--output DIR`). A relative
+`--output` path is resolved against the audited project root, not the current working
+directory. HTML generation is disabled in CI mode. `--ci --format markdown` also writes
+`release-checklist.md`.
 
 A plain `doctor audit` remains read-only and prints a terminal summary. File output is
 enabled by `--output`, `--format`, or `--ci`.

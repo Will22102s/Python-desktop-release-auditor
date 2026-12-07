@@ -488,7 +488,9 @@ It is deterministic and contains no timestamps.
 ### 13.2 Report output files (Phase 6)
 
 Report writing is opt-in. A plain `doctor audit` prints a terminal summary and writes no
-files. File output is enabled by `--output DIR`, `--format FORMAT`, or `--ci`.
+files. File output is enabled by `--output DIR`, `--format FORMAT`, or `--ci`. The default
+directory is `release-doctor-output/` under the project root; a relative `--output` path is
+also resolved against the project root, not the current working directory.
 
 | File | Format | Notes |
 |---|---|---|

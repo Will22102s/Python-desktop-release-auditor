@@ -124,6 +124,13 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
   verified repository launcher without a global install, and the generated bundle is
   byte-checked against the canonical skill; ADR-0024. Engine regression fixes cover
   INST-002/INST-004 user-data detection and DEP-006 production-declared development tools.
+- Offline bundle and provisioning hardening (2026-12-07): the multi-file bundle is the
+  preferred offline path and carries `engine-manifest.json` plus `scripts/verify_engine.py`;
+  both bootstraps verify the manifest, revision, hashes, verifier, and launcher before an
+  audit. Git diagnostics are fail-closed sanitized, staging uses `mktemp`/GUID directories,
+  and the Bash block explicitly requires Bash 3.2+. The pin is
+  `d39dd988efdc314234e1d329e03ffc9346fadc8a`; 626 tests pass. The local verification bundle
+  was built with `--allow-dirty` and is not a release artifact.
 - Internal session/status/phase/prompt notes are maintainer records; they are excluded from
   the published sdist and Agensi bundle.
 - Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make
@@ -140,6 +147,7 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
 - Runtime dependencies: none
 - Primary target: Windows x64, PyInstaller
 - Frameworks: Tkinter, PySide6, PyQt6 (full defined coverage); Flet (partial)
-- Skill: `SKILL.md` provisions the engine and orchestrates the CLI; it does not reimplement
-  checks
+- Skill: the multi-file bundle is preferred and verified by `engine-manifest.json`;
+  standalone `SKILL.md` provisions the pinned engine; the skill orchestrates the CLI and
+  does not reimplement checks
 - Version: `1.0.0` (release prepared; tag not yet created)

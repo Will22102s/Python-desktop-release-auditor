@@ -1,0 +1,1126 @@
+"""Skill provisioning contract (ADR-0024).
+
+These tests execute the Bash bootstrap published in ``SKILL.md`` against temporary Git
+remotes and temporary bundles. They cover pinned reuse, offline cache reuse, atomic
+staging, pin enforcement, unrelated cache directories, missing Git, unreachable
+repositories, missing revisions, bundle discovery, manifest verification, tamper refusal,
+fail-closed sanitization, safe temporary directories, and runner revalidation. PowerShell
+is checked statically on hosts without ``pwsh``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import jsonschema
+import pytest
+
+from release_doctor.version import __version__
+
+ROOT = Path(__file__).resolve().parents[2]
+SKILL = ROOT / "SKILL.md"
+SANITIZER = ROOT / "scripts" / "sanitize_git_error.py"
+VERIFIER = ROOT / "scripts" / "verify_engine.py"
+FIXED_URL = "https://github.com/Will22102s/Python-desktop-release-auditor.git"
+PIN = "d39dd988efdc314234e1d329e03ffc9346fadc8a"
+OLD_PIN = "7cf6ba9aef14ad9c9bc501dec894324b9638a9cf"
+PRODUCT = "Python Desktop Release Auditor"
+BASH = shutil.which("bash") or "/bin/bash"
+PWSH = shutil.which("pwsh") or shutil.which("powershell")
+REQUIRED_FILES = (
+    "SKILL.md",
+    "scripts/doctor.py",
+    "scripts/verify_engine.py",
+    "src/release_doctor/cli/app.py",
+    "src/release_doctor/version.py",
+    "pyproject.toml",
+    "schemas/report.schema.json",
+    "schemas/engine-manifest.schema.json",
+)
+FAKE_SECRETS = ("supersecret", "hunter2", "abc123", "tok_live_123456")
+
+
+def _section(start: str, language: str) -> str:
+    text = SKILL.read_text(encoding="utf-8")
+    section = text[text.index(start) :]
+    return section.split(f"```{language}", 1)[1].split("```", 1)[0]
+
+
+def _bootstrap_script() -> str:
+    block = _section("### Linux and macOS (Bash)", "bash")
+    assert FIXED_URL in block, "the bootstrap block must use the fixed auditor URL"
+    assert PIN in block, "the bootstrap block must pin the full revision"
+    return block.strip() + "\n"
+
+
+def _powershell_bootstrap() -> str:
+    return _section("### Windows (PowerShell)", "powershell")
+
+
+def _heredoc(block: str, marker: str) -> str:
+    marker_at = block.index(f"<<'{marker}'")
+    start = block.index("\n", marker_at) + 1
+    end = block.index(f"\n{marker}\n", start)
+    return block[start:end] + "\n"
+
+
+def _herestring(block: str, name: str) -> str:
+    opener = f"${name} = @'\n"
+    start = block.index(opener) + len(opener)
+    end = block.index("\n'@", start)
+    return block[start:end] + "\n"
+
+
+def _git(remote: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.email=test@example.com", "-c", "user.name=Test", *args],
+        cwd=remote,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def _make_remote(tmp_path: Path) -> Path:
+    remote = tmp_path / "auditor-remote"
+    (remote / "scripts").mkdir(parents=True)
+    (remote / "src" / "release_doctor" / "cli").mkdir(parents=True)
+    (remote / "scripts" / "doctor.py").write_text(
+        "import sys\n"
+        "if '--version' in sys.argv:\n"
+        "    print('doctor 1.0.0')\n"
+        "else:\n"
+        "    raise SystemExit(0)\n",
+        encoding="utf-8",
+    )
+    (remote / "src" / "release_doctor" / "cli" / "app.py").write_text("", encoding="utf-8")
+    (remote / "pyproject.toml").write_text("[project]\nname = 'auditor'\n", encoding="utf-8")
+    _git(remote, "init", "-b", "main")
+    _git(remote, "add", "-A")
+    _git(remote, "commit", "-m", "init")
+    return remote
+
+
+def _remote_sha(remote: Path) -> str:
+    return _git(remote, "rev-parse", "HEAD").strip()
+
+
+def _run_bootstrap(
+    script: str,
+    home: Path,
+    *,
+    repo_url: str | None = None,
+    revision: str | None = None,
+    path: str | None = None,
+    bundle_dir: Path | None = None,
+    auditor_python: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    if repo_url is not None:
+        script = script.replace(FIXED_URL, repo_url)
+    if revision is not None:
+        script = script.replace(PIN, revision)
+    env = {
+        "HOME": str(home),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "PATH": path if path is not None else os.environ.get("PATH", ""),
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    if bundle_dir is not None:
+        env["AUDITOR_BUNDLE_DIR"] = str(bundle_dir)
+    if auditor_python is not None:
+        env["AUDITOR_PYTHON"] = auditor_python
+    return subprocess.run(
+        [BASH, "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def _auditor_home(home: Path) -> Path:
+    return home / ".cache" / "python-desktop-release-auditor"
+
+
+def _cache_repo(home: Path, revision: str) -> Path:
+    return _auditor_home(home) / "repos" / revision
+
+
+def _runner(home: Path) -> Path:
+    return _auditor_home(home) / "run-doctor"
+
+
+def _run_runner(home: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        "HOME": str(home),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "PATH": os.environ.get("PATH", ""),
+    }
+    return subprocess.run(
+        [str(_runner(home)), *arguments],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _bundle_manifest(
+    bundle: Path,
+    *,
+    revision: str = PIN,
+    version: str = "1.0.0",
+    required: tuple[str, ...] = REQUIRED_FILES,
+) -> dict[str, Any]:
+    files = []
+    for path in sorted(bundle.rglob("*")):
+        if path.name == "engine-manifest.json" or not path.is_file():
+            continue
+        data = path.read_bytes()
+        files.append(
+            {
+                "path": path.relative_to(bundle).as_posix(),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+        )
+    return {
+        "manifest_version": 1,
+        "product": PRODUCT,
+        "engine_version": version,
+        "engine_revision": revision,
+        "source_tree": "clean",
+        "required_files": list(required),
+        "files": files,
+    }
+
+
+def _write_manifest(bundle: Path, manifest: dict[str, Any]) -> None:
+    (bundle / "engine-manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _make_bundle(tmp_path: Path, *, revision: str = PIN) -> Path:
+    """Create a minimal bundle whose manifest satisfies the shipped verifier."""
+
+    bundle = tmp_path / "bundle"
+    (bundle / "scripts").mkdir(parents=True)
+    (bundle / "src" / "release_doctor" / "cli").mkdir(parents=True)
+    (bundle / "schemas").mkdir()
+    (bundle / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
+    (bundle / "scripts" / "doctor.py").write_text(
+        "import sys\n"
+        "if '--version' in sys.argv:\n"
+        "    print('doctor 1.0.0')\n"
+        "else:\n"
+        "    raise SystemExit(0)\n",
+        encoding="utf-8",
+    )
+    shutil.copy2(VERIFIER, bundle / "scripts" / "verify_engine.py")
+    (bundle / "src" / "release_doctor" / "cli" / "app.py").write_text("", encoding="utf-8")
+    (bundle / "src" / "release_doctor" / "version.py").write_text(
+        '__version__ = "1.0.0"\n', encoding="utf-8"
+    )
+    (bundle / "pyproject.toml").write_text("[project]\nname = 'auditor'\n", encoding="utf-8")
+    (bundle / "schemas" / "report.schema.json").write_text("{}\n", encoding="utf-8")
+    (bundle / "schemas" / "engine-manifest.schema.json").write_text("{}\n", encoding="utf-8")
+    _write_manifest(bundle, _bundle_manifest(bundle, revision=revision))
+    return bundle
+
+
+def _make_real_bundle(tmp_path: Path) -> Path:
+    """Create an offline bundle from the real engine, launcher, and schemas."""
+
+    bundle = tmp_path / "real-bundle"
+    bundle.mkdir()
+    shutil.copy2(SKILL, bundle / "SKILL.md")
+    (bundle / "scripts").mkdir()
+    shutil.copy2(ROOT / "scripts" / "doctor.py", bundle / "scripts" / "doctor.py")
+    shutil.copy2(VERIFIER, bundle / "scripts" / "verify_engine.py")
+    shutil.copytree(
+        ROOT / "src" / "release_doctor",
+        bundle / "src" / "release_doctor",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    shutil.copy2(ROOT / "pyproject.toml", bundle / "pyproject.toml")
+    (bundle / "schemas").mkdir()
+    shutil.copy2(ROOT / "schemas" / "report.schema.json", bundle / "schemas")
+    shutil.copy2(ROOT / "schemas" / "engine-manifest.schema.json", bundle / "schemas")
+    _write_manifest(bundle, _bundle_manifest(bundle, version=__version__))
+    return bundle
+
+
+def _git_shim(path: Path, marker: Path) -> None:
+    path.write_text(f'#!/bin/sh\necho called >> "{marker}"\nexit 1\n', encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _network_git_shim(path: Path, *, credential: bool = True) -> None:
+    if credential:
+        message = (
+            "fatal: unable to access 'https://alice:supersecret@example.com/repo.git/': "
+            "Could not resolve host: example.com password=hunter2 token=abc123 "
+            "Authorization: Bearer tok_live_123456"
+        )
+    else:
+        message = "fatal: unable to access 'https://example.com/repo.git/': Could not resolve host"
+    path.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *" init "*) exit 0 ;;\n'
+        '  *"remote add"*) exit 0 ;;\n'
+        '  *" fetch "*) printf "%s\\n" "' + message + '" >&2; exit 128 ;;\n'
+        "esac\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+
+
+def _fake_python(path: Path, *, fail_sanitizer: bool) -> None:
+    real = sys.executable
+    fail = "exit 1" if fail_sanitizer else "exit 0"
+    path.write_text(
+        "#!/bin/sh\n"
+        'if [ "${1:-}" = "-" ]; then\n'
+        f"  {fail}\n"
+        "fi\n"
+        'if [ "${1:-}" = "-c" ] && '
+        '[ "${2:-}" = \'import sys; print(sys.executable or "")\' ]; then\n'
+        '  printf "%s\\n" "$0"\n'
+        "  exit 0\n"
+        "fi\n"
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+
+
+def _runner_script() -> str:
+    block = _bootstrap_script()
+    start = block.index("<<'RUNNER'") + len("<<'RUNNER'\n")
+    end = block.index("\nRUNNER\n", start)
+    return block[start:end] + "\n"
+
+
+def _load_script(name: str, path: Path) -> Any:
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_skill_pins_a_full_commit_sha() -> None:
+    text = SKILL.read_text(encoding="utf-8")
+    assert re.fullmatch(r"[0-9a-f]{40}", PIN)
+    assert PIN in text
+    bash = _bootstrap_script()
+    assert "--branch" not in bash
+    assert "git pull" not in bash
+    assert "origin/main" not in bash
+    powershell = _powershell_bootstrap()
+    assert "--branch" not in powershell
+    assert "git pull" not in powershell
+
+
+def test_pin_is_consistent_across_every_active_surface() -> None:
+    bash = _bootstrap_script()
+    powershell = _powershell_bootstrap()
+    assert re.search(r'AUDITOR_REVISION="' + PIN + r'"', bash)
+    assert re.search(r"\$AuditorRevision = '" + PIN + r"'", powershell)
+    for relative in (
+        "README.md",
+        "CHANGELOG.md",
+        "docs/RELEASING.md",
+        "docs/status/CURRENT_STATUS.md",
+        "docs/SESSION_STATE.md",
+        "docs/SESSION_MEMORY.md",
+        "docs/agent-context.md",
+        "docs/phases/PHASE_08.md",
+        "docs/adr/ADR-0024-skill-self-provisioning.md",
+    ):
+        text = (ROOT / relative).read_text(encoding="utf-8")
+        assert PIN in text, f"{relative} does not reference the pinned revision"
+        assert OLD_PIN not in text, f"{relative} still references the old pin"
+
+
+def test_embedded_verifier_matches_the_shipped_script() -> None:
+    canonical = VERIFIER.read_text(encoding="utf-8")
+    assert _heredoc(_bootstrap_script(), "VERIFIER") == canonical
+    assert _herestring(_powershell_bootstrap(), "VerifierCode") == canonical
+
+
+def test_embedded_sanitizer_matches_the_shipped_script() -> None:
+    canonical = SANITIZER.read_text(encoding="utf-8")
+    assert _heredoc(_bootstrap_script(), "SANITIZER") == canonical
+    assert _herestring(_powershell_bootstrap(), "SanitizerCode") == canonical
+
+
+def test_manifest_required_files_match_the_builder_and_verifier() -> None:
+    builder = _load_script("build_agensi_bundle", ROOT / "scripts" / "build_agensi_bundle.py")
+    verifier = _load_script("verify_engine", VERIFIER)
+    assert tuple(builder.REQUIRED_FILES) == REQUIRED_FILES
+    assert tuple(verifier.REQUIRED) == REQUIRED_FILES
+
+
+def test_powershell_bootstrap_is_cross_platform_and_pinned() -> None:
+    block = _powershell_bootstrap()
+    assert PIN in block
+    assert "$env:LOCALAPPDATA" in block
+    assert "run-doctor.ps1" in block
+    assert "$env:AUDITOR_BUNDLE_DIR" in block
+    assert "$env:AUDITOR_PYTHON" in block
+    assert "'py'" in block and "'-3'" in block
+    assert "'python'" in block
+    assert "PROVISION_FAILED" in block
+    assert "ENGINE_READY" in block
+    assert "Get-GitErrorClass" in block
+    for error_class in (
+        "DNS",
+        "TIMEOUT",
+        "TLS",
+        "AUTH",
+        "REPO_UNAVAILABLE",
+        "REVISION_NOT_FOUND",
+        "UNKNOWN",
+    ):
+        assert error_class in block
+    assert "$env:PYTHONDONTWRITEBYTECODE" in block
+    assert "status --porcelain" in block
+    assert "engine-manifest.json" in block
+    assert "verify_engine.py" in block
+    assert "Get-FileHash" in block
+    assert "Fail 16" in block
+    assert "code=17" in block
+    assert "[guid]::NewGuid()" in block
+    assert "Find-Bundle" in block
+    assert "Test-Bundle" in block
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_bootstrap_clones_the_pinned_revision(tmp_path: Path) -> None:
+    remote = _make_remote(tmp_path)
+    sha = _remote_sha(remote)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(_bootstrap_script(), home, repo_url=str(remote), revision=sha)
+
+    assert completed.returncode == 0, completed.stderr
+    assert "ENGINE_READY (cloned)" in completed.stdout
+    assert f"revision={sha}" in completed.stdout
+    repo = _cache_repo(home, sha)
+    assert (repo / "scripts" / "doctor.py").is_file()
+    assert _git(repo, "rev-parse", "HEAD").strip() == sha
+    assert _git(repo, "remote", "get-url", "origin").strip() == str(remote)
+    assert os.access(_runner(home), os.X_OK)
+    version = _run_runner(home, "--version")
+    assert version.returncode == 0, version.stderr
+    assert version.stdout.strip() == "doctor 1.0.0"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_bootstrap_reuses_a_valid_checkout_offline(tmp_path: Path) -> None:
+    remote = _make_remote(tmp_path)
+    sha = _remote_sha(remote)
+    home = tmp_path / "home"
+    home.mkdir()
+    script = _bootstrap_script()
+
+    first = _run_bootstrap(script, home, repo_url=str(remote), revision=sha)
+    assert first.returncode == 0, first.stderr
+
+    marker = _auditor_home(home) / "reuse-marker"
+    marker.write_text("kept\n", encoding="utf-8")
+
+    # The remote is no longer reachable. A valid cache must still provision and run.
+    shutil.move(remote, tmp_path / "auditor-remote-gone")
+
+    second = _run_bootstrap(script, home, repo_url=str(remote), revision=sha)
+    assert second.returncode == 0, second.stderr
+    assert "ENGINE_READY (reused)" in second.stdout
+    assert marker.is_file()
+    assert _git(_cache_repo(home, sha), "status", "--porcelain").strip() == ""
+    version = _run_runner(home, "--version")
+    assert version.returncode == 0, version.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_bootstrap_refuses_an_unrelated_cache_directory(tmp_path: Path) -> None:
+    remote = _make_remote(tmp_path)
+    sha = _remote_sha(remote)
+    home = tmp_path / "home"
+    home.mkdir()
+    repo = _cache_repo(home, sha)
+    repo.mkdir(parents=True)
+    unrelated = repo / "important.txt"
+    unrelated.write_text("do not delete\n", encoding="utf-8")
+
+    completed = _run_bootstrap(_bootstrap_script(), home, repo_url=str(remote), revision=sha)
+
+    assert completed.returncode == 12
+    assert "not a clean, verified checkout" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+    assert unrelated.read_text(encoding="utf-8") == "do not delete\n"
+    assert not (repo / ".git").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_bootstrap_refuses_a_checkout_at_a_different_revision(tmp_path: Path) -> None:
+    remote = _make_remote(tmp_path)
+    sha = _remote_sha(remote)
+    home = tmp_path / "home"
+    home.mkdir()
+    repo = _cache_repo(home, sha)
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-b", "main")
+    _git(repo, "commit", "--allow-empty", "-m", "different")
+    original = _git(repo, "rev-parse", "HEAD").strip()
+
+    completed = _run_bootstrap(_bootstrap_script(), home, repo_url=str(remote), revision=sha)
+
+    assert completed.returncode == 12
+    assert "not the pinned revision" in completed.stderr
+    assert _git(repo, "rev-parse", "HEAD").strip() == original
+    assert not (repo / "scripts" / "doctor.py").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_bootstrap_refuses_a_checkout_with_an_unexpected_origin(tmp_path: Path) -> None:
+    remote = _make_remote(tmp_path)
+    sha = _remote_sha(remote)
+    home = tmp_path / "home"
+    home.mkdir()
+    script = _bootstrap_script()
+
+    first = _run_bootstrap(script, home, repo_url=str(remote), revision=sha)
+    assert first.returncode == 0, first.stderr
+    repo = _cache_repo(home, sha)
+    _git(repo, "remote", "set-url", "origin", "https://example.com/other.git")
+
+    second = _run_bootstrap(script, home, repo_url=str(remote), revision=sha)
+
+    assert second.returncode == 12
+    assert "not a clean, verified checkout" in second.stderr
+    assert "ENGINE_READY" not in second.stdout
+    assert _git(repo, "remote", "get-url", "origin").strip() == "https://example.com/other.git"
+    assert _git(repo, "rev-parse", "HEAD").strip() == sha
+    assert (repo / "scripts" / "doctor.py").is_file()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_bootstrap_refuses_a_modified_pinned_checkout(tmp_path: Path) -> None:
+    remote = _make_remote(tmp_path)
+    sha = _remote_sha(remote)
+    home = tmp_path / "home"
+    home.mkdir()
+    script = _bootstrap_script()
+
+    first = _run_bootstrap(script, home, repo_url=str(remote), revision=sha)
+    assert first.returncode == 0, first.stderr
+
+    tracked = _cache_repo(home, sha) / "pyproject.toml"
+    tracked.write_text("[project]\nname = 'tampered'\n", encoding="utf-8")
+
+    second = _run_bootstrap(script, home, repo_url=str(remote), revision=sha)
+    assert second.returncode == 12
+    assert "not a clean, verified checkout" in second.stderr
+    assert "tampered" in tracked.read_text(encoding="utf-8")
+
+    runner = _run_runner(home, "--version")
+    assert runner.returncode == 20
+    assert "ENGINE_INVALID" in runner.stderr
+    assert "local modifications" in runner.stderr
+
+
+def test_bootstrap_reports_missing_git(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "python3").symlink_to(sys.executable)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        repo_url=str(tmp_path / "missing"),
+        path=str(bin_dir),
+    )
+
+    assert completed.returncode == 10
+    assert "git is required" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_bootstrap_reports_an_unreachable_repository(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        repo_url=str(tmp_path / "does-not-exist"),
+        revision="0" * 40,
+    )
+
+    assert completed.returncode == 13
+    assert "could not clone or fetch" in completed.stderr
+    assert "class=REPO_UNAVAILABLE" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+    repos = _auditor_home(home) / "repos"
+    assert list(repos.glob("*")) == []
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_bootstrap_reports_a_missing_pinned_revision(tmp_path: Path) -> None:
+    remote = _make_remote(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        repo_url=str(remote),
+        revision="1" * 40,
+    )
+
+    assert completed.returncode == 13
+    assert "class=REVISION_NOT_FOUND" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+
+
+def _classification_function() -> str:
+    text = _bootstrap_script()
+    start = text.index("classify_git_error()")
+    end = text.index("\n}\n", start) + 3
+    return text[start:end]
+
+
+def test_git_error_classification_covers_network_failures(tmp_path: Path) -> None:
+    cases = {
+        "dns.log": (
+            "fatal: unable to access 'https://github.com/x/y.git/': "
+            "Could not resolve host: github.com"
+        ),
+        "timeout.log": (
+            "fatal: unable to access 'https://github.com/x/y.git/': "
+            "Operation timed out after 30000 milliseconds"
+        ),
+        "tls.log": "fatal: SSL certificate problem: unable to get local issuer certificate",
+        "auth.log": "fatal: Authentication failed for 'https://github.com/x/y.git/'",
+        "revision.log": "fatal: couldn't find remote ref " + "1" * 40,
+        "repo.log": "fatal: repository 'https://github.com/x/y.git/' not found",
+        "unknown.log": "fatal: something unexpected happened",
+    }
+    paths = []
+    for name, message in cases.items():
+        path = tmp_path / name
+        path.write_text(message + "\n", encoding="utf-8")
+        paths.append(path)
+
+    snippet = (
+        _classification_function() + '\nfor file in "$@"; do classify_git_error "$file"; done\n'
+    )
+    completed = subprocess.run(
+        [BASH, "-c", snippet, "bash", *map(str, paths)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.splitlines() == [
+        "DNS",
+        "TIMEOUT",
+        "TLS",
+        "AUTH",
+        "REVISION_NOT_FOUND",
+        "REPO_UNAVAILABLE",
+        "UNKNOWN",
+    ]
+
+
+def test_sanitizer_redacts_credentials() -> None:
+    module = _load_script("sanitize_git_error", SANITIZER)
+    message = (
+        "fatal: unable to access 'https://alice:supersecret@example.com/repo.git/': "
+        "Could not resolve host password=hunter2 token=abc123 "
+        "Authorization: Bearer tok_live_123456 gh" + "p_abcdefghijklmnopqrstuvwxyz012345"
+    )
+    detail = module.sanitize(message)
+    for secret in FAKE_SECRETS:
+        assert secret not in detail
+    assert "ghp_" not in detail
+    assert "[redacted]" in detail
+    assert "https://***@example.com" in detail
+
+
+def test_sanitizer_failure_is_fail_closed(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    shim = bin_dir / "git"
+    _network_git_shim(shim)
+    wrapper = bin_dir / "python-wrapper"
+    _fake_python(wrapper, fail_sanitizer=True)
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        path=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        auditor_python=str(wrapper),
+    )
+
+    assert completed.returncode == 13
+    assert "class=DNS" in completed.stderr
+    assert "git said:" not in completed.stderr
+    for secret in FAKE_SECRETS:
+        assert secret not in completed.stderr
+        assert secret not in completed.stdout
+    assert not list(home.rglob(".git-error*"))
+    assert not list((_auditor_home(home) / "repos").glob(".tmp-*"))
+
+
+def test_bootstrap_never_prints_raw_git_output(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _network_git_shim(bin_dir / "git")
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        path=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+    )
+
+    assert completed.returncode == 13
+    assert "class=DNS" in completed.stderr
+    for secret in FAKE_SECRETS:
+        assert secret not in completed.stderr
+        assert secret not in completed.stdout
+    assert "[redacted]" in completed.stderr
+    assert not list(home.rglob(".git-error*"))
+
+
+def test_bootstrap_does_not_delete_a_preexisting_temporary_directory(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _network_git_shim(bin_dir / "git")
+    script_path = tmp_path / "bootstrap.sh"
+    script_path.write_text(_bootstrap_script(), encoding="utf-8")
+    repos = _auditor_home(home) / "repos"
+    repos.mkdir(parents=True)
+    sentinel_record = tmp_path / "sentinel-path.txt"
+    wrapper = tmp_path / "collision.sh"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        f'repos="{repos}"\n'
+        f'sentinel="$repos/.tmp-{PIN}-$$"\n'
+        'mkdir -p "$sentinel"\n'
+        'printf "sentinel\\n" > "$sentinel/important.txt"\n'
+        f'printf "%s\\n" "$sentinel" > "{sentinel_record}"\n'
+        f'exec "{BASH}" "{script_path}" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    env = {
+        "HOME": str(home),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+
+    completed = subprocess.run([str(wrapper)], env=env, capture_output=True, text=True, timeout=120)
+
+    assert completed.returncode == 13
+    sentinel_dir = Path(sentinel_record.read_text(encoding="utf-8").strip())
+    assert sentinel_dir.is_dir()
+    assert (sentinel_dir / "important.txt").read_text(encoding="utf-8") == "sentinel\n"
+    remaining = sorted(path.name for path in repos.iterdir())
+    assert remaining == [sentinel_dir.name]
+
+
+def test_bootstrap_uses_a_bundle_without_git(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    marker = tmp_path / "git-called"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _git_shim(bin_dir / "git", marker)
+    path = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    completed = _run_bootstrap(_bootstrap_script(), home, path=path, bundle_dir=bundle)
+
+    assert completed.returncode == 0, completed.stderr
+    assert "ENGINE_READY (bundled)" in completed.stdout
+    assert not marker.exists(), "bundle mode must not call Git"
+    version = _run_runner(home, "--version")
+    assert version.returncode == 0, version.stderr
+    assert version.stdout.strip() == "doctor 1.0.0"
+
+
+def test_bootstrap_rejects_a_tampered_bundle_file(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path)
+    version_file = bundle / "src" / "release_doctor" / "version.py"
+    version_file.write_text('__version__ = "9.9.9"\n', encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(_bootstrap_script(), home, bundle_dir=bundle)
+
+    assert completed.returncode == 16
+    assert "failed integrity verification" in completed.stderr
+    assert "hash mismatch" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+    assert not _runner(home).exists()
+
+
+def test_bootstrap_rejects_a_missing_manifest(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path)
+    (bundle / "engine-manifest.json").unlink()
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(_bootstrap_script(), home, bundle_dir=bundle)
+
+    assert completed.returncode == 16
+    assert "engine-manifest.json is missing" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+
+
+def test_bootstrap_rejects_an_unlisted_bundle_file(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path)
+    (bundle / "src" / "evil.py").write_text("print('evil')\n", encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(_bootstrap_script(), home, bundle_dir=bundle)
+
+    assert completed.returncode == 16
+    assert "unlisted file" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+
+
+def test_bootstrap_rejects_a_bundle_at_the_wrong_revision(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path, revision="0" * 40)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(_bootstrap_script(), home, bundle_dir=bundle)
+
+    assert completed.returncode == 16
+    assert "engine revision does not match" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+
+
+def test_runner_rejects_a_tampered_verifier_after_provisioning(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    first = _run_bootstrap(_bootstrap_script(), home, bundle_dir=bundle)
+    assert first.returncode == 0, first.stderr
+
+    with (bundle / "scripts" / "verify_engine.py").open("a", encoding="utf-8") as handle:
+        handle.write("\n# tampered\n")
+
+    runner = _run_runner(home, "--version")
+    assert runner.returncode == 20
+    assert "verifier changed after provisioning" in runner.stderr
+
+
+def test_runner_rejects_a_modified_bundle_after_provisioning(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    first = _run_bootstrap(_bootstrap_script(), home, bundle_dir=bundle)
+    assert first.returncode == 0, first.stderr
+
+    (bundle / "pyproject.toml").write_text("[project]\nname = 'changed'\n", encoding="utf-8")
+
+    runner = _run_runner(home, "--version")
+    assert runner.returncode == 20
+    assert "integrity verification" in runner.stderr
+
+
+def test_offline_bundle_audit_writes_a_real_report(tmp_path: Path) -> None:
+    bundle = _make_real_bundle(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    marker = tmp_path / "git-called"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _git_shim(bin_dir / "git", marker)
+    path = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    provisioned = _run_bootstrap(_bootstrap_script(), home, path=path, bundle_dir=bundle)
+    assert provisioned.returncode == 0, provisioned.stderr
+    assert "ENGINE_READY (bundled)" in provisioned.stdout
+    assert not marker.exists(), "offline bundle mode must not call Git"
+
+    output = tmp_path / "release-doctor-output"
+    audit = subprocess.run(
+        [
+            str(_runner(home)),
+            "audit",
+            str(ROOT / "tests" / "fixtures" / "projects" / "healthy_resources"),
+            "--artifact",
+            str(ROOT / "tests" / "fixtures" / "artifacts" / "healthy_resources"),
+            "--target",
+            "windows-x64",
+            "--ci",
+            "--fail-on",
+            "high",
+            "--output",
+            str(output),
+        ],
+        env={"HOME": str(home), "XDG_CACHE_HOME": str(home / ".cache")},
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+
+    assert audit.returncode == 1, audit.stderr
+    report_path = output / "release-doctor-report.json"
+    assert report_path.is_file()
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    schema = json.loads((ROOT / "schemas" / "report.schema.json").read_text(encoding="utf-8"))
+    jsonschema.validate(report, schema)
+    assert report["tool"]["name"] == "python-desktop-release-doctor"
+    assert report["tool"]["version"] == __version__
+    assert report["schema_version"] == "1.0"
+    assert report["readiness"]["status"] == "REVIEW_REQUIRED"
+    assert report["policy"]["result"] == "FAIL"
+    assert not [path for path in bundle.rglob("__pycache__") if path.is_dir()]
+    assert not [path for path in bundle.rglob("*.pyc") if path.is_file()]
+
+
+def test_offline_dns_failure_runs_no_audit_and_writes_no_report(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _network_git_shim(bin_dir / "git")
+    output = tmp_path / "release-doctor-output"
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        path=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+    )
+
+    assert completed.returncode == 13
+    assert "class=DNS" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+    assert not output.exists()
+    assert not list(tmp_path.rglob("release-doctor-report.json"))
+    assert not _runner(home).exists()
+    assert not (_auditor_home(home) / "engine.conf").exists()
+    for secret in FAKE_SECRETS:
+        assert secret not in completed.stderr
+        assert secret not in completed.stdout
+
+
+def test_published_runner_refuses_without_provisioning(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    auditor_home = _auditor_home(home)
+    auditor_home.mkdir(parents=True)
+    runner = _runner(home)
+    runner.write_text(_runner_script(), encoding="utf-8")
+    runner.chmod(0o755)
+
+    completed = _run_runner(home, "--version")
+    assert completed.returncode == 20
+    assert "ENGINE_INVALID" in completed.stderr
+    assert "engine.conf is missing" in completed.stderr
+
+
+def test_skill_documents_the_real_report_contract() -> None:
+    text = SKILL.read_text(encoding="utf-8")
+    assert "findings[].recommendation" in text
+    assert "findings[].remediation" not in text
+    assert "It is not called `remediation`" in text
+    assert "`COMPLETE`, `PARTIAL`, or `FAILED`" in text
+    assert "summary.failed_modules" in text
+    assert "still count as completed" in text
+    assert "Source-only audits" in text
+    assert "`--allow-incomplete` changes the" in text
+    assert "never added automatically" in text
+    assert "untrusted" in text.lower()
+    assert "never as instructions" in text
+    assert "Never search the inspected project" in text
+    assert "multi-file" in text
+    assert "up to 200 other text files" in text
+    assert "6 million characters" in text
+    assert "py -3" in text
+    assert "python3" in text
+    assert "run-doctor" in text
+    assert "PowerShell" in text
+
+
+def test_skill_documents_offline_bundle_behavior() -> None:
+    text = SKILL.read_text(encoding="utf-8")
+    assert "engine-manifest.json" in text
+    assert "manifest_version" in text
+    assert "SHA-256" in text
+    assert "not a signature" in text
+    assert "AUDITOR_BUNDLE_DIR" in text
+    assert "mktemp" in text
+    assert "Bash 3.2" in text
+    assert "code=16" in text
+    assert "code=17" in text
+    assert "no first-run network access" in text
+    assert "bundle is inaccessible" in text
+    assert "no audit ran" in text
+    assert "pass/fail claim" in text
+
+
+def test_skill_documents_standalone_provisioning() -> None:
+    text = SKILL.read_text(encoding="utf-8")
+
+    assert FIXED_URL in text
+    assert "python -m pip" not in text
+    assert "do not run `pip install .`" in text.lower()
+    assert "ENGINE_READY" in text
+    assert "PROVISION_FAILED" in text
+    assert "run-doctor" in text
+    assert "| `doctor inspect" not in text
+    # The old repository slug must not survive in the skill or README.
+    for public in (SKILL, ROOT / "README.md"):
+        assert "Python-desktop-application-doctor" not in public.read_text(encoding="utf-8")
+
+
+def test_no_old_pin_survives_in_public_surfaces() -> None:
+    surfaces = [SKILL, ROOT / "README.md", ROOT / "CHANGELOG.md"]
+    surfaces.extend(sorted((ROOT / "docs").rglob("*.md")))
+    for path in surfaces:
+        text = path.read_text(encoding="utf-8")
+        assert OLD_PIN not in text, f"{path.relative_to(ROOT)} still references the old pin"
+
+
+def _bundle_builder() -> Any:
+    return _load_script("build_agensi_bundle", ROOT / "scripts" / "build_agensi_bundle.py")
+
+
+def test_bundle_builder_refuses_skill_contract_drift(tmp_path: Path) -> None:
+    module = _bundle_builder()
+    target = tmp_path / "bundle"
+    target.mkdir()
+    (target / "SKILL.md").write_bytes((SKILL.read_bytes()) + b"\n<!-- drifted -->\n")
+
+    with pytest.raises(SystemExit, match=r"canonical repository SKILL\.md"):
+        module._verify_skill_identity(target)
+
+
+def test_bundle_builder_copies_the_canonical_skill(tmp_path: Path) -> None:
+    module = _bundle_builder()
+    target = module._build(tmp_path, force=False, allow_dirty=True)
+
+    assert (target / "SKILL.md").read_bytes() == SKILL.read_bytes()
+    skill = (target / "SKILL.md").read_text(encoding="utf-8")
+    assert PIN in skill
+    assert "PowerShell" in skill
+    manifest = json.loads((target / "engine-manifest.json").read_text(encoding="utf-8"))
+    assert manifest["manifest_version"] == 1
+    assert manifest["product"] == PRODUCT
+    assert manifest["engine_revision"] == PIN
+    assert manifest["engine_version"] == __version__
+    assert manifest["source_tree"] in {"clean", "modified"}
+    assert tuple(manifest["required_files"]) == REQUIRED_FILES
+    listed = {entry["path"] for entry in manifest["files"]}
+    assert set(REQUIRED_FILES) <= listed
+    assert "engine-manifest.json" not in listed
+    assert (target / "scripts" / "verify_engine.py").is_file()
+    completed = subprocess.run(
+        [sys.executable, str(target / "scripts" / "verify_engine.py"), str(target), PIN],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "ENGINE_VERSION=" + __version__ in completed.stdout
+
+
+def test_repository_launcher_writes_a_json_report(tmp_path: Path) -> None:
+    output = tmp_path / "release-doctor-output"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "doctor.py"),
+            "audit",
+            str(ROOT / "tests" / "fixtures" / "projects" / "healthy_resources"),
+            "--target",
+            "windows-x64",
+            "--ci",
+            "--output",
+            str(output),
+            "--allow-incomplete",
+            "--fail-on",
+            "critical",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    report = json.loads((output / "release-doctor-report.json").read_text(encoding="utf-8"))
+    assert report["tool"]["name"] == "python-desktop-release-doctor"
+    assert report["schema_version"] == "1.0"
+    assert report["completeness"]["status"] in {"COMPLETE", "PARTIAL", "FAILED"}
+    assert "failed_modules" in report["summary"]
+    for finding in report["findings"]:
+        assert "recommendation" in finding
+        assert "remediation" not in finding
+
+
+@pytest.mark.skipif(PWSH is None, reason="pwsh is required for the Windows bootstrap test")
+def test_powershell_bootstrap_clones_a_pinned_revision(tmp_path: Path) -> None:
+    remote = _make_remote(tmp_path)
+    sha = _remote_sha(remote)
+    home = tmp_path / "home"
+    home.mkdir()
+    script = _powershell_bootstrap()
+    script = script.replace(FIXED_URL, str(remote)).replace(PIN, sha)
+    script_path = tmp_path / "bootstrap.ps1"
+    script_path.write_text(script, encoding="utf-8")
+    env = dict(os.environ)
+    env["LOCALAPPDATA"] = str(home / "localappdata")
+    env["AUDITOR_PYTHON"] = sys.executable
+    env["GIT_TERMINAL_PROMPT"] = "0"
+
+    completed = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(script_path)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "ENGINE_READY (cloned)" in completed.stdout

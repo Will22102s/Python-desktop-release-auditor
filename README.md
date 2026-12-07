@@ -396,7 +396,9 @@ doctor audit ./MyDesktopApp \
   --format all
 ```
 
-This generates the available JSON, Markdown, and HTML reports.
+This generates the available JSON, Markdown, and HTML reports. A relative `--output` path is
+resolved against the audited project root, not the current working directory; use an
+absolute path when the reports must go elsewhere.
 
 Use `--force` when intentionally replacing existing report files.
 
@@ -542,15 +544,24 @@ It does not implement a second diagnostic engine or invent findings.
 Agensi accepts a multi-file ZIP (up to 1,000 files and 50 MB on the website; 100 files and
 5 MB through the agent upload). The recommended distribution is the bundle built below,
 which needs no Git clone and no first-run network access. A standalone `SKILL.md` upload is
-also supported and provisions the engine itself before an audit: it requires Python 3.11+
-and Git, reuses a verified checkout of the pinned full commit
-`7cf6ba9aef14ad9c9bc501dec894324b9638a9cf` under
+also supported and provisions the engine itself before an audit: it requires Bash 3.2+ on
+Linux/macOS or PowerShell 5.1+ on Windows, Python 3.11+, and Git, reuses a verified checkout
+of the pinned full commit `d39dd988efdc314234e1d329e03ffc9346fadc8a` under
 `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<sha>` on Linux/macOS
 or `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<sha>` on Windows, and otherwise
-fetches that exact revision from the fixed repository URL. The Bash and PowerShell
-bootstrap blocks verify `HEAD`, `origin`, the required files, and a clean tree before use.
-A valid cached checkout works offline. The skill never requires `doctor` on `PATH`, never
-installs the package, and never tracks `main`.
+fetches that exact revision from the fixed repository URL. The bootstrap blocks verify
+`HEAD`, `origin`, the required files, and a clean tree before use. A valid cached checkout
+works offline. The skill never requires `doctor` on `PATH`, never installs the package, and
+never tracks `main`.
+
+The bundle carries `engine-manifest.json`, which records the pinned revision, the engine
+version, the source-tree state, the required files, and a SHA-256 hash and byte size for
+every other bundle file. `scripts/verify_engine.py` verifies the manifest before an audit,
+and the same verifier is embedded byte-for-byte in both bootstrap blocks. The manifest is
+an integrity and consistency record, not a signature: it does not prove who built the
+bundle. Bundle discovery uses `AUDITOR_BUNDLE_DIR`, the auditor-home `bundle/` directory,
+or a documented per-user skill root; the skill never searches the inspected project or the
+current working directory for an engine.
 
 Build the curated marketplace bundle:
 
@@ -561,9 +572,23 @@ python scripts/build_agensi_bundle.py \
 ```
 
 The bundle directory is `python-desktop-release-auditor/`, containing `SKILL.md`, `src/`,
-`scripts/`, `schemas/`, `LICENSE`, and the public documentation. The bundled `SKILL.md` is
-verified byte-for-byte against the canonical repository file. The installed `doctor` entry
-point remains the primary path; `scripts/doctor.py` is the fallback launcher.
+`scripts/`, `schemas/`, `engine-manifest.json`, `LICENSE`, and the public documentation.
+The current bundle has 125 files (about 1.18 MB uncompressed), which fits the website upload
+limit (1,000 files / 50 MB) but exceeds the 100-file agent-upload path; upload the ZIP
+through the website. The bundled `SKILL.md` is verified byte-for-byte against the canonical
+repository file.
+Verify the bundle before upload:
+
+```bash
+python dist/agensi-bundle/python-desktop-release-auditor/scripts/verify_engine.py \
+  dist/agensi-bundle/python-desktop-release-auditor \
+  d39dd988efdc314234e1d329e03ffc9346fadc8a
+```
+
+The installed `doctor` entry point remains the primary path; `scripts/doctor.py` is the
+fallback launcher. A release bundle must be built from a clean tree whose engine files match
+the pin and must record `source_tree: "clean"`; `--allow-dirty` is only for local
+verification.
 
 ---
 

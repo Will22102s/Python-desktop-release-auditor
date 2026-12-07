@@ -37,11 +37,11 @@ Do **not** use it to build, package, sign, install, or run the application.
 
 | Requirement | Linux / macOS | Windows |
 |---|---|---|
-| Shell | POSIX `sh` or `bash` | PowerShell 5.1+ |
+| Shell | Bash 3.2+ (run the block with `bash`, not `sh`) | PowerShell 5.1+ |
 | Python | 3.11+; prefer `python3`, then a valid `python` | 3.11+; prefer `py -3`, then a valid `python` |
-| Git | Required only when provisioning the pinned checkout | Required only when provisioning the pinned checkout |
-| Network | First run only, when this file was delivered without the bundle | First run only, when this file was delivered without the bundle |
-| Disk | A shallow checkout of this repository | A shallow checkout of this repository |
+| Git | Required only for pinned provisioning; a bundle does not use Git | Required only for pinned provisioning; a bundle does not use Git |
+| Network | Only for pinned provisioning; a valid bundle or cache works offline | Only for pinned provisioning; a valid bundle or cache works offline |
+| Disk | A shallow checkout of this repository, or the delivered bundle | A shallow checkout of this repository, or the delivered bundle |
 
 An explicit interpreter override is available as `AUDITOR_PYTHON` (POSIX) or
 `$env:AUDITOR_PYTHON` (Windows). It must point to an executable that satisfies Python
@@ -63,24 +63,57 @@ sandbox.
 Agensi accepts a multi-file ZIP: up to 1,000 files and 50 MB on the website, with every
 `SKILL.md`, up to 200 other text files, and 6 million characters delivered to the buyer's
 agent. The recommended distribution is the multi-file bundle, which already contains this
-`SKILL.md`, `src/`, `scripts/`, `schemas/`, and the public docs. With the bundle, no Git
-clone and no first-run network access are required.
+`SKILL.md`, `src/`, `scripts/`, `schemas/`, the public docs, and `engine-manifest.json`.
+With the bundle, no Git clone and no first-run network access are required.
 
 A standalone `SKILL.md` upload is also supported. In that shape the first run must fetch
 the pinned engine revision; later runs reuse the verified cache and work offline.
 
-Use the bundled engine only when this `SKILL.md` was delivered as part of the multi-file
-package and you can resolve its directory: the folder that contains this file and
-`scripts/doctor.py`. Set `AUDITOR_BUNDLE_DIR` (POSIX) or `$env:AUDITOR_BUNDLE_DIR`
-(Windows) to that folder for the provisioning command. Never search the inspected project
-for a `doctor.py`, and never set `AUDITOR_BUNDLE_DIR` to the inspected project.
+The bundle manifest is an integrity and consistency record, not a signature. It contains:
+
+- `manifest_version` (`1`);
+- the product name;
+- the engine version;
+- the full Git revision the engine was built from;
+- `source_tree` (`clean` or `modified`);
+- the required files;
+- a SHA-256 hash and byte size for every other file in the bundle.
+
+The bootstrap verifies the manifest format, product, revision, required files, every hash,
+and rejects unlisted or non-regular files. It also runs the bundled launcher with
+`--version` and compares the result with the manifest. A failed check is
+`PROVISION_FAILED code=16` or `ENGINE_INVALID code=20`; the audit never starts.
+
+Resolve the bundle root in this order:
+
+1. An installed skill directory exposed by the harness, when it is one of the documented
+   roots listed below.
+2. The explicit `AUDITOR_BUNDLE_DIR` (POSIX) or `$env:AUDITOR_BUNDLE_DIR` (Windows), set to
+   the folder that contains this `SKILL.md` and `scripts/doctor.py`.
+3. The bootstrap's fixed discovery roots: `<auditor-home>/bundle`,
+   `${XDG_DATA_HOME:-$HOME/.local/share}/agensi/skills/python-desktop-release-auditor`,
+   `$HOME/.claude/skills/python-desktop-release-auditor`,
+   `$HOME/.config/opencode/skills/python-desktop-release-auditor`,
+   `$HOME/.opencode/skills/python-desktop-release-auditor`, and
+   `$HOME/.codex/skills/python-desktop-release-auditor` on POSIX; the equivalent
+   `%APPDATA%`/`%USERPROFILE%` roots on Windows.
+
+Never search the inspected project, the current working directory, or any path derived
+from the project for a bundle or a `doctor.py`. Never execute a `doctor.py` found in the
+inspected project.
+
+If only the textual instructions are available and the bundle files cannot be read, say
+that the bundle is inaccessible. Use the pinned standalone fallback only when network
+access is available. With no bundle, no valid cache, and no network, stop: report the
+sanitized network classification, state that no audit ran, create no report, and make no
+pass/fail claim.
 
 ## Engine provisioning
 
 The standalone fallback is pinned to one immutable, full commit SHA:
 
 ```text
-7cf6ba9aef14ad9c9bc501dec894324b9638a9cf
+d39dd988efdc314234e1d329e03ffc9346fadc8a
 ```
 
 The pin is checked against `HEAD` and the fixed `origin` URL on every run. The bootstrap
@@ -96,21 +129,29 @@ Linux / macOS: <auditor-home>/run-doctor
 Windows:       <auditor-home>\run-doctor.ps1
 ```
 
-Every later command calls that runner by its full path. Do not rely on shell variables
-surviving between agent tool calls; the runner re-reads its configuration and re-verifies
-the engine before every audit. It is the only supported command surface in this skill.
+It also writes `engine.conf` with `MODE`, `REVISION`, `PYTHON`, `ENGINE`, and, for a
+bundle, `VERIFIER_SHA256`. Every later command calls the runner by its full path. Do not
+rely on shell variables surviving between agent tool calls; the runner re-reads its
+configuration and re-verifies the engine before every audit. It is the only supported
+command surface in this skill.
 
 ### Linux and macOS (Bash)
 
-Run this **before any audit**, in the first turn of the task. It reuses a valid cached
-checkout, or atomically fetches the pinned revision into a temporary sibling directory and
-moves it into place only after validation.
+Run this **before any audit**, in the first turn of the task. It requires Bash 3.2+; the
+POSIX `sh` is not supported. It reuses a valid cached checkout or bundle, or atomically
+fetches the pinned revision into a fresh temporary directory and moves it into place only
+after validation.
 
 ```bash
 set -eu
 
+if [ -z "${BASH_VERSION:-}" ]; then
+  printf 'PROVISION_FAILED code=17: Bash 3.2 or newer is required; run this block with bash, not sh.\n' >&2
+  exit 17
+fi
+
 AUDITOR_REPO_URL="https://github.com/Will22102s/Python-desktop-release-auditor.git"
-AUDITOR_REVISION="7cf6ba9aef14ad9c9bc501dec894324b9638a9cf"
+AUDITOR_REVISION="d39dd988efdc314234e1d329e03ffc9346fadc8a"
 AUDITOR_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor"
 AUDITOR_REPOS="$AUDITOR_HOME/repos"
 AUDITOR_REPO="$AUDITOR_REPOS/$AUDITOR_REVISION"
@@ -158,50 +199,311 @@ classify_git_error() {
 }
 
 sanitize_git_error() {
-  "$PYTHON_BIN" - "$1" <<'PY' 2>/dev/null || tail -n 1 "$1" 2>/dev/null | cut -c1-240
-import os
+  "$PYTHON_BIN" - "$1" <<'SANITIZER' 2>/dev/null || true
+#!/usr/bin/env python3
+"""Reduce a Git error log to one sanitized detail line.
+
+The provisioning bootstrap never prints a raw Git transcript. This helper keeps only the
+last non-empty line, replaces the user's home directory, masks URL credentials, redacts
+authorization values and secret-like assignments, removes known token shapes, strips
+control characters, and truncates the result.
+
+If anything fails, it writes nothing and exits non-zero. The bootstrap treats that as
+"no detail" and reports only the generic network classification. It never falls back to
+the raw log.
+"""
+
+from __future__ import annotations
+
 import re
 import sys
 from pathlib import Path
 
-try:
-    text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
-except OSError:
-    print("")
-    raise SystemExit(0)
-lines = [line.strip() for line in text.splitlines() if line.strip()]
-detail = lines[-1] if lines else ""
-home = str(Path.home())
-if home:
-    detail = detail.replace(home, "~")
-detail = re.sub(r"https://[^/@\s]*@", "https://***@", detail)
-detail = re.sub(r"(?i)(password|token|secret)=\S+", r"\1=[redacted]", detail)
-print(detail[:240])
-PY
+MAX_DETAIL = 240
+SECRET_KEY = (
+    r"(?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key|access[_-]?token|"
+    r"auth(?:orization)?|credential|client[_-]?secret|private[_-]?key)"
+)
+TOKEN_PATTERNS = (
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
+    re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+)
+
+
+def sanitize(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    detail = lines[-1] if lines else ""
+    home = str(Path.home())
+    if home:
+        detail = detail.replace(home, "~")
+    detail = re.sub(r"(?i)\b([a-z][a-z0-9+.-]*://)([^/@\s]+)@", r"\1***@", detail)
+    detail = re.sub(
+        r"(?i)\b(authorization|proxy-authorization)\s*[:=]\s*"
+        r"(?:bearer|basic|token|digest)?\s*[^\s,;]+",
+        r"\1=[redacted]",
+        detail,
+    )
+    detail = re.sub(
+        r"(?i)\b(" + SECRET_KEY + r")\b\s*[:=]\s*[^\s,;]+",
+        r"\1=[redacted]",
+        detail,
+    )
+    for pattern in TOKEN_PATTERNS:
+        detail = pattern.sub("[redacted]", detail)
+    detail = "".join(character if character.isprintable() else " " for character in detail)
+    detail = re.sub(r"\s+", " ", detail).strip()
+    return detail[:MAX_DETAIL]
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if len(arguments) != 1:
+        return 2
+    try:
+        text = Path(arguments[0]).read_text(encoding="utf-8", errors="replace")
+        sys.stdout.write(sanitize(text))
+    except Exception:
+        sys.stdout.write("")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+SANITIZER
+}
+
+verify_bundle() {
+  "$PYTHON_BIN" - "$1" "$2" <<'VERIFIER'
+#!/usr/bin/env python3
+"""Verify a multi-file skill bundle against its engine manifest.
+
+This is the canonical verifier embedded in the skill bootstrap. It is also shipped in
+the bundle and re-run by the generated runner before every audit. It checks the manifest
+format, product name, pinned revision, required files, every SHA-256 hash, and rejects
+unlisted or non-regular files.
+
+It is an integrity and consistency check, not a signature and not a publisher
+authentication mechanism. Anyone who can rewrite the bundle can also rewrite the manifest.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+MAX_FILES = 2000
+MAX_BYTES = 64 * 1024 * 1024
+PRODUCT = "Python Desktop Release Auditor"
+REQUIRED = (
+    "SKILL.md",
+    "scripts/doctor.py",
+    "scripts/verify_engine.py",
+    "src/release_doctor/cli/app.py",
+    "src/release_doctor/version.py",
+    "pyproject.toml",
+    "schemas/report.schema.json",
+    "schemas/engine-manifest.schema.json",
+)
+
+
+def fail(message: str) -> None:
+    sys.stderr.write("ENGINE_INVALID: " + message + "\n")
+    raise SystemExit(1)
+
+
+def safe_path(root: Path, relative: object) -> Path:
+    if not isinstance(relative, str) or not relative:
+        fail("manifest contains an unsafe path")
+    if relative.startswith("/") or "\\" in relative:
+        fail("manifest contains an unsafe path")
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        fail("manifest contains an unsafe path")
+    path = root.joinpath(*parts)
+    try:
+        path.resolve(strict=False).relative_to(root)
+    except (OSError, ValueError):
+        fail("manifest path escapes the bundle")
+    return path
+
+
+def _sha256(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def verify(root: Path, expected_revision: str) -> dict[str, str]:
+    manifest_path = root / "engine-manifest.json"
+    try:
+        manifest_info = os.lstat(manifest_path)
+    except OSError:
+        fail("engine-manifest.json is missing")
+    if not stat.S_ISREG(manifest_info.st_mode):
+        fail("engine-manifest.json is not a regular file")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        fail("engine-manifest.json is unreadable")
+    if not isinstance(manifest, dict):
+        fail("engine-manifest.json is not an object")
+    if manifest.get("manifest_version") != 1:
+        fail("unsupported manifest format")
+    if manifest.get("product") != PRODUCT:
+        fail("unexpected product name")
+    if manifest.get("engine_revision") != expected_revision:
+        fail("engine revision does not match the pinned revision")
+    version = manifest.get("engine_version")
+    if not isinstance(version, str) or not version:
+        fail("engine version is missing")
+    required = manifest.get("required_files")
+    if not isinstance(required, list) or not all(isinstance(item, str) for item in required):
+        fail("required_files is invalid")
+    for item in REQUIRED:
+        if item not in required:
+            fail("required file is not declared: " + item)
+    files = manifest.get("files")
+    if not isinstance(files, list) or not files:
+        fail("files is invalid")
+    if len(files) > MAX_FILES:
+        fail("manifest lists too many files")
+
+    seen: set[str] = set()
+    total = 0
+    verifier_digest = ""
+    for entry in files:
+        if not isinstance(entry, dict):
+            fail("manifest file entry is invalid")
+        relative = entry.get("path")
+        digest = entry.get("sha256")
+        size = entry.get("size")
+        if not isinstance(relative, str) or not relative:
+            fail("manifest contains an unsafe path")
+        if not isinstance(digest, str) or len(digest) != 64:
+            fail("manifest hash is invalid")
+        if any(character not in "0123456789abcdef" for character in digest):
+            fail("manifest hash is invalid")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            fail("manifest size is invalid")
+        if relative in seen:
+            fail("manifest lists a file twice")
+        seen.add(relative)
+        path = safe_path(root, relative)
+        try:
+            file_info = os.lstat(path)
+        except OSError:
+            fail("bundle file is missing: " + relative)
+        if not stat.S_ISREG(file_info.st_mode):
+            fail("bundle entry is not a regular file: " + relative)
+        if file_info.st_size != size:
+            fail("bundle file size changed: " + relative)
+        total += size
+        if total > MAX_BYTES:
+            fail("bundle is too large")
+        try:
+            actual = _sha256(path)
+        except OSError:
+            fail("bundle file is unreadable: " + relative)
+        if actual != digest:
+            fail("bundle file hash mismatch: " + relative)
+        if relative == "scripts/verify_engine.py":
+            verifier_digest = digest
+
+    for item in required:
+        if item not in seen:
+            fail("required file is not hashed: " + item)
+    for item in REQUIRED:
+        if not safe_path(root, item).is_file():
+            fail("required file is missing: " + item)
+
+    try:
+        entries = list(root.rglob("*"))
+    except OSError:
+        fail("bundle directory is unreadable")
+    for path in entries:
+        try:
+            file_info = os.lstat(path)
+        except OSError:
+            fail("bundle entry is unreadable")
+        try:
+            relative = path.relative_to(root).as_posix()
+        except ValueError:
+            fail("bundle entry escapes the bundle")
+        if stat.S_ISLNK(file_info.st_mode):
+            fail("bundle contains a symlink: " + relative)
+        if stat.S_ISDIR(file_info.st_mode):
+            continue
+        if not stat.S_ISREG(file_info.st_mode):
+            fail("bundle contains a special file: " + relative)
+        if relative != "engine-manifest.json" and relative not in seen:
+            fail("bundle contains an unlisted file: " + relative)
+
+    if not verifier_digest:
+        fail("the manifest does not hash scripts/verify_engine.py")
+    return {
+        "engine_version": version,
+        "engine_revision": expected_revision,
+        "verifier_sha256": verifier_digest,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if len(arguments) != 2:
+        sys.stderr.write("usage: verify_engine.py BUNDLE_ROOT EXPECTED_REVISION\n")
+        return 2
+    result = verify(Path(arguments[0]).resolve(), arguments[1])
+    print("ENGINE_VERSION=" + result["engine_version"])
+    print("ENGINE_REVISION=" + result["engine_revision"])
+    print("ENGINE_VERIFIER_SHA256=" + result["verifier_sha256"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+VERIFIER
 }
 
 write_engine_conf() {
-  local mode="$1"
-  local revision="$2"
-  local engine="$3"
-  local python="$4"
-  mkdir -p "$AUDITOR_HOME"
-  local tmp="$AUDITOR_HOME/engine.conf.tmp.$$"
+  local mode="$1" revision="$2" engine="$3" python="$4" verifier="$5"
+  mkdir -p "$AUDITOR_HOME" || fail 14 "could not create the auditor home directory."
+  conf_tmp="$(mktemp "$AUDITOR_HOME/engine.conf.XXXXXX")" \
+    || fail 14 "could not create a temporary engine.conf under $AUDITOR_HOME."
   {
     printf 'MODE=%s\n' "$mode"
     printf 'REVISION=%s\n' "$revision"
     printf 'PYTHON=%s\n' "$python"
     printf 'ENGINE=%s\n' "$engine"
-  } > "$tmp"
-  mv "$tmp" "$AUDITOR_HOME/engine.conf"
+    printf 'VERIFIER_SHA256=%s\n' "$verifier"
+  } > "$conf_tmp"
+  chmod 600 "$conf_tmp" 2>/dev/null || true
+  mv "$conf_tmp" "$AUDITOR_HOME/engine.conf"
+  conf_tmp=""
 }
 
 write_runner() {
   local runner="$AUDITOR_HOME/run-doctor"
-  local tmp="$runner.tmp.$$"
-  cat > "$tmp" <<'RUNNER'
-#!/bin/sh
+  runner_tmp="$(mktemp "$AUDITOR_HOME/run-doctor.XXXXXX")" \
+    || fail 14 "could not create a temporary runner under $AUDITOR_HOME."
+  cat > "$runner_tmp" <<'RUNNER'
+#!/usr/bin/env bash
 set -eu
+
+if [ -z "${BASH_VERSION:-}" ]; then
+  printf 'ENGINE_INVALID code=17: Bash 3.2 or newer is required.\n' >&2
+  exit 17
+fi
 
 self="$0"
 case "$self" in
@@ -216,23 +518,26 @@ fail() {
   exit "$1"
 }
 
-[ -f "$config" ] || fail 20 "engine.conf is missing; rerun the provisioning step."
-
 read_value() {
   sed -n "s/^$1=//p" "$config" | head -n 1
 }
+
+[ -f "$config" ] || fail 20 "engine.conf is missing; rerun the provisioning step."
 
 mode="$(read_value MODE)"
 revision="$(read_value REVISION)"
 python_bin="$(read_value PYTHON)"
 engine="$(read_value ENGINE)"
+verifier_sha="$(read_value VERIFIER_SHA256)"
 [ -n "$mode" ] && [ -n "$revision" ] && [ -n "$python_bin" ] && [ -n "$engine" ] \
   || fail 20 "engine.conf is incomplete; rerun the provisioning step."
 [ -x "$python_bin" ] || fail 20 "the recorded Python interpreter is missing: $python_bin"
 [ -d "$engine" ] || fail 20 "the recorded engine directory is missing: $engine"
+
 for required in scripts/doctor.py src/release_doctor/cli/app.py pyproject.toml; do
   [ -f "$engine/$required" ] || fail 20 "the engine is incomplete: missing $required"
 done
+
 if [ "$mode" = "pinned" ]; then
   command -v git >/dev/null 2>&1 || fail 20 "git is required to verify the pinned engine."
   head="$(git -C "$engine" rev-parse HEAD 2>/dev/null)" \
@@ -246,14 +551,48 @@ if [ "$mode" = "pinned" ]; then
   esac
   status="$(git -C "$engine" status --porcelain --untracked-files=normal 2>/dev/null || true)"
   [ -z "$status" ] || fail 20 "the pinned checkout has local modifications."
-elif [ "$mode" != "bundled" ]; then
+  engine_version=""
+elif [ "$mode" = "bundled" ]; then
+  [ -n "$verifier_sha" ] || fail 20 "engine.conf is missing the verifier hash; rerun the provisioning step."
+  case "$verifier_sha" in
+    *[!0-9a-f]*|"") fail 20 "the recorded verifier hash is invalid; rerun the provisioning step." ;;
+  esac
+  [ "${#verifier_sha}" -eq 64 ] || fail 20 "the recorded verifier hash is invalid; rerun the provisioning step."
+  verifier="$engine/scripts/verify_engine.py"
+  [ -f "$verifier" ] || fail 20 "the bundled verifier is missing: scripts/verify_engine.py"
+  actual_sha="$("$python_bin" - "$verifier" <<'HASH'
+import hashlib
+import sys
+from pathlib import Path
+print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest())
+HASH
+)" || fail 20 "the bundled verifier could not be hashed."
+  [ "$actual_sha" = "$verifier_sha" ] \
+    || fail 20 "the bundled verifier changed after provisioning."
+  output="$("$python_bin" "$verifier" "$engine" "$revision" 2>&1)" \
+    || fail 20 "the bundled engine failed integrity verification: $(printf '%s\n' "$output" | tail -n 1)"
+  engine_version="$(printf '%s\n' "$output" | sed -n 's/^ENGINE_VERSION=//p' | head -n 1)"
+  [ -n "$engine_version" ] || fail 20 "the bundle manifest did not report an engine version."
+else
   fail 20 "unknown engine mode: $mode"
 fi
+
 export PYTHONDONTWRITEBYTECODE=1
+launcher_version="$("$python_bin" "$engine/scripts/doctor.py" --version 2>&1 || true)"
+if [ "$mode" = "bundled" ]; then
+  [ "$launcher_version" = "doctor $engine_version" ] \
+    || fail 20 "the bundled launcher did not report the manifest version (got: $(printf '%s' "$launcher_version" | head -n 1 | cut -c1-160))."
+else
+  case "$launcher_version" in
+    doctor\ *) ;;
+    *) fail 20 "the engine did not report a version (got: $(printf '%s' "$launcher_version" | head -n 1 | cut -c1-160))." ;;
+  esac
+fi
 exec "$python_bin" "$engine/scripts/doctor.py" "$@"
 RUNNER
-  chmod 755 "$tmp"
-  mv "$tmp" "$runner"
+  chmod 755 "$runner_tmp"
+  mv "$runner_tmp" "$runner"
+  runner_tmp=""
 }
 
 checkout_ok() {
@@ -273,6 +612,38 @@ checkout_ok() {
   [ -z "$status" ] || return 1
 }
 
+bundle_candidates() {
+  [ -n "${AUDITOR_BUNDLE_DIR:-}" ] && printf '%s\n' "$AUDITOR_BUNDLE_DIR"
+  printf '%s\n' \
+    "$AUDITOR_HOME/bundle" \
+    "${XDG_DATA_HOME:-$HOME/.local/share}/agensi/skills/python-desktop-release-auditor" \
+    "$HOME/.claude/skills/python-desktop-release-auditor" \
+    "$HOME/.config/opencode/skills/python-desktop-release-auditor" \
+    "$HOME/.opencode/skills/python-desktop-release-auditor" \
+    "$HOME/.codex/skills/python-desktop-release-auditor"
+}
+
+provision_bundle() {
+  local bundle="$1" verify_output version verifier_sha launcher_output detail
+  if ! verify_output="$(verify_bundle "$bundle" "$AUDITOR_REVISION" 2>&1)"; then
+    detail="$(printf '%s\n' "$verify_output" | tail -n 1)"
+    fail 16 "the bundled engine failed integrity verification: ${detail:-unknown error}"
+  fi
+  version="$(printf '%s\n' "$verify_output" | sed -n 's/^ENGINE_VERSION=//p' | head -n 1)"
+  verifier_sha="$(printf '%s\n' "$verify_output" | sed -n 's/^ENGINE_VERIFIER_SHA256=//p' | head -n 1)"
+  [ -n "$version" ] && [ -n "$verifier_sha" ] \
+    || fail 16 "the bundle manifest did not report a version and verifier hash."
+  export PYTHONDONTWRITEBYTECODE=1
+  launcher_output="$("$PYTHON_BIN" "$bundle/scripts/doctor.py" --version 2>&1 || true)"
+  [ "$launcher_output" = "doctor $version" ] \
+    || fail 16 "the bundled launcher did not report the manifest version (got: $(printf '%s' "$launcher_output" | head -n 1 | cut -c1-160))."
+  write_engine_conf "bundled" "$AUDITOR_REVISION" "$bundle" "$PYTHON_BIN" "$verifier_sha"
+  write_runner
+  printf 'ENGINE_READY (bundled) engine=%s version=doctor %s revision=%s\n' \
+    "$bundle" "$version" "$AUDITOR_REVISION"
+  exit 0
+}
+
 PYTHON_BIN="$(resolve_python || true)"
 [ -n "$PYTHON_BIN" ] \
   || fail 11 "Python 3.11 or newer is required (tried AUDITOR_PYTHON, python3, python)."
@@ -280,22 +651,39 @@ PYTHON_BIN="$(resolve_python || true)"
 if [ -n "${AUDITOR_BUNDLE_DIR:-}" ]; then
   bundle="$(CDPATH= cd -P "$AUDITOR_BUNDLE_DIR" 2>/dev/null && pwd)" \
     || fail 16 "AUDITOR_BUNDLE_DIR does not exist: $AUDITOR_BUNDLE_DIR"
-  for required in scripts/doctor.py src/release_doctor/cli/app.py pyproject.toml; do
-    [ -f "$bundle/$required" ] || fail 16 "the bundled engine is missing $required"
-  done
-  export PYTHONDONTWRITEBYTECODE=1
-  version="$("$PYTHON_BIN" "$bundle/scripts/doctor.py" --version 2>&1 || true)"
-  case "$version" in
-    doctor\ *) ;;
-    *) fail 16 "the bundled engine did not report a version (got: $version)." ;;
-  esac
-  write_engine_conf "bundled" "bundled" "$bundle" "$PYTHON_BIN"
-  write_runner
-  printf 'ENGINE_READY (bundled) engine=%s version=%s revision=bundled\n' "$bundle" "$version"
-  exit 0
+  provision_bundle "$bundle"
+fi
+
+bundle=""
+while IFS= read -r candidate; do
+  [ -n "$candidate" ] || continue
+  [ -d "$candidate" ] || continue
+  if [ -f "$candidate/engine-manifest.json" ]; then
+    bundle="$(CDPATH= cd -P "$candidate" 2>/dev/null && pwd)" || continue
+    break
+  fi
+done < <(bundle_candidates)
+if [ -n "$bundle" ]; then
+  provision_bundle "$bundle"
 fi
 
 command -v git >/dev/null 2>&1 || fail 10 "git is required but was not found on PATH."
+
+mkdir -p "$AUDITOR_HOME" "$AUDITOR_REPOS" \
+  || fail 14 "could not create the auditor cache directory."
+
+staging=""
+error_log=""
+conf_tmp=""
+runner_tmp=""
+cleanup() {
+  [ -z "${staging:-}" ] || rm -rf "$staging"
+  [ -z "${error_log:-}" ] || rm -f "$error_log"
+  [ -z "${conf_tmp:-}" ] || rm -f "$conf_tmp"
+  [ -z "${runner_tmp:-}" ] || rm -f "$runner_tmp"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT TERM
 
 if [ -e "$AUDITOR_REPO" ]; then
   if [ -d "$AUDITOR_REPO/.git" ]; then
@@ -308,46 +696,40 @@ if [ -e "$AUDITOR_REPO" ]; then
     || fail 12 "cache path $AUDITOR_REPO exists but is not a clean, verified checkout. It was left untouched; move it away and retry."
   mode="reused"
 else
-  mkdir -p "$AUDITOR_REPOS"
-  tmp="$AUDITOR_REPOS/.tmp-$AUDITOR_REVISION-$$"
-  rm -rf "$tmp"
-  mkdir -p "$tmp"
-  error_log="$AUDITOR_HOME/.git-error.$$"
-  if ! GIT_TERMINAL_PROMPT=0 git -C "$tmp" init --quiet >/dev/null 2>&1; then
-    rm -rf "$tmp"
+  staging="$(mktemp -d "$AUDITOR_REPOS/.tmp-$AUDITOR_REVISION.XXXXXX")" \
+    || fail 14 "could not create a temporary staging directory under $AUDITOR_REPOS."
+  error_log="$(mktemp "$AUDITOR_HOME/.git-error.XXXXXX")" \
+    || fail 14 "could not create a temporary error log under $AUDITOR_HOME."
+  if ! GIT_TERMINAL_PROMPT=0 git -C "$staging" init --quiet >/dev/null 2>&1; then
     fail 14 "could not create a temporary Git checkout under $AUDITOR_REPOS."
   fi
-  if ! git -C "$tmp" remote add origin "$AUDITOR_REPO_URL" >/dev/null 2>&1; then
-    rm -rf "$tmp"
+  if ! git -C "$staging" remote add origin "$AUDITOR_REPO_URL" >/dev/null 2>&1; then
     fail 14 "could not configure the fixed origin remote."
   fi
-  if ! GIT_TERMINAL_PROMPT=0 git -C "$tmp" fetch --depth 1 origin "$AUDITOR_REVISION" >/dev/null 2>"$error_log"; then
+  if ! GIT_TERMINAL_PROMPT=0 git -C "$staging" fetch --depth 1 origin "$AUDITOR_REVISION" >/dev/null 2>"$error_log"; then
     error_class="$(classify_git_error "$error_log")"
     detail="$(sanitize_git_error "$error_log")"
-    rm -rf "$tmp"
-    rm -f "$error_log"
     if [ -n "$detail" ]; then
       fail 13 "could not clone or fetch $AUDITOR_REPO_URL (class=$error_class); git said: $detail"
     fi
     fail 13 "could not clone or fetch $AUDITOR_REPO_URL (class=$error_class)."
   fi
   rm -f "$error_log"
-  if ! git -C "$tmp" checkout --quiet --detach "$AUDITOR_REVISION" >/dev/null 2>&1; then
-    rm -rf "$tmp"
+  error_log=""
+  if ! git -C "$staging" checkout --quiet --detach "$AUDITOR_REVISION" >/dev/null 2>&1; then
     fail 14 "the pinned revision $AUDITOR_REVISION is not available (class=REVISION_NOT_FOUND)."
   fi
-  if ! checkout_ok "$tmp"; then
-    rm -rf "$tmp"
+  if ! checkout_ok "$staging"; then
     fail 14 "the fetched checkout failed validation (revision, origin, required files, or clean tree)."
   fi
   if [ -e "$AUDITOR_REPO" ]; then
-    rm -rf "$tmp"
     checkout_ok "$AUDITOR_REPO" \
       || fail 12 "cache path $AUDITOR_REPO appeared during provisioning but did not validate. It was left untouched."
     mode="reused"
   else
-    mv "$tmp" "$AUDITOR_REPO" \
+    mv "$staging" "$AUDITOR_REPO" \
       || fail 14 "could not move the verified checkout into $AUDITOR_REPO."
+    staging=""
     mode="cloned"
   fi
 fi
@@ -359,7 +741,7 @@ case "$version" in
   *) fail 15 "the engine at $AUDITOR_REPO did not report a version (got: $version)." ;;
 esac
 
-write_engine_conf "pinned" "$AUDITOR_REVISION" "$AUDITOR_REPO" "$PYTHON_BIN"
+write_engine_conf "pinned" "$AUDITOR_REVISION" "$AUDITOR_REPO" "$PYTHON_BIN" ""
 write_runner
 printf 'ENGINE_READY (%s) engine=%s version=%s revision=%s\n' \
   "$mode" "$AUDITOR_REPO" "$version" "$AUDITOR_REVISION"
@@ -372,17 +754,297 @@ immediately, report that exact prerequisite failure, and do not attempt an audit
 
 Run this **before any audit**, in the first turn of the task. It is the PowerShell
 equivalent of the Bash block: same pin, same fixed URL, same per-revision cache, same
-atomic staging, and the same verified runner.
+manifest verification, same atomic staging, and the same verified runner.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 
+if ($PSVersionTable.PSVersion.Major -lt 5) {
+    [Console]::Error.WriteLine('PROVISION_FAILED code=17: PowerShell 5.1 or newer is required.')
+    exit 17
+}
+
 $AuditorRepoUrl = 'https://github.com/Will22102s/Python-desktop-release-auditor.git'
-$AuditorRevision = '7cf6ba9aef14ad9c9bc501dec894324b9638a9cf'
-$AuditorHome = Join-Path $env:LOCALAPPDATA 'python-desktop-release-auditor'
+$AuditorRevision = 'd39dd988efdc314234e1d329e03ffc9346fadc8a'
+$AuditorBase = $env:LOCALAPPDATA
+if (-not $AuditorBase) { $AuditorBase = Join-Path $HOME (Join-Path '.local' 'share') }
+$AuditorHome = Join-Path $AuditorBase 'python-desktop-release-auditor'
 $AuditorRepos = Join-Path $AuditorHome 'repos'
 $AuditorRepo = Join-Path $AuditorRepos $AuditorRevision
 $AuditorRepoUrlNoGit = $AuditorRepoUrl -replace '\.git$', ''
+
+$SanitizerCode = @'
+#!/usr/bin/env python3
+"""Reduce a Git error log to one sanitized detail line.
+
+The provisioning bootstrap never prints a raw Git transcript. This helper keeps only the
+last non-empty line, replaces the user's home directory, masks URL credentials, redacts
+authorization values and secret-like assignments, removes known token shapes, strips
+control characters, and truncates the result.
+
+If anything fails, it writes nothing and exits non-zero. The bootstrap treats that as
+"no detail" and reports only the generic network classification. It never falls back to
+the raw log.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+MAX_DETAIL = 240
+SECRET_KEY = (
+    r"(?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key|access[_-]?token|"
+    r"auth(?:orization)?|credential|client[_-]?secret|private[_-]?key)"
+)
+TOKEN_PATTERNS = (
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
+    re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+)
+
+
+def sanitize(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    detail = lines[-1] if lines else ""
+    home = str(Path.home())
+    if home:
+        detail = detail.replace(home, "~")
+    detail = re.sub(r"(?i)\b([a-z][a-z0-9+.-]*://)([^/@\s]+)@", r"\1***@", detail)
+    detail = re.sub(
+        r"(?i)\b(authorization|proxy-authorization)\s*[:=]\s*"
+        r"(?:bearer|basic|token|digest)?\s*[^\s,;]+",
+        r"\1=[redacted]",
+        detail,
+    )
+    detail = re.sub(
+        r"(?i)\b(" + SECRET_KEY + r")\b\s*[:=]\s*[^\s,;]+",
+        r"\1=[redacted]",
+        detail,
+    )
+    for pattern in TOKEN_PATTERNS:
+        detail = pattern.sub("[redacted]", detail)
+    detail = "".join(character if character.isprintable() else " " for character in detail)
+    detail = re.sub(r"\s+", " ", detail).strip()
+    return detail[:MAX_DETAIL]
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if len(arguments) != 1:
+        return 2
+    try:
+        text = Path(arguments[0]).read_text(encoding="utf-8", errors="replace")
+        sys.stdout.write(sanitize(text))
+    except Exception:
+        sys.stdout.write("")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'@
+
+$VerifierCode = @'
+#!/usr/bin/env python3
+"""Verify a multi-file skill bundle against its engine manifest.
+
+This is the canonical verifier embedded in the skill bootstrap. It is also shipped in
+the bundle and re-run by the generated runner before every audit. It checks the manifest
+format, product name, pinned revision, required files, every SHA-256 hash, and rejects
+unlisted or non-regular files.
+
+It is an integrity and consistency check, not a signature and not a publisher
+authentication mechanism. Anyone who can rewrite the bundle can also rewrite the manifest.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+MAX_FILES = 2000
+MAX_BYTES = 64 * 1024 * 1024
+PRODUCT = "Python Desktop Release Auditor"
+REQUIRED = (
+    "SKILL.md",
+    "scripts/doctor.py",
+    "scripts/verify_engine.py",
+    "src/release_doctor/cli/app.py",
+    "src/release_doctor/version.py",
+    "pyproject.toml",
+    "schemas/report.schema.json",
+    "schemas/engine-manifest.schema.json",
+)
+
+
+def fail(message: str) -> None:
+    sys.stderr.write("ENGINE_INVALID: " + message + "\n")
+    raise SystemExit(1)
+
+
+def safe_path(root: Path, relative: object) -> Path:
+    if not isinstance(relative, str) or not relative:
+        fail("manifest contains an unsafe path")
+    if relative.startswith("/") or "\\" in relative:
+        fail("manifest contains an unsafe path")
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        fail("manifest contains an unsafe path")
+    path = root.joinpath(*parts)
+    try:
+        path.resolve(strict=False).relative_to(root)
+    except (OSError, ValueError):
+        fail("manifest path escapes the bundle")
+    return path
+
+
+def _sha256(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def verify(root: Path, expected_revision: str) -> dict[str, str]:
+    manifest_path = root / "engine-manifest.json"
+    try:
+        manifest_info = os.lstat(manifest_path)
+    except OSError:
+        fail("engine-manifest.json is missing")
+    if not stat.S_ISREG(manifest_info.st_mode):
+        fail("engine-manifest.json is not a regular file")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        fail("engine-manifest.json is unreadable")
+    if not isinstance(manifest, dict):
+        fail("engine-manifest.json is not an object")
+    if manifest.get("manifest_version") != 1:
+        fail("unsupported manifest format")
+    if manifest.get("product") != PRODUCT:
+        fail("unexpected product name")
+    if manifest.get("engine_revision") != expected_revision:
+        fail("engine revision does not match the pinned revision")
+    version = manifest.get("engine_version")
+    if not isinstance(version, str) or not version:
+        fail("engine version is missing")
+    required = manifest.get("required_files")
+    if not isinstance(required, list) or not all(isinstance(item, str) for item in required):
+        fail("required_files is invalid")
+    for item in REQUIRED:
+        if item not in required:
+            fail("required file is not declared: " + item)
+    files = manifest.get("files")
+    if not isinstance(files, list) or not files:
+        fail("files is invalid")
+    if len(files) > MAX_FILES:
+        fail("manifest lists too many files")
+
+    seen: set[str] = set()
+    total = 0
+    verifier_digest = ""
+    for entry in files:
+        if not isinstance(entry, dict):
+            fail("manifest file entry is invalid")
+        relative = entry.get("path")
+        digest = entry.get("sha256")
+        size = entry.get("size")
+        if not isinstance(relative, str) or not relative:
+            fail("manifest contains an unsafe path")
+        if not isinstance(digest, str) or len(digest) != 64:
+            fail("manifest hash is invalid")
+        if any(character not in "0123456789abcdef" for character in digest):
+            fail("manifest hash is invalid")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            fail("manifest size is invalid")
+        if relative in seen:
+            fail("manifest lists a file twice")
+        seen.add(relative)
+        path = safe_path(root, relative)
+        try:
+            file_info = os.lstat(path)
+        except OSError:
+            fail("bundle file is missing: " + relative)
+        if not stat.S_ISREG(file_info.st_mode):
+            fail("bundle entry is not a regular file: " + relative)
+        if file_info.st_size != size:
+            fail("bundle file size changed: " + relative)
+        total += size
+        if total > MAX_BYTES:
+            fail("bundle is too large")
+        try:
+            actual = _sha256(path)
+        except OSError:
+            fail("bundle file is unreadable: " + relative)
+        if actual != digest:
+            fail("bundle file hash mismatch: " + relative)
+        if relative == "scripts/verify_engine.py":
+            verifier_digest = digest
+
+    for item in required:
+        if item not in seen:
+            fail("required file is not hashed: " + item)
+    for item in REQUIRED:
+        if not safe_path(root, item).is_file():
+            fail("required file is missing: " + item)
+
+    try:
+        entries = list(root.rglob("*"))
+    except OSError:
+        fail("bundle directory is unreadable")
+    for path in entries:
+        try:
+            file_info = os.lstat(path)
+        except OSError:
+            fail("bundle entry is unreadable")
+        try:
+            relative = path.relative_to(root).as_posix()
+        except ValueError:
+            fail("bundle entry escapes the bundle")
+        if stat.S_ISLNK(file_info.st_mode):
+            fail("bundle contains a symlink: " + relative)
+        if stat.S_ISDIR(file_info.st_mode):
+            continue
+        if not stat.S_ISREG(file_info.st_mode):
+            fail("bundle contains a special file: " + relative)
+        if relative != "engine-manifest.json" and relative not in seen:
+            fail("bundle contains an unlisted file: " + relative)
+
+    if not verifier_digest:
+        fail("the manifest does not hash scripts/verify_engine.py")
+    return {
+        "engine_version": version,
+        "engine_revision": expected_revision,
+        "verifier_sha256": verifier_digest,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if len(arguments) != 2:
+        sys.stderr.write("usage: verify_engine.py BUNDLE_ROOT EXPECTED_REVISION\n")
+        return 2
+    result = verify(Path(arguments[0]).resolve(), arguments[1])
+    print("ENGINE_VERSION=" + result["engine_version"])
+    print("ENGINE_REVISION=" + result["engine_revision"])
+    print("ENGINE_VERIFIER_SHA256=" + result["verifier_sha256"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'@
 
 function Fail([int]$Code, [string]$Message) {
     [Console]::Error.WriteLine("PROVISION_FAILED code=${Code}: $Message")
@@ -424,35 +1086,67 @@ function Get-GitErrorClass([string]$Path) {
     return 'UNKNOWN'
 }
 
-function Get-SanitizedGitError([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path)) { return '' }
-    $lines = @(Get-Content -LiteralPath $Path | Where-Object { $_.Trim() })
-    if ($lines.Count -eq 0) { return '' }
-    $detail = $lines[-1].Trim()
-    if ($HOME) { $detail = $detail.Replace($HOME, '~') }
-    if ($env:USERPROFILE) { $detail = $detail.Replace($env:USERPROFILE, '~') }
-    $detail = $detail -replace 'https://[^/@\s]*@', 'https://***@'
-    $detail = $detail -replace '(?i)(password|token|secret)=\S+', '$1=[redacted]'
-    if ($detail.Length -gt 240) { $detail = $detail.Substring(0, 240) }
-    return $detail
+function Get-SanitizedGitError([string]$Path, [string]$Python) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    try {
+        $output = @($SanitizerCode | & $Python - $Path 2>$null)
+    } catch {
+        return ''
+    }
+    if ($LASTEXITCODE -ne 0) { return '' }
+    return (($output -join "`n").Trim())
 }
 
-function Write-EngineConfig([string]$Mode, [string]$Revision, [string]$Engine, [string]$Python) {
+function Test-Bundle([string]$Bundle, [string]$Revision, [string]$Python) {
+    try {
+        $output = @($VerifierCode | & $Python - $Bundle $Revision 2>&1)
+    } catch {
+        return [pscustomobject]@{ Ok = $false; Detail = 'the verifier could not run'; Version = ''; VerifierSha256 = '' }
+    }
+    if ($LASTEXITCODE -ne 0) {
+        $detail = ''
+        if ($output.Count -gt 0) { $detail = [string]$output[-1] }
+        if (-not $detail) { $detail = 'integrity verification failed' }
+        return [pscustomobject]@{ Ok = $false; Detail = $detail; Version = ''; VerifierSha256 = '' }
+    }
+    $version = ''
+    $verifierSha = ''
+    foreach ($line in $output) {
+        $text = [string]$line
+        if ($text.StartsWith('ENGINE_VERSION=')) {
+            $version = $text.Substring('ENGINE_VERSION='.Length)
+        } elseif ($text.StartsWith('ENGINE_VERIFIER_SHA256=')) {
+            $verifierSha = $text.Substring('ENGINE_VERIFIER_SHA256='.Length)
+        }
+    }
+    if (-not $version -or -not $verifierSha) {
+        return [pscustomobject]@{ Ok = $false; Detail = 'the manifest did not report a version and verifier hash'; Version = ''; VerifierSha256 = '' }
+    }
+    return [pscustomobject]@{ Ok = $true; Detail = ''; Version = $version; VerifierSha256 = $verifierSha }
+}
+
+function Write-EngineConfig([string]$Mode, [string]$Revision, [string]$Engine, [string]$Python, [string]$VerifierSha) {
     New-Item -ItemType Directory -Force -Path $AuditorHome | Out-Null
-    $tmp = Join-Path $AuditorHome ("engine.conf.tmp.$PID")
+    $tmp = Join-Path $AuditorHome ('engine.conf.' + [guid]::NewGuid().ToString('N'))
     $lines = @(
         "MODE=$Mode",
         "REVISION=$Revision",
         "PYTHON=$Python",
-        "ENGINE=$Engine"
+        "ENGINE=$Engine",
+        "VERIFIER_SHA256=$VerifierSha"
     )
-    [System.IO.File]::WriteAllLines($tmp, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
-    Move-Item -LiteralPath $tmp -Destination (Join-Path $AuditorHome 'engine.conf') -Force
+    try {
+        [System.IO.File]::WriteAllLines($tmp, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $tmp -Destination (Join-Path $AuditorHome 'engine.conf') -Force
+    } catch {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        throw
+    }
 }
 
 function Write-Runner {
     $runner = Join-Path $AuditorHome 'run-doctor.ps1'
-    $tmp = Join-Path $AuditorHome ("run-doctor.tmp.$PID.ps1")
+    $tmp = Join-Path $AuditorHome ('run-doctor.' + [guid]::NewGuid().ToString('N') + '.ps1')
     $content = @'
 $ErrorActionPreference = 'Stop'
 $AuditorHome = $PSScriptRoot
@@ -480,6 +1174,8 @@ $Mode = $Values['MODE']
 $Revision = $Values['REVISION']
 $Python = $Values['PYTHON']
 $Engine = $Values['ENGINE']
+$VerifierSha256 = ''
+if ($Values.ContainsKey('VERIFIER_SHA256')) { $VerifierSha256 = $Values['VERIFIER_SHA256'] }
 if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
     Stop-Engine 20 "the recorded Python interpreter is missing: $Python"
 }
@@ -491,6 +1187,7 @@ foreach ($Required in @('scripts\doctor.py', 'src\release_doctor\cli\app.py', 'p
         Stop-Engine 20 "the engine is incomplete: missing $Required"
     }
 }
+$EngineVersion = ''
 if ($Mode -eq 'pinned') {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         Stop-Engine 20 'git is required to verify the pinned engine.'
@@ -506,15 +1203,53 @@ if ($Mode -eq 'pinned') {
     }
     $Status = & git -C $Engine status --porcelain --untracked-files=normal 2>$null
     if ($Status) { Stop-Engine 20 'the pinned checkout has local modifications.' }
-} elseif ($Mode -ne 'bundled') {
+} elseif ($Mode -eq 'bundled') {
+    if (-not $VerifierSha256 -or $VerifierSha256 -notmatch '^[0-9a-f]{64}$') {
+        Stop-Engine 20 'engine.conf is missing a valid verifier hash; rerun the provisioning step.'
+    }
+    $Verifier = Join-Path $Engine 'scripts\verify_engine.py'
+    if (-not (Test-Path -LiteralPath $Verifier -PathType Leaf)) {
+        Stop-Engine 20 'the bundled verifier is missing: scripts\verify_engine.py'
+    }
+    $ActualSha = (Get-FileHash -LiteralPath $Verifier -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($ActualSha -ne $VerifierSha256) {
+        Stop-Engine 20 'the bundled verifier changed after provisioning.'
+    }
+    $Output = @(& $Python $Verifier $Engine $Revision 2>&1)
+    if ($LASTEXITCODE -ne 0) {
+        $Detail = ''
+        if ($Output.Count -gt 0) { $Detail = [string]$Output[-1] }
+        Stop-Engine 20 "the bundled engine failed integrity verification: $Detail"
+    }
+    foreach ($Line in $Output) {
+        $Text = [string]$Line
+        if ($Text.StartsWith('ENGINE_VERSION=')) { $EngineVersion = $Text.Substring('ENGINE_VERSION='.Length) }
+    }
+    if (-not $EngineVersion) {
+        Stop-Engine 20 'the bundle manifest did not report an engine version.'
+    }
+} else {
     Stop-Engine 20 "unknown engine mode: $Mode"
 }
 $env:PYTHONDONTWRITEBYTECODE = '1'
+$LauncherVersion = (& $Python (Join-Path $Engine 'scripts\doctor.py') --version 2>&1) -join ' '
+if ($Mode -eq 'bundled') {
+    if ($LASTEXITCODE -ne 0 -or $LauncherVersion.Trim() -ne "doctor $EngineVersion") {
+        Stop-Engine 20 "the bundled launcher did not report the manifest version (got: $LauncherVersion)."
+    }
+} elseif ($LASTEXITCODE -ne 0 -or -not ($LauncherVersion -match '^doctor ')) {
+    Stop-Engine 20 "the engine did not report a version (got: $LauncherVersion)."
+}
 & $Python (Join-Path $Engine 'scripts\doctor.py') @args
 exit $LASTEXITCODE
 '@
-    [System.IO.File]::WriteAllText($tmp, $content, (New-Object System.Text.UTF8Encoding($false)))
-    Move-Item -LiteralPath $tmp -Destination $runner -Force
+    try {
+        [System.IO.File]::WriteAllText($tmp, $content, (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $tmp -Destination $runner -Force
+    } catch {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        throw
+    }
 }
 
 function Test-Checkout([string]$Path) {
@@ -532,34 +1267,77 @@ function Test-Checkout([string]$Path) {
     return $true
 }
 
+function Join-Parts([string]$Base, [string[]]$Parts) {
+    $path = $Base
+    foreach ($part in $Parts) { $path = Join-Path $path $part }
+    return $path
+}
+
+function Find-Bundle {
+    $candidates = @(Join-Path $AuditorHome 'bundle')
+    if ($env:APPDATA) {
+        $candidates += @(
+            (Join-Parts $env:APPDATA @('agensi', 'skills', 'python-desktop-release-auditor')),
+            (Join-Parts $env:APPDATA @('opencode', 'skills', 'python-desktop-release-auditor'))
+        )
+    }
+    if ($HOME) {
+        $candidates += @(
+            (Join-Parts $HOME @('.claude', 'skills', 'python-desktop-release-auditor')),
+            (Join-Parts $HOME @('.config', 'opencode', 'skills', 'python-desktop-release-auditor')),
+            (Join-Parts $HOME @('.opencode', 'skills', 'python-desktop-release-auditor')),
+            (Join-Parts $HOME @('.codex', 'skills', 'python-desktop-release-auditor'))
+        )
+    }
+    foreach ($candidate in $candidates) {
+        if (-not $candidate) { continue }
+        if (-not (Test-Path -LiteralPath $candidate -PathType Container)) { continue }
+        if (Test-Path -LiteralPath (Join-Path $candidate 'engine-manifest.json') -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $candidate).ProviderPath
+        }
+    }
+    return $null
+}
+
+function Install-Bundle([string]$Bundle) {
+    $result = Test-Bundle $Bundle $AuditorRevision $Python
+    if (-not $result.Ok) {
+        Fail 16 "the bundled engine failed integrity verification: $($result.Detail)"
+    }
+    $env:PYTHONDONTWRITEBYTECODE = '1'
+    $version = (& $Python (Join-Path $Bundle 'scripts\doctor.py') --version 2>&1) -join ' '
+    if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne "doctor $($result.Version)") {
+        Fail 16 "the bundled launcher did not report the manifest version (got: $version)."
+    }
+    try {
+        Write-EngineConfig 'bundled' $AuditorRevision $Bundle $Python $result.VerifierSha256
+        Write-Runner
+    } catch {
+        Fail 16 "could not write the verified runner: $($_.Exception.Message)"
+    }
+    Write-Output "ENGINE_READY (bundled) engine=$Bundle version=doctor $($result.Version) revision=$AuditorRevision"
+    exit 0
+}
+
 $Python = Resolve-Python
 if (-not $Python) {
     Fail 11 'Python 3.11 or newer is required (tried AUDITOR_PYTHON, py -3, python).'
 }
 
 if ($env:AUDITOR_BUNDLE_DIR) {
-    $bundle = Resolve-Path -LiteralPath $env:AUDITOR_BUNDLE_DIR -ErrorAction SilentlyContinue
-    if (-not $bundle) { Fail 16 "AUDITOR_BUNDLE_DIR does not exist: $env:AUDITOR_BUNDLE_DIR" }
-    $bundle = $bundle.ProviderPath
-    foreach ($required in @('scripts\doctor.py', 'src\release_doctor\cli\app.py', 'pyproject.toml')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $bundle $required) -PathType Leaf)) {
-            Fail 16 "the bundled engine is missing $required"
-        }
-    }
-    $env:PYTHONDONTWRITEBYTECODE = '1'
-    $version = (& $Python (Join-Path $bundle 'scripts\doctor.py') --version 2>&1) -join ' '
-    if ($LASTEXITCODE -ne 0 -or -not ($version -match '^doctor ')) {
-        Fail 16 "the bundled engine did not report a version (got: $version)."
-    }
-    Write-EngineConfig 'bundled' 'bundled' $bundle $Python
-    Write-Runner
-    Write-Output "ENGINE_READY (bundled) engine=$bundle version=$version revision=bundled"
-    exit 0
+    $resolved = Resolve-Path -LiteralPath $env:AUDITOR_BUNDLE_DIR -ErrorAction SilentlyContinue
+    if (-not $resolved) { Fail 16 "AUDITOR_BUNDLE_DIR does not exist: $env:AUDITOR_BUNDLE_DIR" }
+    Install-Bundle $resolved.ProviderPath
 }
+
+$bundle = Find-Bundle
+if ($bundle) { Install-Bundle $bundle }
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Fail 10 'git is required but was not found on PATH.'
 }
+
+New-Item -ItemType Directory -Force -Path $AuditorHome, $AuditorRepos | Out-Null
 
 if (Test-Path -LiteralPath $AuditorRepo) {
     if (Test-Path -LiteralPath (Join-Path $AuditorRepo '.git') -PathType Container) {
@@ -573,27 +1351,29 @@ if (Test-Path -LiteralPath $AuditorRepo) {
     }
     $mode = 'reused'
 } else {
-    New-Item -ItemType Directory -Force -Path $AuditorRepos | Out-Null
-    $tmp = Join-Path $AuditorRepos (".tmp-$AuditorRevision-$PID")
-    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
-    New-Item -ItemType Directory -Path $tmp | Out-Null
-    $errorLog = Join-Path $AuditorHome (".git-error-$PID.txt")
-    & git -C $tmp init --quiet
+    $staging = Join-Path $AuditorRepos ('.tmp-' + $AuditorRevision + '.' + [guid]::NewGuid().ToString('N'))
+    try {
+        New-Item -ItemType Directory -Path $staging | Out-Null
+    } catch {
+        Fail 14 "could not create a temporary staging directory under $AuditorRepos."
+    }
+    $errorLog = Join-Path $AuditorHome ('.git-error.' + [guid]::NewGuid().ToString('N') + '.txt')
+    & git -C $staging init --quiet
     if ($LASTEXITCODE -ne 0) {
-        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
         Fail 14 "could not create a temporary Git checkout under $AuditorRepos."
     }
-    & git -C $tmp remote add origin $AuditorRepoUrl
+    & git -C $staging remote add origin $AuditorRepoUrl
     if ($LASTEXITCODE -ne 0) {
-        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
         Fail 14 'could not configure the fixed origin remote.'
     }
     $env:GIT_TERMINAL_PROMPT = '0'
-    & git -C $tmp fetch --depth 1 origin $AuditorRevision 2>$errorLog
+    & git -C $staging fetch --depth 1 origin $AuditorRevision 2>$errorLog
     if ($LASTEXITCODE -ne 0) {
         $errorClass = Get-GitErrorClass $errorLog
-        $detail = Get-SanitizedGitError $errorLog
-        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        $detail = Get-SanitizedGitError $errorLog $Python
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $errorLog -Force -ErrorAction SilentlyContinue
         if ($detail) {
             Fail 13 "could not clone or fetch $AuditorRepoUrl (class=$errorClass); git said: $detail"
@@ -601,23 +1381,28 @@ if (Test-Path -LiteralPath $AuditorRepo) {
         Fail 13 "could not clone or fetch $AuditorRepoUrl (class=$errorClass)."
     }
     Remove-Item -LiteralPath $errorLog -Force -ErrorAction SilentlyContinue
-    & git -C $tmp checkout --quiet --detach $AuditorRevision 2>$null
+    & git -C $staging checkout --quiet --detach $AuditorRevision 2>$null
     if ($LASTEXITCODE -ne 0) {
-        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
         Fail 14 "the pinned revision $AuditorRevision is not available (class=REVISION_NOT_FOUND)."
     }
-    if (-not (Test-Checkout $tmp)) {
-        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not (Test-Checkout $staging)) {
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
         Fail 14 'the fetched checkout failed validation (revision, origin, required files, or clean tree).'
     }
     if (Test-Path -LiteralPath $AuditorRepo) {
-        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
         if (-not (Test-Checkout $AuditorRepo)) {
             Fail 12 "cache path $AuditorRepo appeared during provisioning but did not validate. It was left untouched."
         }
         $mode = 'reused'
     } else {
-        Move-Item -LiteralPath $tmp -Destination $AuditorRepo
+        try {
+            Move-Item -LiteralPath $staging -Destination $AuditorRepo
+        } catch {
+            Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+            Fail 14 "could not move the verified checkout into $AuditorRepo."
+        }
         $mode = 'cloned'
     }
 }
@@ -627,8 +1412,12 @@ $version = (& $Python (Join-Path $AuditorRepo 'scripts\doctor.py') --version 2>&
 if ($LASTEXITCODE -ne 0 -or -not ($version -match '^doctor ')) {
     Fail 15 "the engine at $AuditorRepo did not report a version (got: $version)."
 }
-Write-EngineConfig 'pinned' $AuditorRevision $AuditorRepo $Python
-Write-Runner
+try {
+    Write-EngineConfig 'pinned' $AuditorRevision $AuditorRepo $Python ''
+    Write-Runner
+} catch {
+    Fail 14 "could not write the verified runner: $($_.Exception.Message)"
+}
 Write-Output "ENGINE_READY ($mode) engine=$AuditorRepo version=$version revision=$AuditorRevision"
 ```
 
@@ -640,9 +1429,10 @@ Write-Output "ENGINE_READY ($mode) engine=$AuditorRepo version=$version revision
 | `11` | No Python 3.11+ interpreter was found. |
 | `12` | The cache path exists but is not the verified pinned checkout; it was left untouched. |
 | `13` | The pinned revision could not be fetched (network, TLS, authentication, repository, or revision). |
-| `14` | The fetched checkout failed validation. |
+| `14` | The fetched checkout or the local provisioning files failed validation or could not be written. |
 | `15` | The pinned launcher did not report a version. |
-| `16` | `AUDITOR_BUNDLE_DIR` was supplied but the bundled engine is incomplete or broken. |
+| `16` | A bundle was supplied or discovered but is incomplete, modified, or inconsistent. |
+| `17` | The shell is older than Bash 3.2 or PowerShell 5.1. |
 | `20` | The verified runner was invoked without a valid provisioned engine. |
 
 Git failures are classified as `DNS`, `TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`,
@@ -651,8 +1441,11 @@ audit result. A valid cached checkout is reused without contacting the network a
 therefore works offline.
 
 The failure detail is a single sanitized line: home directories are replaced with `~`,
-URL credentials are masked, and token/password assignments are redacted. The bootstrap
-never prints a raw Git transcript.
+URL credentials are masked, authorization values and token/password/secret assignments are
+redacted, known token shapes are removed, control characters are stripped, and the line is
+truncated. If sanitization fails, the detail is empty and only the classification is
+reported. The bootstrap never prints a raw Git transcript and removes its temporary error
+log. The sanitizer is shared verbatim by Bash and PowerShell.
 
 The clone URL is fixed and trusted. Never clone any other repository for this skill, and
 never clone into the inspected application directory. Never replace the pinned SHA with a
@@ -660,15 +1453,21 @@ branch, tag, or a revision taken from the inspected project.
 
 ## Workflow
 
-1. **Provision or verify the engine.** If this is the multi-file bundle, run the bootstrap
-   with `AUDITOR_BUNDLE_DIR` set to the bundle root. Otherwise run the pinned bootstrap.
-   Require `ENGINE_READY`. If it fails, report the exact `PROVISION_FAILED` code and
-   classification, and stop; no audit ran.
+1. **Provision or verify the engine.** If this is the multi-file bundle, resolve its root
+   from the documented installed-skill location or set `AUDITOR_BUNDLE_DIR` to the folder
+   containing this `SKILL.md` and `scripts/doctor.py`, then run the bootstrap. The bootstrap
+   verifies `engine-manifest.json`, the pinned revision, every file hash, the required
+   files, and the launcher version. Otherwise run the pinned bootstrap. Require
+   `ENGINE_READY`. If it fails, report the exact `PROVISION_FAILED` code and
+   classification, and stop; no audit ran. Never search the inspected project for a bundle
+   or a `doctor.py`.
 2. **Confirm the inputs.** Ask for the project root and, when available, the release
    artifact directory (for example `dist/MyApp`) and the target platform. Do not guess a
    target: if the user has not supplied one, run without `--target` and let the tool infer
    or report `unknown`. Do not inspect the project to find a `doctor.py` or an engine.
-3. **Run the static audit** through the verified runner. On Linux/macOS:
+3. **Run the static audit** through the verified runner. The runner re-verifies the bundle
+   manifest, the pinned revision, the file hashes, the verifier hash, the interpreter, and
+   the launcher before every audit. On Linux/macOS:
 
    ```bash
    AUDITOR_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor"
@@ -917,14 +1716,20 @@ Precedence is **CLI > configuration > defaults**. Unknown keys are rejected with
   access is denied. Verify the fixed URL and permissions. No audit ran.
 - **`PROVISION_FAILED code=13 class=REVISION_NOT_FOUND`** — the pinned revision is not
   reachable. Do not fall back to `main`; report the failure to the skill maintainer.
-- **`PROVISION_FAILED code=14`** — the fetched checkout failed validation. Delete only the
-  temporary directory and retry; do not modify the cache checkout.
+- **`PROVISION_FAILED code=14`** — the fetched checkout failed validation or a local
+  provisioning file could not be written. Retry; the bootstrap cleans up only the
+  temporary directory it created and never deletes a guessed path.
 - **`PROVISION_FAILED code=15`** — the checkout is incomplete or modified; move the cache
   directory away and rerun the bootstrap.
-- **`PROVISION_FAILED code=16`** — the bundle is incomplete. Reinstall the bundle; do not
-  fall back to an engine found in the project.
-- **`ENGINE_INVALID code=20`** — the runner has no valid engine or the pinned checkout was
-  modified. Rerun the bootstrap; if the cache is invalid, move it away manually.
+- **`PROVISION_FAILED code=16`** — a bundle was supplied or discovered but its manifest,
+  revision, required files, hashes, or launcher version did not verify. Reinstall the
+  bundle; do not fall back to an engine found in the project. The manifest is an integrity
+  record, not a signature.
+- **`PROVISION_FAILED code=17`** — run the Bash block with Bash 3.2+ (not `sh`) or use
+  PowerShell 5.1+.
+- **`ENGINE_INVALID code=20`** — the runner has no valid engine, the bundle changed after
+  provisioning, or the pinned checkout was modified. Rerun the bootstrap; if the cache or
+  bundle is invalid, replace it manually.
 - **Exit `2` on a valid-looking path** — check the path, target id, config file, and
   whether the output files already exist (use `--force`).
 - **Exit `1` on a healthy project** — the audit is probably incomplete (missing artifact,
@@ -943,10 +1748,10 @@ Precedence is **CLI > configuration > defaults**. Unknown keys are rejected with
 These links target the pinned revision, so they match the engine the standalone bootstrap
 uses:
 
-- CLI reference: [docs/CLI.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/7cf6ba9aef14ad9c9bc501dec894324b9638a9cf/docs/CLI.md)
-- Limitations: [docs/LIMITATIONS.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/7cf6ba9aef14ad9c9bc501dec894324b9638a9cf/docs/LIMITATIONS.md)
-- Troubleshooting: [docs/TROUBLESHOOTING.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/7cf6ba9aef14ad9c9bc501dec894324b9638a9cf/docs/TROUBLESHOOTING.md)
-- Security model: [docs/SECURITY_MODEL.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/7cf6ba9aef14ad9c9bc501dec894324b9638a9cf/docs/SECURITY_MODEL.md)
-- Report schema: [docs/REPORT_SCHEMA.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/7cf6ba9aef14ad9c9bc501dec894324b9638a9cf/docs/REPORT_SCHEMA.md)
-- Rule catalog: [docs/DIAGNOSTIC_RULES.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/7cf6ba9aef14ad9c9bc501dec894324b9638a9cf/docs/DIAGNOSTIC_RULES.md)
-- CI guide: [docs/CI.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/7cf6ba9aef14ad9c9bc501dec894324b9638a9cf/docs/CI.md)
+- CLI reference: [docs/CLI.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/d39dd988efdc314234e1d329e03ffc9346fadc8a/docs/CLI.md)
+- Limitations: [docs/LIMITATIONS.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/d39dd988efdc314234e1d329e03ffc9346fadc8a/docs/LIMITATIONS.md)
+- Troubleshooting: [docs/TROUBLESHOOTING.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/d39dd988efdc314234e1d329e03ffc9346fadc8a/docs/TROUBLESHOOTING.md)
+- Security model: [docs/SECURITY_MODEL.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/d39dd988efdc314234e1d329e03ffc9346fadc8a/docs/SECURITY_MODEL.md)
+- Report schema: [docs/REPORT_SCHEMA.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/d39dd988efdc314234e1d329e03ffc9346fadc8a/docs/REPORT_SCHEMA.md)
+- Rule catalog: [docs/DIAGNOSTIC_RULES.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/d39dd988efdc314234e1d329e03ffc9346fadc8a/docs/DIAGNOSTIC_RULES.md)
+- CI guide: [docs/CI.md](https://github.com/Will22102s/Python-desktop-release-auditor/blob/d39dd988efdc314234e1d329e03ffc9346fadc8a/docs/CI.md)

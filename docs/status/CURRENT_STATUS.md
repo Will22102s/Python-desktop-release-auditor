@@ -99,7 +99,7 @@
   `--verbose`), `audit` (`--artifact`, `--installer`, `--target`, `--verbose`, `--ci`,
   `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`, `--format`,
   `--force`, `--exclude`, `--config`), `rules list`, `rules show`.
-- 606 tests; no runtime third-party dependencies.
+- 626 tests; no runtime third-party dependencies.
 
 ## Windows CI path normalization (2026-12-05)
 
@@ -168,19 +168,20 @@ Agensi supports a multi-file bundle (up to 1,000 files / 50 MB on the website; 1
 recommended shape; the standalone skill provisions the engine itself.
 
 - `SKILL.md` is canonical and pins the immutable full SHA
-  `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf` (the published `main` revision at the time
+  `d39dd988efdc314234e1d329e03ffc9346fadc8a` (the published `main` revision at the time
   of writing). It never tracks `main`, a branch, or a tag.
 - Bash (Linux/macOS) and PowerShell (Windows) bootstrap blocks implement the same
   per-revision cache, validation, atomic staging, runner, and failure classes. The cache is
   `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<sha>` or
   `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<sha>`.
-- A valid checkout requires `HEAD` at the pin, the fixed `origin`, the three required
+- A valid checkout requires `HEAD` at the pin, the fixed `origin`, the required engine
   files, and a clean tree. Reuse does not contact the network, so a valid cache works
   offline. An unrelated or modified cache is refused and left untouched.
-- Provisioning reports `ENGINE_READY` or `PROVISION_FAILED` with codes `10`–`16`; the
+- Provisioning reports `ENGINE_READY` or `PROVISION_FAILED` with codes `10`–`17`; the
   runner reports `ENGINE_INVALID` with code `20`. Git failures are classified as `DNS`,
   `TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`, `REVISION_NOT_FOUND`, or `UNKNOWN`, and
-  only one sanitized line is shown. A network failure is never an audit result.
+  only one sanitized line is shown. A network failure is never an audit result. The
+  2026-12-07 section below adds bundle integrity manifests and fail-closed sanitization.
 - The generated bundle copies the canonical `SKILL.md` byte-for-byte; the builder and the
   packaging tests fail on drift.
 - `tests/integration/test_skill_bootstrap.py` covers the fresh pinned clone, reuse, offline
@@ -199,29 +200,114 @@ recommended shape; the standalone skill provisions the engine itself.
   alone is not a finding; local modules and test-only imports are ignored.
 - `summary.failed_modules` semantics are unchanged and now covered by an explicit engine
   test: a module with a failed check is completed, not errored.
-- The engine fixes are in the working tree and are **not** in the pinned public revision
-  `7cf6ba9…`. The pin must be advanced to the new published full SHA, and the bundle rebuilt,
-  before the marketplace copy includes these fixes (see
-  [[RELEASING|../RELEASING]] § Skill engine pin).
+- The engine fixes are committed in the pinned public revision
+  `d39dd988efdc314234e1d329e03ffc9346fadc8a`; the standalone pin and the bundle now include
+  them. The working tree changes for the offline bundle and provisioning hardening are
+  described in the next section and are not part of the pinned public revision.
 
 Verification on Linux (2026-12-06):
 
 | Command | Actual result |
 |---|---|
-| `.venv/bin/python -m pytest -q` | `606 passed, 1 skipped` (the skip is the `pwsh` clone test) |
-| `.venv/bin/python -m pytest --cov=release_doctor --cov-report=term` | `TOTAL 6784 statements, 575 missed, 92%` |
+| `.venv/bin/python -m pytest -q` | `626 passed, 1 skipped` (the skip is the `pwsh` clone test) |
+| `.venv/bin/python -m pytest --cov=release_doctor --cov-report=term` | `TOTAL 6784 statements, 574 missed, 92%` |
 | `.venv/bin/ruff check .` | `All checks passed!` |
-| `.venv/bin/ruff format --check .` | `194 files already formatted` |
+| `.venv/bin/ruff format --check .` | `196 files already formatted` |
 | `.venv/bin/mypy src` | `Success: no issues found in 69 source files` |
 | `.venv/bin/doctor --version` | `doctor 1.0.0` |
 | `.venv/bin/python scripts/check_security_invariants.py` | `security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)` |
 
 The real published URL was exercised from a temporary `HOME`: the Bash bootstrap fetched
-`7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`, printed `ENGINE_READY (cloned)`, the runner
+`d39dd988efdc314234e1d329e03ffc9346fadc8a`, printed `ENGINE_READY (cloned)`, the runner
 printed `doctor 1.0.0`, and a CI audit wrote a schema-valid JSON report for
 `healthy_resources` with `readiness=REVIEW_REQUIRED`, `completeness=PARTIAL`, and
 `policy=PASS` under explicit `--allow-incomplete --fail-on critical`. Windows PowerShell
 was not executed on this Linux host; it remains static-test and CI evidence.
+
+## Offline bundle and provisioning hardening (2026-12-07)
+
+The multi-file bundle is now the preferred restricted/offline delivery path. The standalone
+`SKILL.md` remains a network-dependent fallback.
+
+- `engine-manifest.json` (`manifest_version` `1`) records the product name, engine version,
+  full Git revision, `source_tree` (`clean`/`modified`), required files, and a SHA-256 hash
+  and byte size for every other bundle file. The builder records the pin declared by
+  `SKILL.md` as the engine revision; the skill wrapper may be newer than the pinned engine,
+  so `source_tree` is `clean` when the bundled engine files match the pin and the bundle
+  inputs are committed. The manifest excludes itself from its own hash list. It is an
+  integrity and consistency record, not a signature or a publisher authentication mechanism.
+- `scripts/verify_engine.py` is the canonical verifier. It checks the manifest format,
+  product, pinned revision, required files, every hash, the verifier hash, and rejects
+  unlisted, symlinked, special, escaping, or non-regular entries. The same verifier is
+  embedded byte-for-byte in the Bash and PowerShell bootstraps.
+- The Bash and PowerShell bootstraps resolve the bundle from `AUDITOR_BUNDLE_DIR`, the
+  auditor-home `bundle/` directory, or the documented per-user skill roots. They never
+  search the inspected project or the current working directory, and they never execute a
+  `doctor.py` found in the inspected project.
+- The generated runner re-verifies the manifest, revision, file hashes, verifier hash,
+  interpreter, and launcher version before every audit. A failed check is
+  `ENGINE_INVALID code=20`.
+- `scripts/sanitize_git_error.py` is the canonical Git-error sanitizer. It is embedded
+  byte-for-byte in both bootstraps and is fail-closed: if it cannot run, the detail is empty
+  and only the generic classification is reported. Raw Git output is never printed.
+  Credentials in URLs, authorization values, token/password/secret assignments, and known
+  token shapes are redacted; the home directory is replaced with `~`; control characters are
+  stripped; the line is truncated.
+- Temporary staging uses `mktemp -d` on POSIX and an exclusive random GUID directory on
+  Windows. The bootstrap never pre-deletes a guessed path and removes only the directory it
+  created. The temporary Git error log is removed on success and failure.
+- The POSIX block requires Bash 3.2+ and fails with `PROVISION_FAILED code=17` under POSIX
+  `sh`. Provisioning codes now run `10`–`17`; the runner still uses `20`.
+- `tests/integration/test_skill_bootstrap.py` covers a valid bundle with no Git call, a real
+  offline bundle audit that writes a JSON report through the actual engine, a DNS failure
+  that creates no report, tampered and unlisted bundle files, a missing manifest, a wrong
+  revision, a verifier tampered after provisioning, a modified bundle after provisioning,
+  fail-closed sanitization, a separate-shell runner invocation, a pre-existing predictable
+  temporary directory, and pin/sanitizer/verifier consistency across surfaces.
+- `tests/integration/test_release_packaging.py` builds the real bundle, checks every
+  manifest hash, and runs `scripts/verify_engine.py` against it.
+
+The bundle was built from the committed tree; its manifest records `source_tree: "clean"`
+and `engine_revision` `d39dd98`, while the skill wrapper is newer than the engine pin. It is a
+verification bundle, not a tagged release artifact. The final local bundle contains 125 files
+(about 1.19 MB uncompressed); the ZIP has 150 entries (directories included) and is about
+396 KB. The extracted copy passed
+`scripts/verify_engine.py` with
+`ENGINE_VERIFIER_SHA256=9fb7651485a201c82451872db391849e9aab5ffc77b38b66d03578da2f6c1d92`,
+and the launcher printed `doctor 1.0.0`. The ZIP contains no internal session/status/phase/
+prompt docs, no `.github/`, `.obsidian/`, `.opencode/`, `graphify-out/`, `__pycache__`, or
+`.pyc` files, and no local absolute paths or private workspace URLs.
+
+The pinned public revision `d39dd98` already contains the INST-002, INST-004, DEP-006, and
+`summary.failed_modules` fixes. The offline acceptance run used a real extracted bundle with
+a failing Git shim and produced a schema-valid JSON report for `healthy_resources` with
+`readiness=REVIEW_REQUIRED`, `completeness=PARTIAL`, and `policy=FAIL` under
+`--ci --fail-on high` (exit `1`). The exact smoke-test invocation
+
+```text
+audit /tmp/release-auditor-smoke-test/app --artifact /tmp/release-auditor-smoke-test/dist/DemoApp --ci --fail-on high --output /tmp/release-auditor-smoke-test/release-doctor-output
+```
+
+exited `0` with `completeness=COMPLETE`, `policy=PASS`, and one MEDIUM `PROJ-009` finding
+(`readiness=REVIEW_REQUIRED`), and wrote a schema-valid `release-doctor-report.json` plus
+`artifact-manifest.json`. The DNS-failure run exited `13`, reported `class=DNS`, printed no
+credentials, created no report, and wrote no runner or `engine.conf`. A tampered bundle and a
+missing manifest exited `16`; an invalid cache exited `12` and was left untouched; a valid
+cache was reused with zero network calls; tampering after provisioning made the runner exit
+`20`; and a forced sanitizer failure reported only `class=DNS`. PowerShell was not executed
+on this Linux host; it remains static-test and CI evidence.
+
+## Output path behavior (2026-12-07)
+
+A relative `--output` path is resolved against the audited project root, not the current
+working directory. This is existing CLI behavior from Phase 6, not a defect: the default
+output directory is also project-relative, and resolving both consistently keeps reports
+inside the inspected project unless an absolute path is supplied. The behavior was
+documented in `docs/CLI.md`, `docs/CI.md`, `docs/REPORT_SCHEMA.md`, `docs/ARCHITECTURE.md`,
+and `README.md`, and covered by a new regression test in
+`tests/integration/test_phase6_reporting.py` that changes the working directory and asserts
+the report lands under the project root. Use an absolute path when reports must go
+elsewhere.
 
 ## What does not exist yet
 

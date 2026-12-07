@@ -92,6 +92,35 @@ def test_bundled_launcher_prints_version() -> None:
     assert completed.stdout.strip() == f"doctor {__version__}"
 
 
+def _without_embedded_provisioning_code(text: str) -> str:
+    """Remove the shared verifier and sanitizer bodies before checking the skill prose."""
+
+    text = re.sub(
+        r"<<'SANITIZER'.*?\nSANITIZER\n",
+        "\n",
+        text,
+        flags=re.DOTALL,
+    )
+    text = re.sub(
+        r"<<'VERIFIER'.*?\nVERIFIER\n",
+        "\n",
+        text,
+        flags=re.DOTALL,
+    )
+    text = re.sub(
+        r"\$SanitizerCode = @'.*?\n'@\n",
+        "\n",
+        text,
+        flags=re.DOTALL,
+    )
+    return re.sub(
+        r"\$VerifierCode = @'.*?\n'@\n",
+        "\n",
+        text,
+        flags=re.DOTALL,
+    )
+
+
 def test_skill_is_an_orchestrator_not_a_second_engine() -> None:
     text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     assert text.startswith("---\n")
@@ -103,9 +132,13 @@ def test_skill_is_an_orchestrator_not_a_second_engine() -> None:
     assert "--ci" in text
     assert "do not invent" in text.lower()
     assert "clean-machine" in text.lower()
-    # The skill must not embed a rule implementation or a second report writer.
-    assert "class " not in text
-    assert "def " not in text
+    # The skill may embed only the shared provisioning verifier and Git-error sanitizer.
+    # It must not embed a rule implementation, a report writer, or a second diagnostic engine.
+    prose = _without_embedded_provisioning_code(text)
+    assert "class " not in prose
+    assert "def " not in prose
+    assert "import release_doctor" not in prose
+    assert "from release_doctor" not in prose
 
 
 def test_ci_matrix_covers_windows_linux_and_supported_python() -> None:

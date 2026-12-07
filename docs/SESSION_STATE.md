@@ -2,14 +2,14 @@
 
 > Durable Phase 8 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
 
-- **Snapshot date:** 2026-12-06
+- **Snapshot date:** 2026-12-07
 - **Current phase:** Phase 8 complete; V1 feature-complete and release-prepared at `1.0.0`
 - **Next phase:** none scheduled. Phase 7 (runtime smoke test) remains deferred to V1.1.
 - **Release:** `v1.0.0` tag not created; the release manager follows [RELEASING.md](RELEASING.md).
 - **Repository:** local checkout (absolute path intentionally omitted)
 - **Branch:** `main`
-- **Commit:** `1a14dc0` (Windows path normalization); the product rebranding changes are
-  committed on top of that commit
+- **Commit:** `d39dd98` (product rebranding and engine regression fixes); the offline bundle
+  and provisioning-hardening changes are committed locally on `main` and not yet pushed
 
 ## One-paragraph state
 
@@ -65,7 +65,7 @@ read-only. Runtime execution remains deferred to V1.1.
 ## Skill provisioning and engine regression fixes (2026-12-06)
 
 - `SKILL.md` is canonical and pins the immutable full commit
-  `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`. It supports Bash (Linux/macOS) and
+  `d39dd988efdc314234e1d329e03ffc9346fadc8a`. It supports Bash (Linux/macOS) and
   PowerShell (Windows) and never tracks `main`.
 - Per-revision cache:
   `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<sha>` or
@@ -73,15 +73,15 @@ read-only. Runtime execution remains deferred to V1.1.
   reused offline; an unrelated or modified one is refused and left untouched.
 - A verified runner (`run-doctor` / `run-doctor.ps1`) revalidates the engine and invokes
   `scripts/doctor.py`; `doctor` on `PATH` and `pip install .` are not used.
-- Provisioning reports `ENGINE_READY` or `PROVISION_FAILED` (`10`–`16`); runner failures
+- Provisioning reports `ENGINE_READY` or `PROVISION_FAILED` (`10`–`17`); runner failures
   report `ENGINE_INVALID` (`20`). Git failures are classified and sanitized.
 - The generated bundle copies `SKILL.md` byte-for-byte; the builder and packaging tests
   fail on drift. Agensi supports multi-file bundles, so the bundle needs no first-run
   network; a standalone skill does.
 - `INST-002`/`INST-004` user-data detection and `DEP-006` production-declared development
   tools were fixed; `summary.failed_modules` semantics are now covered by a dedicated test.
-- ADR-0024 amended. The engine fixes are uncommitted and are not in the pinned public
-  revision; advance the pin after committing and publishing.
+- ADR-0024 amended. The engine fixes are in the pinned public revision `d39dd98`; the
+  provisioning-hardening changes are committed locally on `main` and not yet pushed.
 
 ## Product rebranding (2026-12-05)
 
@@ -100,16 +100,16 @@ read-only. Runtime execution remains deferred to V1.1.
 
 ```text
 .venv/bin/python -m pytest -q
-606 passed, 1 skipped (pwsh clone test; pwsh absent)
+626 passed, 1 skipped (pwsh clone test; pwsh absent)
 
 .venv/bin/python -m pytest --cov=release_doctor --cov-report=term
-TOTAL 6784 statements, 575 missed, 92%
+TOTAL 6784 statements, 574 missed, 92%
 
 .venv/bin/ruff check .
 All checks passed!
 
 .venv/bin/ruff format --check .
-194 files already formatted
+196 files already formatted
 
 .venv/bin/mypy src
 Success: no issues found in 69 source files
@@ -120,6 +120,19 @@ doctor 1.0.0
 .venv/bin/python scripts/check_security_invariants.py
 security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)
 ```
+
+The final verification bundle contains 125 files (about 1.19 MB) and records
+`source_tree: "clean"` because it was built from the committed tree; the bundled engine
+files match the pin. The extracted ZIP passed `scripts/verify_engine.py`, the launcher printed
+`doctor 1.0.0`, and the offline acceptance suite covered valid bundle, valid cache, DNS
+failure, tampered file, missing manifest, invalid cache, runner tampering, separate-shell
+invocation, and sanitizer failure. Full evidence is in
+[CURRENT_STATUS.md](status/CURRENT_STATUS.md) and [phases/PHASE_08.md](phases/PHASE_08.md).
+
+A relative `--output` path is resolved against the audited project root, not the current
+working directory. This is existing Phase 6 behavior; it was documented across the CLI,
+CI, schema, architecture, and README pages and covered by a regression test. Use an
+absolute path when reports must be written elsewhere.
 
 Rebrand build, clean-install, wheel/sdist, and bundle evidence is recorded in
 [CURRENT_STATUS.md](status/CURRENT_STATUS.md); older workflow and performance evidence is
@@ -173,15 +186,18 @@ been run locally; they remain a CI matrix item.
   `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`, `--format`,
   `--force`, `--exclude`, `--config`), `rules list`, `rules show`.
 - Agensi `SKILL.md`: orchestrates the CLI and interprets the authoritative JSON report;
-  it does not reimplement checks (ADR-0019).
-- Bundled launcher: `scripts/doctor.py`; static release gate:
+  it does not reimplement checks (ADR-0019). The multi-file bundle carries
+  `engine-manifest.json`, `scripts/verify_engine.py`, and the complete package; standalone
+  provisioning reuses or fetches the pinned full commit (ADR-0024).
+- Bundled launcher: `scripts/doctor.py`; engine verifier: `scripts/verify_engine.py`;
+  Git-error sanitizer: `scripts/sanitize_git_error.py`; static release gate:
   `scripts/check_security_invariants.py`; performance harness:
   `scripts/benchmark_large_project.py`.
 - Cross-platform CI and release workflows: Linux + Windows, Python 3.11–3.13, clean-install
   wheel verification, and tag-triggered GitHub release artifacts.
 - User documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
   `docs/RELEASING.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
-- 606 tests, 92% coverage, Ruff and Mypy clean; 1 PowerShell test skipped on Linux.
+- 626 tests, 92% coverage, Ruff and Mypy clean; 1 PowerShell test skipped on Linux.
 - No runtime third-party dependencies.
 
 ## Key architecture decisions

@@ -1,44 +1,72 @@
 # Session Memory — Phase 8 Completion and Handoff
 
-- **Date:** 2026-12-06
+- **Date:** 2026-12-07
 - **Phase:** Phase 8 complete; V1 feature-complete
 - **Next phase:** none scheduled. Phase 7 (runtime smoke test) remains deferred to V1.1.
 - **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
-- **Git state:** Phase 2–8 work through `1a14dc0`; the product rebranding changes are
-  committed on top of that commit. The skill-provisioning rewrite and engine regression
-  fixes are uncommitted in the working tree; do not treat the pinned public revision as
-  containing them.
+- **Git state:** Phase 2–8 work through `1a14dc0`; the product rebranding and the engine
+  regression fixes are committed through `d39dd98`. The offline bundle, manifest, verifier,
+  sanitizer, and provisioning-hardening changes are committed locally on `main` and not yet
+  pushed; the pinned public revision does not contain them.
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
 
-## Skill provisioning amendment (2026-12-06)
+## Offline bundle and provisioning hardening (2026-12-07, committed locally)
 
 `SKILL.md` is canonical and pins the immutable full commit
-`7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`. It verifies Python 3.11+ and Git, then fetches
-or reuses a per-revision cache at
-`${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<sha>` (Linux/macOS)
-or `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<sha>` (Windows). A valid checkout
-requires `HEAD` at the pin, the fixed `origin`, the three required files, and a clean tree.
-Reuse works offline; an unrelated or modified checkout is refused and left untouched.
-Provisioning is implemented in Bash and PowerShell and writes a verified runner
-(`run-doctor`/`run-doctor.ps1`) that revalidates the engine. `doctor` on `PATH` and
-`pip install .` are not used. Failures report `PROVISION_FAILED` (`10`–`16`); runner
-failures report `ENGINE_INVALID` (`20`). Git errors are sanitized and classified as `DNS`,
-`TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`, `REVISION_NOT_FOUND`, or `UNKNOWN`.
+`d39dd988efdc314234e1d329e03ffc9346fadc8a` (the current public `main`). The multi-file
+bundle is now the preferred restricted/offline path; standalone provisioning is the
+network-dependent fallback.
 
-- Decision: [ADR-0024](adr/ADR-0024-skill-self-provisioning.md), amended.
-- Agensi accepts multi-file bundles; the builder copies the canonical `SKILL.md`
-  byte-for-byte and the packaging tests reject drift. A standalone skill still needs
-  first-run network; the bundle does not.
-- Tests: `tests/integration/test_skill_bootstrap.py` (18 scenarios) plus bundle-identity
-  assertions in `tests/integration/test_release_packaging.py`; full suite is 606 passed,
-  1 skipped (`pwsh` clone test), 92% coverage.
+- `engine-manifest.json` (`manifest_version` `1`) records the product, engine version, full
+  Git revision, `source_tree` (`clean`/`modified`), required files, and a SHA-256 hash and
+  byte size for every other bundle file. The manifest excludes itself. It is an integrity
+  and consistency record, not a signature or publisher authentication.
+- `scripts/verify_engine.py` checks the manifest format, product, pinned revision, required
+  files, every hash, the verifier hash, and rejects unlisted, symlinked, special, escaping,
+  or non-regular entries. The same verifier is embedded byte-for-byte in the Bash and
+  PowerShell bootstraps.
+- Bundle discovery uses `AUDITOR_BUNDLE_DIR`, `<auditor-home>/bundle`, and the documented
+  per-user Agensi/Claude/OpenCode/Codex skill roots. It never searches the inspected
+  project or the current working directory and never executes a project `doctor.py`.
+- The generated runner re-verifies the manifest, revision, hashes, verifier hash,
+  interpreter, and launcher version before every audit. A failed check is
+  `ENGINE_INVALID code=20`.
+- `scripts/sanitize_git_error.py` is the canonical fail-closed sanitizer, embedded
+  byte-for-byte in both bootstraps. It masks URL credentials, redacts authorization and
+  token/password/secret assignments, removes known token shapes, replaces the home
+  directory with `~`, strips control characters, and truncates the line. If it fails, the
+  detail is empty and only the generic classification is reported; raw Git output is never
+  printed.
+- POSIX staging uses `mktemp -d`; Windows uses an exclusive random GUID directory. The
+  bootstrap never pre-deletes a guessed path and removes only the directory it created. The
+  temporary Git error log is removed on success and failure.
+- The POSIX block requires Bash 3.2+ and fails with `PROVISION_FAILED code=17` under `sh`.
+  Provisioning codes are `10`–`17`; runner failures are `20`.
+- Tests: `tests/integration/test_skill_bootstrap.py` covers the pinned clone, offline cache
+  reuse, unrelated/modified/different-revision/unexpected-origin caches, missing Git,
+  unreachable repository, missing revision, valid bundle with no Git call, a real offline
+  bundle audit that writes a JSON report through the actual engine, DNS failure with no
+  report, tampered/unlisted/missing-manifest/wrong-revision bundles, verifier and bundle
+  tampering after provisioning, fail-closed sanitization, a separate-shell runner
+  invocation, a pre-existing predictable temporary directory, and pin/sanitizer/verifier
+  consistency. The full suite is 626 passed, 1 skipped (`pwsh` clone test), 92% coverage.
+  `test_release_packaging.py` builds the real bundle, checks every manifest hash, and runs
+  the verifier.
+- A relative `--output` path is resolved against the audited project root, not the current
+  working directory. This is existing Phase 6 behavior; it is documented in `docs/CLI.md`,
+  `docs/CI.md`, `docs/REPORT_SCHEMA.md`, `docs/ARCHITECTURE.md`, and `README.md`, with a
+  regression test in `tests/integration/test_phase6_reporting.py`. Use an absolute path when
+  reports must go elsewhere.
+- The local verification bundle was built from the committed tree; its manifest records
+  `source_tree: "clean"` and `engine_revision` `d39dd98`. It is not a tagged release
+  artifact.
 - Windows PowerShell is statically checked on this Linux host; the PowerShell clone test
   runs when `pwsh` is present. Do not claim local Windows execution from this host.
 
-## Engine regression fixes (2026-12-06, uncommitted)
+## Engine regression fixes (2026-12-06, committed in `d39dd98`)
 
 - `INST-002` now checks `[Dirs]` and `[Files]` destinations with case-insensitive,
   separator-normalized user-data segments (`userdata`, `user_data`, `user-data`, `appdata`,
@@ -51,8 +79,8 @@ failures report `ENGINE_INVALID` (`20`). Git errors are sanitized and classified
   finding.
 - `summary.failed_modules` counts completed modules with at least one failed check; it is
   not an engine-error count. A dedicated engine test covers this.
-- These fixes are not in the pinned public revision. Commit, publish, then update the pin
-  and rebuild the bundle before uploading.
+- These fixes are in the pinned public revision; the standalone pin and the bundle include
+  them.
 
 ## Product rebranding (2026-12-05)
 
@@ -73,7 +101,7 @@ the positioning "Security. Dependencies. Packaging. Release readiness."
   clean (194 files), Mypy clean (69 source files), security invariants OK, `doctor 1.0.0`,
   sdist/wheel `twine check` PASSED, clean wheel install works, and the 121-file bundle
   launcher runs without bytecode caches. Current counts are in the canonical-state table in
-  §2 (`606 passed, 1 skipped`).
+  §2 (`626 passed, 1 skipped`).
 
 ## Windows CI path normalization (2026-12-05)
 
@@ -209,7 +237,7 @@ Performance:
 - The performance harness is synthetic.
 - The `expected.json` fixture-consolidation format is not applied to every fixture; tests
   use inline assertions.
-- A tagged V1 release has not been created from this uncommitted tree.
+- A tagged V1 release has not been created from this commit.
 
 ## Phase 6 completion (2026-12-05)
 
@@ -587,12 +615,14 @@ the Phase 2 master prompt and closed the gaps:
 | Cross-platform CI | Linux + Windows, Python 3.11–3.13; clean-install package job |
 | Release workflow | Tag-triggered sdist/wheel build, `twine check`, wheel verification, GitHub release |
 | Runtime execution | None (V1.1; ADR-0009) |
-| `SKILL.md` | Canonical; pins full SHA `7cf6ba9aef14ad9c9bc501dec894324b9638a9cf`; Bash + PowerShell; bundle is byte-identical (ADR-0019, ADR-0024) |
-| Bundle layout | `python-desktop-release-auditor/` containing `SKILL.md` + `src/` + `scripts/` + `schemas/` + public docs; built by `scripts/build_agensi_bundle.py` (ADR-0020, ADR-0022) |
+| `SKILL.md` | Canonical; pins full SHA `d39dd988efdc314234e1d329e03ffc9346fadc8a`; Bash 3.2+ and PowerShell 5.1+; bundle is byte-identical (ADR-0019, ADR-0024) |
+| Bundle layout | `python-desktop-release-auditor/` containing `SKILL.md` + `src/` + `scripts/` + `schemas/` + `engine-manifest.json` + public docs; built by `scripts/build_agensi_bundle.py` (ADR-0020, ADR-0022) |
+| Bundle integrity | `engine-manifest.json` (`manifest_version` 1) + `scripts/verify_engine.py`; embedded byte-for-byte in both bootstraps; integrity record, not a signature |
+| Git-error handling | `scripts/sanitize_git_error.py`, fail-closed; raw Git output and credentials are never printed |
 | Python baseline | 3.11+ |
 | Runtime dependencies | None (stdlib only) |
-| Tests | **606 passed, 1 skipped** |
-| Coverage | **92%** (6784 statements, 575 missed) |
+| Tests | **626 passed, 1 skipped** |
+| Coverage | **92%** (6784 statements, 574 missed) |
 | Ruff | Clean |
 | Mypy | Clean, 69 source files |
 | CLI version | `doctor 1.0.0` (release prepared; tag not yet created) |

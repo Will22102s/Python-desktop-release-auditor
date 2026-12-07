@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -110,6 +112,7 @@ BUNDLE_TOP_LEVEL = {
     "CHANGELOG.md",
     "LICENSE",
     "pyproject.toml",
+    "engine-manifest.json",
     "src",
     "scripts",
     "schemas",
@@ -380,6 +383,7 @@ def test_agensi_bundle_is_curated_runs_and_stays_bytecode_free(tmp_path: Path) -
             "--output",
             str(tmp_path),
             "--force",
+            "--allow-dirty",
         ],
     )
     assert completed.returncode == 0, completed.stderr
@@ -394,6 +398,53 @@ def test_agensi_bundle_is_curated_runs_and_stays_bytecode_free(tmp_path: Path) -
 
     assert (bundle / "src" / "release_doctor" / "version.py").is_file()
     assert (bundle / "scripts" / "doctor.py").is_file()
+    assert (bundle / "scripts" / "verify_engine.py").is_file()
+    assert (bundle / "scripts" / "sanitize_git_error.py").is_file()
+
+    manifest = json.loads((bundle / "engine-manifest.json").read_text(encoding="utf-8"))
+    assert manifest["manifest_version"] == 1
+    assert manifest["product"] == "Python Desktop Release Auditor"
+    assert manifest["engine_version"] == __version__
+    assert re.fullmatch(r"[0-9a-f]{40}", manifest["engine_revision"])
+    pin = re.search(
+        r'AUDITOR_REVISION="([0-9a-f]{40})"', (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    )
+    assert pin is not None
+    assert manifest["engine_revision"] == pin.group(1)
+    assert manifest["source_tree"] in {"clean", "modified"}
+    required = (
+        "SKILL.md",
+        "scripts/doctor.py",
+        "scripts/verify_engine.py",
+        "src/release_doctor/cli/app.py",
+        "src/release_doctor/version.py",
+        "pyproject.toml",
+        "schemas/report.schema.json",
+        "schemas/engine-manifest.schema.json",
+    )
+    assert tuple(manifest["required_files"]) == required
+    listed = {entry["path"]: entry for entry in manifest["files"]}
+    assert set(required) <= set(listed)
+    assert "engine-manifest.json" not in listed
+    for relative, entry in listed.items():
+        data = (bundle / relative).read_bytes()
+        assert entry["size"] == len(data), f"manifest size is wrong: {relative}"
+        assert entry["sha256"] == hashlib.sha256(data).hexdigest(), (
+            f"manifest hash is wrong: {relative}"
+        )
+
+    verified = _run(
+        [
+            sys.executable,
+            str(bundle / "scripts" / "verify_engine.py"),
+            str(bundle),
+            manifest["engine_revision"],
+        ],
+        timeout=120,
+    )
+    assert verified.returncode == 0, verified.stderr
+    assert f"ENGINE_VERSION={__version__}" in verified.stdout
+    assert f"ENGINE_REVISION={manifest['engine_revision']}" in verified.stdout
 
     for path in bundle.rglob("*"):
         if not path.is_file() or not path.name.endswith(TEXT_SUFFIXES):
@@ -425,6 +476,7 @@ def test_agensi_bundle_refuses_to_overwrite_without_force(tmp_path: Path) -> Non
         str(ROOT / "scripts" / "build_agensi_bundle.py"),
         "--output",
         str(tmp_path),
+        "--allow-dirty",
     ]
     first = _run(command)
     assert first.returncode == 0, first.stderr

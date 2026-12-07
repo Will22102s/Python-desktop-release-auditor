@@ -45,13 +45,20 @@ If the product owner decides to schedule runtime testing:
     Agensi bundle; run the private-marker scan before release.
 11. Keep `.opencode/` local and gitignored. Do not vendor third-party tooling without a
     license/provenance review and the required attribution.
-12. Verify the bundle with `PYTHONDONTWRITEBYTECODE=1` and confirm no `__pycache__` or
-    `.pyc` files remain before upload.
+12. Verify the bundle with `scripts/verify_engine.py` and `PYTHONDONTWRITEBYTECODE=1`, and
+    confirm no `__pycache__` or `.pyc` files remain before upload. Check that the manifest
+    records the pinned revision and `source_tree: "clean"` for a release build.
 13. After publishing a new engine revision, advance the full-SHA pin in both `SKILL.md`
     bootstrap blocks and the reference links, rerun the bootstrap tests, rebuild the
     bundle, and record the new SHA in `docs/RELEASING.md` and
-    `docs/status/CURRENT_STATUS.md`. Never edit only the generated bundle.
-14. Do not change the licensing metadata without an ADR; the project is MIT licensed
+    `docs/status/CURRENT_STATUS.md`. Never edit only the generated bundle. Keep
+    `scripts/verify_engine.py` and `scripts/sanitize_git_error.py` byte-identical to the
+    copies embedded in both bootstraps.
+14. Re-run the offline acceptance checks after changing the bootstrap or bundle builder:
+    valid bundle, valid cache, DNS failure with no report, tampered file, missing manifest,
+    invalid cache, separate-shell runner invocation, and sanitizer failure. PowerShell
+    execution requires a Windows host or `pwsh`.
+15. Do not change the licensing metadata without an ADR; the project is MIT licensed
     (ADR-0023). Do not publish to a marketplace without explicit owner approval of the
     distribution terms.
 
@@ -68,6 +75,10 @@ If the product owner decides to schedule runtime testing:
 - The sdist and bundle contain no private paths/workspace URLs and no internal session,
   status, phase, prompt, or agent-workflow docs.
 - The bundle contains no `__pycache__` or `.pyc` files after launcher verification.
+- `engine-manifest.json` records the pinned revision, engine version, required files, and a
+  hash for every other bundle file; `scripts/verify_engine.py` exits `0`.
+- The offline acceptance checks pass: valid bundle, valid cache, DNS failure with no report,
+  tampered file, missing manifest, invalid cache, and separate-shell runner invocation.
 - Distribution terms have owner approval if publishing to a marketplace; the license is
   MIT (ADR-0023).
 - The version is `1.0.0`, the release notes are in [[CHANGELOG]], and the release manager

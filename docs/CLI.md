@@ -61,7 +61,7 @@ Run the full production registry: `fingerprint`, `dependencies`, `resources`, `f
 | `--fail-on LEVEL` | Minimum finding severity that fails the policy: `critical`, `high`, `medium`, `low`, `info`. Default `high`. |
 | `--required-check RULE-ID` | Rule that must not fail, skip, or error. Repeatable. |
 | `--allow-incomplete` | Allow an incomplete audit to pass the policy. Readiness still reports the gap. |
-| `--output DIR` | Directory for report files. Default: `release-doctor-output/` in the project. |
+| `--output DIR` | Directory for report files. Default: `release-doctor-output/` in the project. Relative paths are resolved against the project root, not the current working directory. |
 | `--format FORMAT` | `json`, `markdown`, `html`, or `all`. Default `all`, or `json` in `--ci` mode. |
 | `--force` | Overwrite existing report files. |
 | `--exclude DIRS` | Comma-separated directory names to skip during source scanning. |

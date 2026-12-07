@@ -270,6 +270,9 @@ python-desktop-release-auditor/
 │       └── release.yml             # tag-triggered build and verification
 ├── scripts/
 │   ├── doctor.py                   # bundled launcher (no install required)
+│   ├── verify_engine.py            # bundle manifest/revision/hash verifier
+│   ├── sanitize_git_error.py       # fail-closed Git-error sanitizer
+│   ├── build_agensi_bundle.py      # reproducible marketplace bundle + manifest
 │   ├── check_security_invariants.py
 │   └── benchmark_large_project.py
 ├── docs/
@@ -295,9 +298,11 @@ python-desktop-release-auditor/
 │   │   └── PHASE-2-MASTER-PROMPT.md
 │   └── adr/
 │       ├── README.md
-│       └── ADR-0001..0019
+│       └── ADR-0001..0024
 ├── schemas/
-│   └── report.schema.json          # authoritative machine contract
+│   ├── report.schema.json          # authoritative machine contract
+│   ├── artifact-manifest.schema.json
+│   └── engine-manifest.schema.json # skill bundle integrity contract
 ├── src/
 │   └── release_doctor/
 │       ├── __init__.py             # version only
@@ -379,10 +384,16 @@ audit` (or the launcher), reads the authoritative JSON report, and explains the 
 It must not implement a rule, invent a finding, upgrade a heuristic, or claim clean-machine
 validation. The installed `doctor` entry point is primary; the launcher is a fallback for a
 bundle sandbox. Agensi supports multi-file bundles, and the bundle builder copies the
-canonical `SKILL.md` byte-for-byte and verifies the identity. When the marketplace receives
+canonical `SKILL.md` byte-for-byte and verifies the identity. The bundle carries
+`engine-manifest.json` (revision, version, source-tree state, required files, and a SHA-256
+hash for every other file) and `scripts/verify_engine.py`; the same verifier is embedded
+byte-for-byte in both bootstrap blocks and is re-hashed by the generated runner before each
+audit. The manifest is an integrity record, not a signature. When the marketplace receives
 only `SKILL.md`, the skill provisions an immutable pinned full commit SHA into a
-per-revision user cache using Bash on Linux/macOS or PowerShell on Windows, then always
-calls the verified runner. A valid cached checkout works offline. See
+per-revision user cache using Bash 3.2+ on Linux/macOS or PowerShell 5.1+ on Windows, then
+always calls the verified runner. A valid cached checkout works offline. Git errors are
+reduced to one fail-closed sanitized line by `scripts/sanitize_git_error.py`; raw output is
+never printed. See
 [ADR-0019](adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md) and
 [ADR-0024](adr/ADR-0024-skill-self-provisioning.md).
 
@@ -781,7 +792,7 @@ for recursive redaction. `reporting/artifact_manifest.py` writes the manifest wh
 - `schema_version` uses `MAJOR.MINOR`; MAJOR changes are breaking, MINOR additions are backward-compatible. See [REPORT_SCHEMA.md](REPORT_SCHEMA.md#14-versioning-strategy).
 - The report contains `checks` (coverage) separately from `findings` (problems). A consumer can detect incomplete coverage without parsing prose.
 - Report writing is opt-in: `--output`, `--format`, or `--ci`. A plain audit is read-only.
-- Output directory default: `release-doctor-output/` relative to the project root, overridable with `--output`.
+- Output directory default: `release-doctor-output/` relative to the project root, overridable with `--output`. A relative `--output` path is also resolved against the project root, not the current working directory.
 - File names are fixed:
   - `release-doctor-report.json`
   - `release-doctor-report.html`

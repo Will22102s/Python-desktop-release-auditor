@@ -38,6 +38,11 @@ Incomplete audits fail by default because a skipped check is not a pass. Use
 `--allow-incomplete` only when a best-effort result is acceptable; the report still says
 the audit is incomplete and readiness cannot become `READY_FOR_MANUAL_VALIDATION`.
 
+A target-less or non-Windows audit is incomplete by design
+([ADR-0026](adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy.md)): it exits `1`
+by default even when no source finding fails. Pass `--target windows-x64` for a Windows
+release gate; use `--allow-incomplete` only for source-level evidence.
+
 ## Policy
 
 ```bash

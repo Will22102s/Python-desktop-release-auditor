@@ -44,7 +44,7 @@ from release_doctor.engine.policy import evaluate_policy
 from release_doctor.engine.readiness import evaluate_readiness
 from release_doctor.engine.registry import DiagnosticModule, ModuleRegistry
 from release_doctor.platform.capabilities import missing_capabilities
-from release_doctor.platform.targets import target_matches
+from release_doctor.platform.targets import target_coverage_gap, target_matches
 from release_doctor.rules.catalog import RuleCatalog
 from release_doctor.rules.definitions import build_default_catalog
 from release_doctor.version import __version__
@@ -272,12 +272,15 @@ class AuditEngine:
                     )
                 )
 
+        target_gap = target_coverage_gap(context.target)
+
         if (
             errors
             or any(result.status is CheckStatus.ERROR for result in results)
             or any(result.status is CheckStatus.SKIPPED for result in results)
             or any(check.status is CheckStatus.SKIPPED for check in checks)
             or not results
+            or target_gap is not None
         ):
             completeness_status = CompletenessStatus.PARTIAL
         else:
@@ -330,6 +333,7 @@ class AuditEngine:
                 completeness=completeness,
                 ambiguities=context.profile.ambiguities,
                 modules_executed=len(results),
+                target_coverage_gap=target_gap,
             )
             policy = evaluate_policy(
                 findings=findings,

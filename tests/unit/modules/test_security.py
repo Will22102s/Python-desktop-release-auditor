@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -312,6 +313,97 @@ def test_incomplete_artifact_scan_skips_release_checks(tmp_path: Path) -> None:
     for rule_id in ("SEC-004", "SEC-005", "SEC-006", "SEC-007"):
         assert checks[rule_id].status is CheckStatus.SKIPPED
         assert checks[rule_id].skip_reason is SkipReason.CAPABILITY_UNAVAILABLE
+
+
+def _partial_security_artifact(
+    tmp_path: Path,
+    *,
+    executable_name: str = "App.exe",
+    executable: bytes | None = None,
+) -> tuple[Path, Path]:
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    (artifact / executable_name).write_bytes(executable or build_pe())
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    os.symlink(outside, artifact / "linked.txt")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "main.py").write_text("def main():\n    pass\n", encoding="utf-8")
+    return project, artifact
+
+
+def test_partial_artifact_reports_visible_database_and_skips_clean_debug_check(
+    tmp_path: Path,
+) -> None:
+    project, artifact = _partial_security_artifact(tmp_path)
+    (artifact / "dev.db").write_text("synthetic", encoding="utf-8")
+    result = run_security(project, artifact, name="App")
+    assert len(findings_by_rule(result, "SEC-004")) == 1
+    checks = checks_by_id(result)
+    assert checks["SEC-005"].status is CheckStatus.SKIPPED
+    assert checks["SEC-005"].skip_reason is SkipReason.CAPABILITY_UNAVAILABLE
+    # A clean secret scan cannot be claimed while the artifact is partial.
+    assert checks["SEC-003"].status is CheckStatus.SKIPPED
+    assert any("skipped symlinked file" in note for note in result.notes)
+
+
+def test_partial_artifact_reports_visible_unsigned_executable(tmp_path: Path) -> None:
+    project, artifact = _partial_security_artifact(
+        tmp_path,
+        executable=build_pe(has_signature=False),
+    )
+    result = run_security(project, artifact, name="App")
+    findings = findings_by_rule(result, "SEC-006")
+    assert len(findings) == 1
+    assert findings[0].status is FindingStatus.FAILED
+    assert findings[0].severity is Severity.HIGH
+
+
+def test_partial_artifact_does_not_use_single_executable_fallback(tmp_path: Path) -> None:
+    project, artifact = _partial_security_artifact(
+        tmp_path,
+        executable_name="Only.exe",
+        executable=build_pe(has_signature=False),
+    )
+    result = run_security(project, artifact, name="App")
+    check = checks_by_id(result)["SEC-006"]
+    assert check.status is CheckStatus.SKIPPED
+    assert check.skip_reason is SkipReason.CAPABILITY_UNAVAILABLE
+    assert not findings_by_rule(result, "SEC-006")
+
+
+def test_partial_artifact_reports_visible_secret(tmp_path: Path) -> None:
+    project, artifact = _partial_security_artifact(tmp_path)
+    (artifact / "config.txt").write_text(
+        f"OPENAI_API_KEY={_FAKE_TOKEN}\n",
+        encoding="utf-8",
+    )
+    result = run_security(project, artifact, name="App")
+    assert len(findings_by_rule(result, "SEC-003")) == 1
+    payload = json.dumps([finding.as_dict() for finding in result.findings])
+    assert _FAKE_TOKEN not in payload
+
+
+def test_external_artifact_symlink_target_is_never_scanned(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "main.py").write_text("def main():\n    pass\n", encoding="utf-8")
+    outside = tmp_path / "outside.env"
+    outside.write_text(f"OPENAI_API_KEY={_FAKE_TOKEN}\n", encoding="utf-8")
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    (artifact / "App.exe").write_bytes(build_pe())
+    os.symlink(outside, artifact / "linked.env")
+
+    result = run_security(project, artifact, name="App")
+    payload = json.dumps([finding.as_dict() for finding in result.findings])
+    assert _FAKE_TOKEN not in payload
+    assert not findings_by_rule(result, "SEC-002")
+    assert not [
+        finding for finding in findings_by_rule(result, "SEC-003") if finding.file == "linked.env"
+    ]
+    assert any("skipped symlinked file" in note for note in result.notes)
 
 
 def test_ambiguous_main_executable_skips_signature_checks(tmp_path: Path) -> None:

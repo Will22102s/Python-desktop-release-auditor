@@ -139,6 +139,38 @@ class SecurityModule:
             else:
                 add(rule_id, values, passed)
 
+        def add_artifact(rule_id: str, values: list[Finding], passed: str) -> None:
+            """Report visible artifact evidence; skip absence on a partial inventory."""
+            findings.extend(values)
+            if values:
+                checks.append(
+                    check_for_findings(
+                        self._catalog,
+                        rule_id,
+                        module_id=_MODULE_ID,
+                        findings=tuple(values),
+                        passed_detail=passed,
+                    )
+                )
+            elif artifact_scan.complete:
+                checks.append(
+                    check_for_findings(
+                        self._catalog,
+                        rule_id,
+                        module_id=_MODULE_ID,
+                        findings=(),
+                        passed_detail=passed,
+                    )
+                )
+            else:
+                checks.append(
+                    _artifact_scan_incomplete(
+                        self._catalog,
+                        rule_id,
+                        artifact_scan.inventory,
+                    )
+                )
+
         # SEC-001: private key material.
         add_or_skip(
             "SEC-001",
@@ -163,10 +195,8 @@ class SecurityModule:
         # SEC-004: development database in the release.
         if context.artifact_root is None:
             checks.append(_input_not_provided(self._catalog, "SEC-004"))
-        elif artifact_scan.inventory is not None and not artifact_scan.inventory.complete:
-            checks.append(_artifact_scan_incomplete(self._catalog, "SEC-004"))
         else:
-            add(
+            add_artifact(
                 "SEC-004",
                 _artifact_file_findings(
                     self._catalog,
@@ -184,10 +214,8 @@ class SecurityModule:
         # SEC-005: debug log or crash dump in the release.
         if context.artifact_root is None:
             checks.append(_input_not_provided(self._catalog, "SEC-005"))
-        elif artifact_scan.inventory is not None and not artifact_scan.inventory.complete:
-            checks.append(_artifact_scan_incomplete(self._catalog, "SEC-005"))
         else:
-            add(
+            add_artifact(
                 "SEC-005",
                 _artifact_file_findings(
                     self._catalog,
@@ -498,7 +526,7 @@ def _add_signature_checks(
             )
         return
 
-    if inventory is None or not inventory_complete:
+    if inventory is None:
         for rule_id in ("SEC-006", "SEC-007", "SEC-008", "SEC-009", "SEC-010"):
             checks.append(_artifact_scan_incomplete(catalog, rule_id))
         return
@@ -508,19 +536,29 @@ def _add_signature_checks(
         for path in find_spec_files(context.project_root)
     )
     expected = expected_executable_name(context.profile, specs)
-    main = select_main_executable(inventory, expected, context.target.os)
+    # On a partial inventory, only a positively identified main executable is used.
+    # The "only visible executable" fallback is too weak when an entry was skipped.
+    main = select_main_executable(
+        inventory,
+        expected,
+        context.target.os,
+        strict=not inventory_complete,
+    )
     if main is None:
         for rule_id in ("SEC-006", "SEC-007", "SEC-008", "SEC-009", "SEC-010"):
-            checks.append(
-                make_check(
-                    catalog,
-                    rule_id,
-                    module_id=_MODULE_ID,
-                    status=CheckStatus.SKIPPED,
-                    skip_reason=SkipReason.PROFILE_AMBIGUOUS,
-                    detail="No unambiguous main Windows executable was found in the artifact.",
+            if inventory_complete:
+                checks.append(
+                    make_check(
+                        catalog,
+                        rule_id,
+                        module_id=_MODULE_ID,
+                        status=CheckStatus.SKIPPED,
+                        skip_reason=SkipReason.PROFILE_AMBIGUOUS,
+                        detail="No unambiguous main Windows executable was found in the artifact.",
+                    )
                 )
-            )
+            else:
+                checks.append(_artifact_scan_incomplete(catalog, rule_id, inventory))
         return
 
     pe_info = parse_pe(inventory.root / main.path)
@@ -953,12 +991,24 @@ def _input_not_provided(catalog: RuleCatalog, rule_id: str) -> CheckResult:
     )
 
 
-def _artifact_scan_incomplete(catalog: RuleCatalog, rule_id: str) -> CheckResult:
+def _artifact_scan_incomplete(
+    catalog: RuleCatalog,
+    rule_id: str,
+    inventory: ArtifactInventory | None = None,
+) -> CheckResult:
+    detail = "The release artifact scan did not complete within the configured bounds."
+    if inventory is not None:
+        reason = inventory.incomplete_reason
+        if reason:
+            detail = (
+                f"The release artifact inventory is incomplete ({reason}); a clean "
+                "result or absence cannot be proven."
+            )
     return make_check(
         catalog,
         rule_id,
         module_id=_MODULE_ID,
         status=CheckStatus.SKIPPED,
         skip_reason=SkipReason.CAPABILITY_UNAVAILABLE,
-        detail="The release artifact scan did not complete within the configured bounds.",
+        detail=detail,
     )

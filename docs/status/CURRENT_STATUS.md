@@ -1,14 +1,204 @@
 # Current Status
 
-- **Verified:** 2026-12-06
+- **Verified:** 2026-12-12 (V1.1 Phase 4 target coverage and policy; Phase 3, Phase 2,
+  Phase 1, and Phase 0 records preserved below)
 - **Branch:** `main`
-- **Baseline commit:** `1a14dc0` (Windows path normalization); the product rebranding and
-  its documentation changes are committed on top of that commit.
+- **Baseline commit:** `e5f902c1917a95485d4d3b7fbca676307da8944a` (provisioning hardening);
+  the product rebranding and engine regression fixes are the preceding commits. Phase 0,
+  Phase 1, Phase 2, Phase 3, and Phase 4 changes are uncommitted working-tree changes.
 - **Phase:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1). V1 is feature-complete and
-  release-prepared as `1.0.0`; the `v1.0.0` tag has not been created.
+  release-prepared as `1.0.0`. The annotated `v1.0.0` tag exists at
+  `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (created 2026-12-05, mirrored on `origin`, with
+  a published GitHub Release); it predates the product rebranding and every V1.1 change, so
+  it is not a V1.1 artifact. Do not reuse or move that tag; see
+  [[phases/V1_1_FINALIZATION_REPORT]]. V1.1 Phase 0 planning,
+  Phase 1 correctness fixes, Phase 2 provisioning hardening, Phase 3 coverage-aware artifact
+  inspection, and Phase 4 target coverage/policy are complete. ADR-0025 and ADR-0026 are
+  accepted (2026-12-11).
 
 > This page records what was verified in the repository, not what is planned. Planned work
-> lives in [[NEXT_STEPS]].
+> lives in [[NEXT_STEPS]] and [[phases/V1_1_ROADMAP]].
+
+## V1.1 Phase 4 target coverage and policy (2026-12-12)
+
+- **Status:** complete; ADR-0026 accepted 2026-12-11 (owner option 1). Static inspection
+  only; no target code, installer, or artifact execution. Report schema `1.0`, package/CLI
+  `1.0.0`, exit-code meanings, default `fail_on`, and `--allow-incomplete` semantics are
+  unchanged. Rule catalog is now `2026.12.5`.
+- **Validated coverage:** `platform/targets.py` defines `VALIDATED_TARGET_OSES` (Windows)
+  and the two helpers `target_is_outside_validated_coverage()` and
+  `target_coverage_gap()`.
+- **Unknown and non-Windows targets are coverage gaps:** `engine/runner.py` marks
+  completeness `PARTIAL`, readiness adds the reason to `coverage_gaps`, and the default
+  policy fails. An explicit `--target linux-x64` on a healthy Windows fixture no longer
+  reaches `READY_FOR_MANUAL_VALIDATION`; a target-less audit likewise exits `1`.
+- **`PROJ-012`:** new `HIGH`/`WARNING`/confidence `HIGH` rule for an explicit or inferred
+  non-Windows target ("Target is outside validated release coverage"). An unknown target
+  keeps the existing `PROJ-009` `MEDIUM` finding; no `PROJ-012` is invented without a known
+  OS.
+- **Windows behavior and rule-level applicability are unchanged.** A Windows target
+  produces no target-coverage gap and no `PROJ-012`; rule-level target mismatch stays
+  `NOT_APPLICABLE` (ADR-0007 is amended only at the audit claim level).
+- **`--allow-incomplete` honesty:** it can pass the policy for a non-Windows/unknown audit
+  but completeness stays `PARTIAL` and readiness stays `REVIEW_REQUIRED`.
+- **CLI:** `doctor audit` prints a `Coverage gaps:` list after readiness.
+- **Fixture:** `tests/fixtures/projects/linux_classifier/` (inferred Linux target).
+- **Verification:** `696 passed, 5 skipped`; coverage `92%` (6930 statements, 578 missed);
+  Ruff check/format clean (200 files); Mypy clean (69 source files); security invariants OK;
+  `doctor 1.0.0`; `git diff --check` clean. The five skips are the PowerShell execution
+  tests (`pwsh` is absent on this Linux host).
+- **Graphify:** `graphify update .` exited `0` (2519 nodes, 7406 edges, 205 communities);
+  follow-up queries resolved `target_coverage_gap`,
+  `target_is_outside_validated_coverage`, `PROJ-012`, and the Phase 4 tests.
+- **Not done:** commit, push, publish, or a new tag. The rebuilt bundle is a local unreleased
+  artifact recording `source_tree: "modified"` at pin `d39dd98`. Windows/PowerShell,
+  Python 3.11/3.12, and Authenticode execution remain CI evidence.
+
+## V1.1 Phase 3 coverage-aware artifact inspection (2026-12-11)
+
+- **Status:** complete; ADR-0025 accepted. Static inspection only, no diagnostic-rule ID,
+  report-schema, readiness, policy, package-version, or engine-pin change. Phase 4 was
+  implemented later under ADR-0026 (see the Phase 4 section).
+- **No-follow boundary preserved:** skipped symlinked files/directories are never opened,
+  resolved, or traversed. `ArtifactInventory` now exposes `skipped_entries` and
+  `scan_errors` separately, plus `partial` and `incomplete_reason`.
+- **Partial inventory is usable:** the artifacts module no longer returns
+  `_artifact_error_module` for a non-fatal incomplete inventory. Visible positive evidence
+  (wrong architecture, non-PE executable, invalid runtime DLL, development artifact, large
+  file, nested layout) is reported normally; absence-based conclusions become
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE` with the incomplete reason. `ART-005` requires a
+  complete inventory even for positive `INFO` findings. `NOT_APPLICABLE` is used only on a
+  complete inventory, so a not-visible main executable on a partial inventory is `SKIPPED`.
+- **`SYS-003` unchanged for genuine failures:** a root that cannot be read, a stat/read
+  failure, malformed PE data, and an exhausted depth/count/size bound keep
+  `SYS-003`/`ERROR`. A benign skipped symlink does not.
+- **Security:** `SEC-004`/`SEC-005` scan visible artifact files; clean results require a
+  complete inventory. `SEC-001`–`SEC-003` report visible hits but clean results require the
+  project scan and artifact inventory to be complete. `SEC-006`–`SEC-010` use strict main
+  selection on a partial inventory (no "only visible executable" fallback), so a
+  positively identified visible unsigned executable still produces `SEC-006`.
+- **Completeness/readiness/policy:** `PARTIAL`/`REVIEW_REQUIRED`, default policy `FAIL`,
+  exit `1`, and `--allow-incomplete` behavior are unchanged; a partial audit never reports
+  `READY`.
+- **Stable contract:** report schema `1.0`, rule catalog `2026.12.4`, package `1.0.0`, rule
+  IDs, severities, confidences, statuses, and skip reasons are unchanged.
+- **Tests:** symlinked file/directory, expected-executable symlink, external target,
+  visible secret/database/debug evidence, unsigned and wrong-architecture visible
+  executables, invalid runtime DLL, missing Qt plugin, empty-directory suppression, nested
+  layout, max-file/max-total-byte limits, empty artifact, and a clean complete artifact.
+- **Verification:** `675 passed, 5 skipped`; coverage `92%` (6910 statements, 579 missed);
+  Ruff check/format clean (198 files); Mypy clean (69 source files); security invariants OK;
+  `doctor 1.0.0`. The five skips are the PowerShell execution tests (`pwsh` is absent on
+  this Linux host). Windows/PowerShell behavior is static-test and CI evidence, not local
+  execution proof.
+- **Bundle:** rebuilt from the combined uncommitted working tree with
+  `scripts/build_agensi_bundle.py --force --allow-dirty`: 126 files, 1,265,979 bytes,
+  `source_tree: "modified"`, engine `1.0.0`, pin `d39dd98`. `scripts/verify_engine.py`
+  exited `0`; no `__pycache__`/`.pyc` files are present.
+- **Graphify:** `graphify update .` exited `0` and produced 2487 nodes, 7343 edges, and 188
+  communities; follow-up queries resolved `ArtifactInventory`, `incomplete_reason`,
+  `_skipped_absence`, `_record_scan_errors`, and the new `test_partial_artifact_*` cases.
+
+## V1.1 Phase 2 provisioning environment hardening (2026-12-10)
+
+- **Status:** complete; static inspection only, no diagnostic-rule, report-schema, readiness,
+  policy, package-version, or engine-pin change. Phase 3 was not started.
+- **POSIX cache resolution:** an absolute `XDG_CACHE_HOME` is preferred, then an absolute
+  `HOME` plus `.cache`, then `python-desktop-release-auditor`. Empty variables are treated
+  as unset; relative paths, control characters, non-directory entries, locations inside the
+  current working directory (unless it is the home directory), and unwritable existing
+  parents are refused with `PROVISION_FAILED code=18` before any directory is created. The
+  former raw `HOME: unbound variable` failure is gone. A project under the home directory
+  cannot smuggle the cache into itself: only `cwd == HOME` is allowed when the cache resolves
+  under the current directory, and POSIX/PowerShell regression tests cover the case.
+- **Windows cache resolution:** an absolute `LOCALAPPDATA` is preferred, then
+  `%USERPROFILE%\AppData\Local`. The POSIX-style `$HOME/.local/share` fallback was removed.
+  Relative or unresolved locations are refused with `code=18`; bundle discovery only uses
+  absolute `APPDATA`/`HOME` roots.
+- **Interpreter diagnostics:** `code=11` reports every candidate name (`AUDITOR_PYTHON`,
+  `python3`, `python` / `py -3`, `python`), the readable version, resolved path, support
+  status, and whether `AUDITOR_PYTHON` was supplied and rejected. Discovery never executes
+  project code and never installs Python or dependencies.
+- **Preflight:** `AUDITOR_PREFLIGHT=1` prints one machine-readable JSON object and exits `0`
+  without cloning, fetching, creating the cache, executing inspected code, or writing a
+  report. It covers OS/shell, Python candidates and selection, Git, cache validation, bundle
+  availability, network requirement, and the expected provisioning failure code. It is
+  diagnostic only, not an audit result.
+- **Preserved contract:** pin `d39dd988efdc314234e1d329e03ffc9346fadc8a`, fixed origin,
+  per-revision cache, bundle manifest verification, runner revalidation, and provisioning
+  codes `10`–`17` keep their existing meanings; `18` is the only new provisioning code and
+  runner failures remain `20`. Audit exit codes remain `0|1|2|3`.
+- **Bundle:** rebuilt under `dist/agensi-bundle/python-desktop-release-auditor/` from the
+  uncommitted working tree with `--allow-dirty`; the manifest records `source_tree:
+  modified`, `engine_revision=d39dd988efdc314234e1d329e03ffc9346fadc8a`, engine `1.0.0`,
+  125 files, and 1,231,868 bytes. The canonical `SKILL.md` is byte-identical, no
+  `__pycache__`/`.pyc` files are present, and the extracted ZIP passed
+  `scripts/verify_engine.py`.
+- **Verification:** `659 passed, 5 skipped`; coverage `92%` (6832 statements, 567 missed);
+  Ruff check/format clean (197 files); Mypy clean (69 source files); security invariants OK;
+  `doctor 1.0.0`. The five skips are the PowerShell execution tests (`pwsh` is absent on
+  this Linux host). Windows/PowerShell behavior is static-test and CI evidence, not local
+  execution proof.
+- **Offline/bundle evidence:** a bundle provisioned from the final extracted ZIP printed
+  `ENGINE_READY (bundled)`, the generated runner printed `doctor 1.0.0`, and an audit wrote
+  a JSON report that validates against `schemas/report.schema.json` (tool catalog
+  `2026.12.4`, readiness `REVIEW_REQUIRED`, completeness `PARTIAL`). Preflight with a valid
+  bundle/cache returned `status=ready`, `network_required=false`, and exit `0`; preflight
+  with no cache location returned `status=blocked`, `expected_failure_code=18`, and exit
+  `0`. A relative `XDG_CACHE_HOME` and a cache inside a project under the home directory
+  each exited `18`; an empty `PATH` exited `11` and listed both missing Python candidates.
+
+## V1.1 Phase 1 correctness fixes (2026-12-09)
+
+- **Status:** complete; static inspection only, no schema or readiness change, no Phase 2
+  work started at that point.
+- **Dependency support distributions:** `PySide6-Essentials` satisfies `DEP-001` for the
+  `PySide6` import; `PyQt6-Qt6`/`PyQt6-sip` never satisfy a missing `PyQt6` binding but are
+  treated as used for `DEP-002` only when `PyQt6` is imported. Unused support packages
+  still report `DEP-002`; same-line findings remain distinct.
+- **`ART-003`:** requires a nonzero, parseable PE DLL named `python3.dll`,
+  `python3<digits>.dll`, or a debug variant. Zero-byte, malformed, and unrelated names such
+  as `pythoncom.dll` are `WARNING`; no-DLL and one-file behavior is unchanged.
+- **Packager detection:** bounded `setup.py` AST imports and canonical `cx_Freeze`/`py2exe`
+  options are detected without execution. Unsupported packagers produce
+  `SYS-005`/`UNSUPPORTED_PACKAGER` and no false `PROJ-008`; the audit remains incomplete and
+  exits `1`. A project without a recognized packager still reports `PROJ-008`.
+- **`RES-003`:** title/description now state “not covered by statically visible PyInstaller
+  datas” and document the `--add-data`/build-script limitation. The finding still fires for
+  a static-spec miss.
+- **Provenance docs:** `docs/RELEASING.md` and `SKILL.md` distinguish `engine_revision` from
+  wrapper hashes.
+- **Rule catalog:** `2026.12.4`. Report schema remains `1.0`.
+- **Verification:** `644 passed, 1 skipped` (`pwsh` absent); coverage `92%` (6832
+  statements, 567 missed); Ruff check/format clean; Mypy clean (69 source files); security
+  invariants OK; `doctor 1.0.0`; Phase 1 JSON reports validated against
+  `schemas/report.schema.json`.
+- **Not rebuilt at that time:** `dist/agensi-bundle/` still recorded the prior catalog;
+  Phase 2 later rebuilt and verified it (see the Phase 2 section). Windows/PowerShell,
+  Python 3.11/3.12, and a real marketplace upload remain CI or Windows-host evidence.
+
+## V1.1 Phase 0 planning (2026-12-08)
+
+- **Status:** planning complete; no production code, package version, report schema, or
+  release artifact changed.
+- **Baseline:** `main` at `e5f902c`; `doctor 1.0.0`; rule catalog `2026.12.3`; report schema
+  `1.0`.
+- **Verification:** `626 passed, 1 skipped`; coverage `92%` (6784 statements, 574 missed);
+  Ruff check/format clean; Mypy clean (69 source files); security invariants OK.
+- **Confirmed defects (reproduced):** artifact symlink abort and security cascade; `ART-003`
+  zero-byte/`pythoncom.dll` false pass; `PySide6-Essentials` `DEP-001`/`DEP-002` and PyQt6
+  support-distribution `DEP-002` false positives; canonical `setup.py` `cx_Freeze`/`py2exe`
+  detection gap; misleading `RES-003` title when `--add-data` is in a build script; POSIX
+  provisioning `HOME`/relative-cache handling.
+- **Likely defects needing an ADR:** explicit non-Windows target can reach
+  `READY_FOR_MANUAL_VALIDATION`; unknown target is `REVIEW_REQUIRED` but the default policy
+  exits `0`.
+- **Feature candidates, not V1.1 defects:** Qt GUI library coverage, installer signature
+  checks, AppImage/py2app/build-system detection.
+- **Plan:** [[phases/V1_1_ROADMAP]] defines four remediation phases plus deferred feature
+  candidates; Phase 1 has exact acceptance criteria.
+- **Environment limits:** Windows/PowerShell execution, SignTool/Authenticode, Python
+  3.11/3.12, and a real Agensi marketplace upload were not executed on this Linux host.
 
 ## Phase status
 
@@ -23,6 +213,11 @@
 | 6 — Reporting & CI/CD | ✅ Complete (2026-12-05) | [[phases/PHASE_06]] |
 | 7 — Runtime Smoke Test (V1.1) | ⬜ Deferred | [[PHASE_ROADMAP]] |
 | 8 — Hardening & SKILL.md | ✅ Complete (2026-12-05) | [[phases/PHASE_08]] |
+| V1.1 Phase 0 — Upgrade planning | ✅ Complete (2026-12-08) | [[phases/V1_1_ROADMAP]] |
+| V1.1 Phase 1 — Correctness fixes | ✅ Complete (2026-12-09) | [[phases/V1_1_ROADMAP]] |
+| V1.1 Phase 2 — Provisioning hardening | ✅ Complete (2026-12-10) | [[phases/V1_1_ROADMAP]] |
+| V1.1 Phase 3 — Coverage-aware artifact inspection | ✅ Complete (2026-12-11) | [[phases/V1_1_ROADMAP]] |
+| V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) | [[phases/V1_1_ROADMAP]] |
 
 ## What exists in the code
 
@@ -99,7 +294,7 @@
   `--verbose`), `audit` (`--artifact`, `--installer`, `--target`, `--verbose`, `--ci`,
   `--fail-on`, `--required-check`, `--allow-incomplete`, `--output`, `--format`,
   `--force`, `--exclude`, `--config`), `rules list`, `rules show`.
-- 626 tests; no runtime third-party dependencies.
+- 675 tests; no runtime third-party dependencies.
 
 ## Windows CI path normalization (2026-12-05)
 
@@ -172,12 +367,13 @@ recommended shape; the standalone skill provisions the engine itself.
   of writing). It never tracks `main`, a branch, or a tag.
 - Bash (Linux/macOS) and PowerShell (Windows) bootstrap blocks implement the same
   per-revision cache, validation, atomic staging, runner, and failure classes. The cache is
-  `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<sha>` or
-  `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<sha>`.
+  `<resolved-cache>/python-desktop-release-auditor/repos/<sha>`. Phase 2 (2026-12-10)
+  replaced the original `${XDG_CACHE_HOME:-$HOME/.cache}` / `%LOCALAPPDATA%` resolution
+  with validated absolute paths and `PROVISION_FAILED code=18`; see the Phase 2 section.
 - A valid checkout requires `HEAD` at the pin, the fixed `origin`, the required engine
   files, and a clean tree. Reuse does not contact the network, so a valid cache works
   offline. An unrelated or modified cache is refused and left untouched.
-- Provisioning reports `ENGINE_READY` or `PROVISION_FAILED` with codes `10`–`17`; the
+- Provisioning reports `ENGINE_READY` or `PROVISION_FAILED` with codes `10`–`18`; the
   runner reports `ENGINE_INVALID` with code `20`. Git failures are classified as `DNS`,
   `TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`, `REVISION_NOT_FOUND`, or `UNKNOWN`, and
   only one sanitized line is shown. A network failure is never an audit result. The
@@ -257,7 +453,7 @@ The multi-file bundle is now the preferred restricted/offline delivery path. The
   Windows. The bootstrap never pre-deletes a guessed path and removes only the directory it
   created. The temporary Git error log is removed on success and failure.
 - The POSIX block requires Bash 3.2+ and fails with `PROVISION_FAILED code=17` under POSIX
-  `sh`. Provisioning codes now run `10`–`17`; the runner still uses `20`.
+  `sh`. Provisioning codes now run `10`–`18`; the runner still uses `20`.
 - `tests/integration/test_skill_bootstrap.py` covers a valid bundle with no Git call, a real
   offline bundle audit that writes a JSON report through the actual engine, a DNS failure
   that creates no report, tampered and unlisted bundle files, a missing manifest, a wrong
@@ -267,16 +463,17 @@ The multi-file bundle is now the preferred restricted/offline delivery path. The
 - `tests/integration/test_release_packaging.py` builds the real bundle, checks every
   manifest hash, and runs `scripts/verify_engine.py` against it.
 
-The bundle was built from the committed tree; its manifest records `source_tree: "clean"`
-and `engine_revision` `d39dd98`, while the skill wrapper is newer than the engine pin. It is a
-verification bundle, not a tagged release artifact. The final local bundle contains 125 files
-(about 1.19 MB uncompressed); the ZIP has 150 entries (directories included) and is about
-396 KB. The extracted copy passed
+The bundle built at that time came from the committed tree and recorded
+`source_tree: "clean"` and `engine_revision` `d39dd98`, while the skill wrapper was newer
+than the engine pin. Phase 2 later rebuilt it from the combined working tree with
+`source_tree: "modified"`; see the Phase 2 section. It is a verification bundle, not a
+tagged release artifact. The local bundle contains 125 files (about 1.19 MB uncompressed);
+the extracted copy passed
 `scripts/verify_engine.py` with
 `ENGINE_VERIFIER_SHA256=9fb7651485a201c82451872db391849e9aab5ffc77b38b66d03578da2f6c1d92`,
-and the launcher printed `doctor 1.0.0`. The ZIP contains no internal session/status/phase/
-prompt docs, no `.github/`, `.obsidian/`, `.opencode/`, `graphify-out/`, `__pycache__`, or
-`.pyc` files, and no local absolute paths or private workspace URLs.
+and the launcher printed `doctor 1.0.0`. The bundle contains no internal session/status/
+phase/prompt docs, no `.github/`, `.obsidian/`, `.opencode/`, `graphify-out/`, `__pycache__`,
+or `.pyc` files, and no local absolute paths or private workspace URLs.
 
 The pinned public revision `d39dd98` already contains the INST-002, INST-004, DEP-006, and
 `summary.failed_modules` fixes. The offline acceptance run used a real extracted bundle with
@@ -344,7 +541,10 @@ against the implementation.
 ## V1 release preparation (2026-12-05)
 
 - **Version:** `1.0.0` in `src/release_doctor/version.py`; `doctor --version` prints
-  `doctor 1.0.0`. The tag is intentionally not created.
+  `doctor 1.0.0`. The annotated `v1.0.0` tag was created later that day at
+  `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (pre-rebranding, rule catalog `2026.12.2`,
+  `pyproject.toml` license `Proprietary`); it is not a V1.1 artifact. See
+  [[phases/V1_1_FINALIZATION_REPORT]].
 - **Changelog:** `CHANGELOG.md` follows Keep a Changelog and records the `1.0.0` release,
   the security boundaries, and the V1.1 runtime deferral.
 - **sdist:** `[tool.hatch.build.targets.sdist]` is an explicit allowlist. The sdist no
@@ -448,17 +648,24 @@ Run from the repository root on 2026-12-05:
   phase records, `CURRENT_STATUS.md`, and internal links current.
 - **Graphify:** CLI 0.9.115; optional local skill/plugin under `.opencode/` (gitignored,
   not shipped); local graph in `graphify-out/` (gitignored). Refreshed after the Phase 8,
-  V1 release-preparation, V1 blocker-remediation, and 2026-12-06 skill/engine changes, and
-  verified with follow-up queries for the bootstrap tests, installer user-data detection,
-  and dependency rules. Query before significant cross-module changes, refresh after
-  structural changes, and check the source before trusting an edge. No paid API or cloud
-  upload was enabled.
+  V1 release-preparation, V1 blocker-remediation, 2026-12-06 skill/engine, 2026-12-09
+  V1.1 Phase 1, 2026-12-10 V1.1 Phase 2, and 2026-12-11 V1.1 Phase 3 changes. The
+  2026-12-11 refresh (2487 nodes, 7343 edges, 188 communities) was verified with follow-up
+  queries that resolved `ArtifactInventory`, `incomplete_reason`, `_skipped_absence`,
+  `_record_scan_errors`, and the new `test_partial_artifact_*` cases. `SKILL.md` is a
+  Markdown contract, so its fenced bootstrap code is not indexed as code-graph symbols; the
+  executable tests remain the proof. Query before significant cross-module changes,
+  refresh after structural changes, and check the source before trusting an edge. No paid
+  API or cloud upload was enabled.
 
 ## Known limitations
 
 - Dynamic dependency declarations (`dynamic = ["dependencies"]`, non-literal `setup.py`
   lists, `-r` includes) are not resolved.
-- Import-name overrides are a maintained allowlist.
+- Import-name overrides are a maintained allowlist. `pyside6_addons` is part of the PySide6
+  family for `DEP-002` but is not a verified `DEP-001` provider.
+- `setup.py` packager detection covers canonical `cx_Freeze`/`py2exe` imports and options;
+  dynamic configuration is not executed or resolved.
 - Framework/dependency/resource source scans exclude tests, docs, scripts, vendor, venv,
   and build output.
 - Target inference uses a single OS classifier; inferred architecture stays `unknown`.
@@ -466,6 +673,7 @@ Run from the repository root on 2026-12-05:
 - Version-specifier comparison is textual, not full PEP 440 equivalence.
 - Resource coverage cannot see custom PyInstaller hooks, build-backend package data, or
   resources generated during the build; unresolved spec expressions lower confidence.
+  `RES-003` also cannot see `--add-data` in build scripts or environment-driven commands.
 - Extensionless resources are recognized only through a recognized loader API and a path
   separator.
 - Artifact checks are Windows-first; macOS/Linux artifact deep checks are out of V1 scope.
@@ -487,6 +695,10 @@ Run from the repository root on 2026-12-05:
   may lower confidence or skip when the layout is ambiguous.
 - Artifact inventory records development directories without traversing them; the manifest
   marks that inventory incomplete.
+- A skipped symlink makes the artifact inventory partial. Visible positive evidence is
+  reported, but absence-based artifact and security checks become `SKIPPED`, so a clean
+  artifact audit requires removing unexpected links. Positive Qt/Tk evidence from a
+  partial inventory is not evaluated in V1.1.
 - Report writing is opt-in. A plain audit remains read-only; `--output`, `--format`, or
   `--ci` is required to create files.
 - Existing report files are not overwritten without `--force`; no timestamped suffix is

@@ -1,16 +1,52 @@
 # Next Steps
 
-- **Current phase:** V1 complete — Phases 0–6 and 8 are complete.
-- **Next phase:** none scheduled. Phase 7 (runtime smoke test) remains deferred to V1.1.
+- **Current phase:** V1.1 Phase 4 complete (2026-12-12); V1 Phases 0–6 and 8 complete.
+- **Next phase:** V1.1 is feature-complete for its planned remediation. Any further work is
+  V1.2 feature work (installer signatures, Qt GUI libraries, static build-command evidence,
+  additional packagers) and requires its own ADR, rule IDs, fixtures, and Windows evidence.
+  Phase 7 (runtime smoke test) remains deferred and needs a superseding ADR to
+  [[adr/ADR-0009-runtime-test-separation|ADR-0009]].
 - **Canonical specification:** [[PHASE_ROADMAP]] → “Phase 7 — Runtime Smoke Testing
   (Optional, V1.1)” and [[PHASE_ROADMAP]] → “Phase 8 — Testing, Documentation & SKILL.md”.
-- **Release state:** V1 release prepared at `1.0.0`; the V1 blocker remediation is complete.
-  Remaining manual decisions are licensing/distribution approval, Windows/3.11/3.12 CI
-  confirmation, and tag creation. See [[RELEASING]] for the exact procedure.
+  The V1.1 remediation plan and the Phase 1/Phase 2/Phase 3/Phase 4 completion records are in
+  [[phases/V1_1_ROADMAP]].
+- **Release state:** the annotated `v1.0.0` tag and GitHub Release exist at
+  `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (2026-12-05). That release predates the
+  rebranding and the V1.1 changes; it is not a V1.1 artifact and must not be moved or
+  reused. The V1.1 working tree is unreleased and uncommitted. Remaining manual decisions
+  are the next version number, a new commit/pin, Windows/PowerShell and Python
+  3.11/3.12/3.13 CI confirmation, licensing consistency, and a new tag. See
+  [[phases/V1_1_FINALIZATION_REPORT]] and [[RELEASING]] for the exact procedure.
 
 > Do not start runtime execution (Phase 7) without an explicit V1.1 go/no-go decision and a
 > superseding ADR to [[adr/ADR-0009-runtime-test-separation|ADR-0009]]. V1 ships
-> static-only.
+> static-only. The V1.1 roadmap does not authorize runtime execution or any fix by itself;
+> each phase needs its own implementation, tests, ADR where required, and completion
+> evidence.
+
+## V1.1 remediation order
+
+1. ✅ **Phase 1 — correctness fixes (complete 2026-12-09).** Dependency support-distribution
+   mappings, `ART-003` runtime DLL validation, `cx_Freeze`/`py2exe` `setup.py` detection,
+   `RES-003` wording, and bundle-manifest documentation. Rule catalog `2026.12.4`.
+2. ✅ **Phase 2 — provisioning hardening (complete 2026-12-10).** Validated absolute cache
+   resolution (`XDG_CACHE_HOME`/`HOME`, `LOCALAPPDATA`/`USERPROFILE`), `code=18`, richer
+   `code=11` interpreter diagnostics, read-only `AUDITOR_PREFLIGHT=1`, and a rebuilt
+   verified bundle. No pin, schema, rule, or policy change.
+3. ✅ **Phase 3 — coverage-aware artifact inspection (complete 2026-12-11).** ADR-0025
+   accepted. The no-follow symlink boundary is unchanged; visible positive evidence is
+   reported, absence-based checks become `SKIPPED`, and a partial audit stays
+   `PARTIAL`/`REVIEW_REQUIRED` with the default policy failing.
+4. ✅ **Phase 4 — target coverage and policy (complete 2026-12-12).** ADR-0026 accepted
+   (owner option 1). Unknown and non-Windows targets are audit-level coverage gaps:
+   `PARTIAL`, `REVIEW_REQUIRED`, default policy `FAIL`/exit `1`; `PROJ-012` reports a known
+   non-Windows target. Windows behavior and rule-level `NOT_APPLICABLE` are unchanged. Rule
+   catalog `2026.12.5`; report schema `1.0` unchanged.
+5. **Feature candidates (V1.2, not V1.1).** Installer signatures, Qt GUI libraries, static
+   build-command evidence, and additional packagers.
+
+V1.1's planned remediation (Phases 0–4) is complete. Do not add V1.2 feature work without a
+new phase decision.
 
 ## V1.1 Phase 7 — only after a new decision
 

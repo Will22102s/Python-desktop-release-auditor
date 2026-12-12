@@ -52,6 +52,7 @@ _IMPORT_OVERRIDES: dict[str, tuple[str, ...]] = {
     "psycopg2_binary": ("psycopg2",),
     "pyobjc": ("objc", "appkit", "foundation"),
     "pyside6": ("pyside6",),
+    "pyside6_essentials": ("pyside6",),
     "pyqt6": ("pyqt6",),
     "pywin32": (
         "win32",
@@ -73,6 +74,16 @@ _IMPORT_OVERRIDES: dict[str, tuple[str, ...]] = {
     "scikit_image": ("skimage",),
     "scikit_learn": ("sklearn",),
     "setuptools": ("setuptools", "pkg_resources"),
+}
+# Support-family distributions ship runtime libraries or bindings for a base package.
+# Only entries also present in _IMPORT_OVERRIDES provide the base import and can
+# satisfy DEP-001. The family map is used by DEP-002: a support distribution is
+# treated as used only when the base import is actually used by first-party source.
+_SUPPORT_DISTRIBUTIONS: dict[str, str] = {
+    "pyside6_addons": "pyside6",
+    "pyside6_essentials": "pyside6",
+    "pyqt6_qt6": "pyqt6",
+    "pyqt6_sip": "pyqt6",
 }
 _NATIVE_PACKAGES = {
     "cryptography",
@@ -436,6 +447,9 @@ def _unused_dependencies(
         roots.update(_IMPORT_OVERRIDES.get(dependency.normalized_name, ()))
         if roots & used_roots:
             continue
+        support_base = _SUPPORT_DISTRIBUTIONS.get(dependency.normalized_name)
+        if support_base is not None and support_base in used_roots:
+            continue
         findings.append(
             make_finding(
                 catalog,
@@ -453,6 +467,7 @@ def _unused_dependencies(
                 ),
                 file=dependency.source,
                 location=_line_location(dependency.line),
+                title=f"Declared dependency {dependency.name!r} is never imported",
                 description=(
                     f"Declared production dependency {dependency.name!r} was not "
                     "found in first-party imports."

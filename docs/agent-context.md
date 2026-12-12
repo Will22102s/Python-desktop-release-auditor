@@ -3,12 +3,47 @@
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
 
-## 0. Resume snapshot (2026-12-07)
+## 0. Resume snapshot (2026-12-12)
 
-- **Phase 8 complete; V1 feature-complete and release-prepared at `1.0.0`; Phase 7 deferred
-  to V1.1.** The `v1.0.0` tag has not been created.
-- 626 tests pass, 1 skipped (the PowerShell clone test; `pwsh` is absent on this host);
-  coverage 92% (6784 statements, 574 missed); Ruff and Mypy clean (69 source files).
+- **V1.1 Phase 4 target coverage and policy complete; V1 feature-complete and
+  release-prepared at `1.0.0`; Phase 7 deferred to V1.1.** ADR-0026 is accepted (owner
+  option 1) and V1.1's planned remediation (Phases 0–4) is complete. The annotated `v1.0.0`
+  tag and GitHub Release exist at `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (2026-12-05,
+  pre-rebranding, catalog `2026.12.2`, `License: Proprietary`); they are not V1.1
+  artifacts. The evidence, plan, Phase 1–4 completion records, and the finalization report
+  are in [phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md) and
+  [phases/V1_1_FINALIZATION_REPORT.md](phases/V1_1_FINALIZATION_REPORT.md).
+- Baseline commit `e5f902c1917a95485d4d3b7fbca676307da8944a`; `doctor 1.0.0`; rule catalog
+  `2026.12.3` at the Phase 0 baseline, `2026.12.4` after Phase 1, and `2026.12.5` after
+  Phase 4; report schema `1.0`.
+- 696 tests pass, 5 skipped (the PowerShell execution tests; `pwsh` is absent on this host);
+  coverage 92% (6930 statements, 578 missed); Ruff, format, and Mypy clean (69 source files).
+- V1.1 Phase 1 fixed: dependency support distributions (`PySide6-Essentials`, PyQt6
+  support packages), `ART-003` zero-byte/unrelated DLL false pass, `cx_Freeze`/`py2exe`
+  `setup.py` detection, `RES-003` static-scope wording, and bundle `engine_revision`
+  documentation.
+- V1.1 Phase 2 fixed: POSIX cache resolution no longer fails raw when `HOME`/`XDG_CACHE_HOME`
+  are unset; relative, project-local, non-directory, and unwritable cache locations are
+  `PROVISION_FAILED code=18` before any directory is created. Windows uses absolute
+  `LOCALAPPDATA` or `%USERPROFILE%\AppData\Local`. A project under the home directory cannot
+  smuggle the cache into itself. `code=11` reports all interpreter candidates, versions,
+  paths, and support status. `AUDITOR_PREFLIGHT=1` emits read-only JSON without cloning,
+  writing, or running an audit.
+- V1.1 Phase 3 fixed F-01: a skipped symlink no longer aborts every `ART-*`/`SEC-*` check.
+  `ArtifactInventory` separates `skipped_entries` from `scan_errors`, and the artifact and
+  security modules report visible positive evidence while turning absence-based
+  conclusions into `SKIPPED`/`CAPABILITY_UNAVAILABLE`. `SYS-003` stays for genuine
+  read/parse/limit failures. Partial Qt/Tk positive evidence remains out of scope.
+- V1.1 Phase 4 resolved F-07 and F-08: an unknown target, or an explicit/inferred Linux or
+  macOS target, is an audit-level coverage gap. `platform/targets.py` defines validated
+  coverage (Windows) and the gap reason; `engine/runner.py` marks completeness `PARTIAL`;
+  `engine/readiness.py` appends the reason; the fingerprint module emits `PROJ-012`
+  (`HIGH`/`WARNING`) for a known non-Windows target, while an unknown target keeps
+  `PROJ-009`. The default policy fails (exit `1`); `--allow-incomplete` may pass the policy
+  but readiness stays `REVIEW_REQUIRED`. Windows behavior and rule-level `NOT_APPLICABLE` are
+  unchanged. Rule catalog `2026.12.5`.
+- Do not start runtime execution (Phase 7) without a superseding ADR to ADR-0009. Further
+  feature work is V1.2 and needs a new phase decision.
 - Skill provisioning: canonical `SKILL.md` pins full commit
   `d39dd988efdc314234e1d329e03ffc9346fadc8a`, supports Bash 3.2+ and PowerShell 5.1+,
   uses a per-revision cache, refuses modified/unrelated checkouts, reuses a valid cache
@@ -18,10 +53,12 @@
   `scripts/verify_engine.py` verifies the manifest before an audit; the same verifier is
   embedded byte-for-byte in both bootstraps. The manifest is an integrity record, not a
   signature. A valid bundle needs no Git and no network.
-- Provisioning hardening: fail-closed Git-error sanitizer
+- Provisioning hardening: validated absolute cache resolution, `PROVISION_FAILED code=18`
+  for missing/relative/project-local/unwritable caches, fail-closed Git-error sanitizer
   (`scripts/sanitize_git_error.py`), `mktemp`/GUID staging, no pre-deletion of guessed
-  paths, documented bundle discovery roots, and `PROVISION_FAILED code=17` for an
-  unsupported shell. Raw Git output and credentials are never printed.
+  paths, documented bundle discovery roots, `code=17` for an unsupported shell, and
+  `code=11` interpreter diagnostics. `AUDITOR_PREFLIGHT=1` is read-only. Raw Git output and
+  credentials are never printed.
 - Engine regression fixes: INST-002/INST-004 user-data detection and DEP-006 development
   tools declared for production are committed in the pinned public revision.
 - Release preparation: `CHANGELOG.md`, curated sdist allowlist, `release` extra,
@@ -100,6 +137,11 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | 6 — Reporting & CI/CD | ✅ Complete (2026-12-05) |
 | 7 — Runtime Smoke Test (V1.1) | ⬜ Deferred |
 | 8 — Hardening & SKILL.md | ✅ Complete (2026-12-05) |
+| V1.1 Phase 0 — Upgrade planning | ✅ Complete (2026-12-08) |
+| V1.1 Phase 1 — Correctness fixes | ✅ Complete (2026-12-09) |
+| V1.1 Phase 2 — Provisioning hardening | ✅ Complete (2026-12-10) |
+| V1.1 Phase 3 — Coverage-aware artifact inspection | ✅ Complete (2026-12-11) |
+| V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) |
 
 Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,
 `release-doctor.toml` configuration, and CI policy/exit-code integration. Phase 8 added the
@@ -109,7 +151,21 @@ documentation, security review, and performance harness. V1 release preparation 
 builder, pinned Actions, and the `release` extra (ADR-0020). The production registry contains
 `fingerprint`, `dependencies`, `resources`, `framework`, `artifacts`, `installer`, and
 `security`. Report output is opt-in and a plain audit remains read-only (ADR-0018). Runtime
-execution remains deferred to V1.1 (ADR-0009).
+execution remains deferred to V1.1 (ADR-0009). V1.1 Phase 0 classified the confirmed
+defects, likely defects, environment limitations, and feature candidates in
+[phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md). V1.1 Phase 1 implemented the confirmed
+correctness fixes: dependency support distributions, `ART-003` runtime DLL validation,
+`cx_Freeze`/`py2exe` `setup.py` detection, `RES-003` static-scope wording, and bundle
+provenance documentation. V1.1 Phase 2 hardened skill provisioning: validated absolute
+cache resolution, `PROVISION_FAILED code=18`, richer `code=11` interpreter diagnostics,
+read-only `AUDITOR_PREFLIGHT=1`, and a rebuilt verified bundle. V1.1 Phase 3 made partial
+artifact inventories usable without weakening the no-follow boundary: visible positive
+evidence is reported, absence-based `ART-*`/`SEC-*` conclusions become `SKIPPED`, and a
+benign symlink no longer raises `SYS-003`. V1.1 Phase 4 made target coverage part of the
+audit claim: an unknown or non-Windows target is `PARTIAL`/`REVIEW_REQUIRED` with the
+default policy failing; `PROJ-012` reports a known non-Windows target; Windows behavior and
+rule-level `NOT_APPLICABLE` are unchanged. Rule catalog `2026.12.5`; report schema `1.0`
+and the pin `d39dd98` are unchanged.
 
 ## 3. Authoritative documents
 
@@ -190,6 +246,28 @@ than adding a third description.
 - **Path representation:** project-relative model and report paths use POSIX `/` on every
   host; normalize with `io.paths` before deduplication, sorting, or storage; absolute
   paths, user-configured paths, and filesystem access stay native. ADR-0021.
+- **V1.1 Phase 1 semantics:** dependency support distributions are split between the
+  `DEP-001` provider map and the `DEP-002` support-family map; `PySide6-Essentials` provides
+  the `PySide6` import, while `PyQt6-Qt6`/`PyQt6-sip` never satisfy a missing `PyQt6`
+  binding. `ART-003` requires a nonzero, parseable PE DLL named `python3.dll`,
+  `python3<digits>.dll`, or a debug variant. `cx_Freeze`/`py2exe` are detected from a
+  bounded `setup.py` AST and remain unsupported packagers (`SYS-005`). `RES-003` means “not
+  covered by statically visible spec datas”, not “absent from the final build”. Rule
+  catalog `2026.12.4`.
+- **V1.1 Phase 2 provisioning semantics:** cache resolution must validate an absolute
+  `XDG_CACHE_HOME` or `HOME` (POSIX) or `LOCALAPPDATA` or `USERPROFILE` (Windows) before
+  any write. Empty is unset; relative, control-character, non-directory, project-local,
+  and unwritable locations are `PROVISION_FAILED code=18`. `code=11` lists interpreter
+  candidates, versions, paths, and support status. `AUDITOR_PREFLIGHT=1` is read-only JSON
+  and never creates a cache, report, or audit result. Codes `10`–`17` and runner `20` are
+  unchanged; `18` is the only new code.
+- **V1.1 Phase 4 target coverage:** validated release coverage is Windows targets only.
+  An explicit or inferred Linux/macOS target, and an unknown target, are audit-level
+  coverage gaps: completeness `PARTIAL`, readiness `REVIEW_REQUIRED`, and the default
+  policy `FAIL`/exit `1`. `PROJ-012` (`HIGH`/`WARNING`) reports a known non-Windows target;
+  an unknown target keeps `PROJ-009`. `--allow-incomplete` may pass the policy but never
+  readiness. Rule-level target mismatch stays `NOT_APPLICABLE`; ADR-0007 is amended only at
+  the audit claim level. ADR-0026.
 - **Product identity:** the public name is **Python Desktop Release Auditor** (short name
   **Release Auditor**), positioned as "Security. Dependencies. Packaging. Release
   readiness." The distribution name, CLI `doctor`, import package `release_doctor`,
@@ -278,12 +356,15 @@ Completion evidence: `docs/phases/PHASE_08.md`.
   `docs/Home.md`. Read relevant notes before implementation and update them after.
 - `graphify-out/` is gitignored and regenerable. The local graph was refreshed after the
   Phase 8 structural change, the V1 release-preparation change, the V1 blocker remediation
-  on 2026-12-05, and the skill-provisioning and engine-fix change on 2026-12-06. The
-  2026-12-06 refresh (2332 nodes, 6770 edges, 183 communities) was verified with queries
-  for the bootstrap tests, installer user-data detection, and dependency rules. Use
-  `graphify query` before significant cross-module changes and `graphify update .` after
-  structural changes (AST-only, no API cost). Verify the refresh succeeded and check the
-  source before trusting an edge.
+  on 2026-12-05, the skill-provisioning and engine-fix change on 2026-12-06, V1.1 Phase 1
+  on 2026-12-09, V1.1 Phase 2 on 2026-12-10, V1.1 Phase 3 on 2026-12-11, and V1.1 Phase 4 on
+  2026-12-12. The Phase 3 refresh produced 2487 nodes, 7343 edges, and 188 communities; the
+  Phase 4 refresh is verified with queries that resolve `target_coverage_gap`,
+  `target_is_outside_validated_coverage`, `PROJ-012`, and the Phase 4 tests. `SKILL.md` is
+  Markdown, so its fenced bootstrap code is not indexed as code symbols; the executable
+  tests remain the proof. Use `graphify query` before significant cross-module changes and
+  `graphify update .` after structural changes (AST-only, no API cost). Verify the refresh
+  succeeded and check the source before trusting an edge.
 - The **Phase completion checklist** in `AGENTS.md` is mandatory for every phase.
 - The optional Graphify skill/plugin under `.opencode/` are generated by the external
   `graphifyy` package (Apache-2.0, version 0.9.115). They are kept local and gitignored,

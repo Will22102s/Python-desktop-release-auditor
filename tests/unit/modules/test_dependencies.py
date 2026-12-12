@@ -201,3 +201,34 @@ def test_unused_dependency_is_informational(tmp_path: Path) -> None:
     result = run_dependencies(tmp_path)
     finding = next(finding for finding in result.findings if finding.rule_id == "DEP-002")
     assert finding.severity.value == "INFO"
+
+
+def test_pyside6_essentials_satisfies_pyside6_import() -> None:
+    result = run_dependencies(FIXTURES / "pyside6_essentials")
+    dependency_findings = [
+        finding for finding in result.findings if finding.rule_id in {"DEP-001", "DEP-002"}
+    ]
+    assert dependency_findings == []
+
+
+def test_pyqt6_support_distributions_are_used_when_binding_is_used() -> None:
+    result = run_dependencies(FIXTURES / "pyqt6_support_full")
+    unused = {finding.title for finding in result.findings if finding.rule_id == "DEP-002"}
+    assert not any("PyQt6-Qt6" in title for title in unused)
+    assert not any("PyQt6-sip" in title for title in unused)
+
+
+def test_pyqt6_support_distributions_do_not_satisfy_missing_binding() -> None:
+    result = run_dependencies(FIXTURES / "pyqt6_support_only")
+    missing = [finding for finding in result.findings if finding.rule_id == "DEP-001"]
+    assert len(missing) == 1
+    assert "pyqt6" in missing[0].description.lower()
+
+
+def test_unused_qt_support_distributions_are_reported_separately() -> None:
+    result = run_dependencies(FIXTURES / "unused_qt_support")
+    unused = [finding for finding in result.findings if finding.rule_id == "DEP-002"]
+    assert {finding.title for finding in unused} == {
+        "Declared dependency 'PyQt6-Qt6' is never imported",
+        "Declared dependency 'PyQt6-sip' is never imported",
+    }

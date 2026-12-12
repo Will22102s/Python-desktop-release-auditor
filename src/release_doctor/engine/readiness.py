@@ -22,6 +22,7 @@ def evaluate_readiness(
     completeness: Completeness,
     ambiguities: Iterable[Ambiguity] = (),
     modules_executed: int,
+    target_coverage_gap: str | None = None,
 ) -> Readiness:
     """Apply the normative Phase 0 readiness algorithm."""
     finding_list = tuple(findings)
@@ -71,6 +72,8 @@ def evaluate_readiness(
         coverage_gaps.append("no diagnostic modules executed")
     if completeness.status is not CompletenessStatus.COMPLETE:
         coverage_gaps.append(f"audit completeness is {completeness.status.value}")
+    if target_coverage_gap is not None:
+        coverage_gaps.append(target_coverage_gap)
     for check in check_list:
         if check.status is CheckStatus.SKIPPED:
             reason = "unknown" if check.skip_reason is None else check.skip_reason.value

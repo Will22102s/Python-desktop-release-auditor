@@ -27,6 +27,7 @@ from release_doctor.domain.enums import (
     EngineStatus,
     FindingStatus,
     HostOS,
+    PolicyResult,
     ReadinessStatus,
     Severity,
     TargetSource,
@@ -35,6 +36,7 @@ from release_doctor.domain.models import CheckResult, TargetSpec
 from release_doctor.engine.context import Deadline
 from release_doctor.engine.registry import ModuleRegistry
 from release_doctor.engine.runner import AuditEngine
+from release_doctor.platform.targets import parse_target
 from release_doctor.rules.definitions import build_default_catalog
 
 
@@ -50,7 +52,11 @@ def test_zero_modules_is_incomplete_and_not_evaluated(project_dir: Path) -> None
 
 
 def test_passing_module_is_ready(project_dir: Path) -> None:
-    report = run_modules(project_dir, [PassingModule()])
+    report = run_modules(
+        project_dir,
+        [PassingModule()],
+        context=make_context(project_dir, target=parse_target("windows-x64")),
+    )
     assert report.summary.modules_executed == 1
     assert report.summary.completed_modules == 1
     assert report.summary.findings_total == 0
@@ -59,6 +65,76 @@ def test_passing_module_is_ready(project_dir: Path) -> None:
     assert report.readiness.status is ReadinessStatus.READY_FOR_MANUAL_VALIDATION
     assert report.policy is not None
     assert report.policy.result.value == "PASS"
+
+
+def test_unknown_target_is_incomplete_and_fails_default_policy(project_dir: Path) -> None:
+    report = run_modules(project_dir, [PassingModule()])
+    assert report.target.source is TargetSource.UNKNOWN
+    assert report.completeness.status is CompletenessStatus.PARTIAL
+    assert report.readiness is not None
+    assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
+    assert any("target platform is unknown" in gap for gap in report.readiness.coverage_gaps)
+    assert report.policy is not None
+    assert report.policy.result is PolicyResult.FAIL
+
+
+def test_non_windows_target_is_incomplete_and_fails_default_policy(project_dir: Path) -> None:
+    report = run_modules(
+        project_dir,
+        [PassingModule()],
+        context=make_context(project_dir, target=parse_target("linux-x64")),
+    )
+    assert report.target.id == "linux-x64"
+    assert report.completeness.status is CompletenessStatus.PARTIAL
+    assert report.readiness is not None
+    assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
+    assert any(
+        "linux-x64 is outside validated release coverage" in gap
+        for gap in report.readiness.coverage_gaps
+    )
+    assert report.policy is not None
+    assert report.policy.result is PolicyResult.FAIL
+
+
+def test_allow_incomplete_relaxes_policy_but_not_readiness(project_dir: Path) -> None:
+    registry = ModuleRegistry()
+    registry.register(PassingModule())
+    engine = AuditEngine(registry, allow_incomplete=True)
+    report = engine.run(make_context(project_dir, target=parse_target("linux-x64")))
+    assert report.completeness.status is CompletenessStatus.PARTIAL
+    assert report.readiness is not None
+    assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
+    assert report.policy is not None
+    assert report.policy.result is PolicyResult.PASS
+    assert report.policy.allow_incomplete is True
+
+
+def test_windows_target_with_skipped_check_is_unchanged(project_dir: Path) -> None:
+    report = run_modules(
+        project_dir,
+        [SkippedModule()],
+        context=make_context(project_dir, target=parse_target("windows-x64")),
+    )
+    assert report.completeness.status is CompletenessStatus.PARTIAL
+    assert report.readiness is not None
+    assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
+    assert not any(
+        "outside validated release coverage" in gap for gap in report.readiness.coverage_gaps
+    )
+    assert report.policy is not None
+    assert report.policy.result is PolicyResult.FAIL
+
+
+def test_info_finding_does_not_block_readiness(project_dir: Path) -> None:
+    report = run_modules(
+        project_dir,
+        [InfoModule()],
+        context=make_context(project_dir, target=parse_target("windows-x64")),
+    )
+    assert report.summary.findings_total == 1
+    assert report.findings[0].status is FindingStatus.INFO
+    assert report.readiness is not None
+    assert report.readiness.status is ReadinessStatus.READY_FOR_MANUAL_VALIDATION
 
 
 def test_high_finding_requires_review_and_fails_default_policy(project_dir: Path) -> None:
@@ -72,14 +148,6 @@ def test_high_finding_requires_review_and_fails_default_policy(project_dir: Path
     assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
     assert report.policy is not None
     assert report.policy.result.value == "FAIL"
-
-
-def test_info_finding_does_not_block_readiness(project_dir: Path) -> None:
-    report = run_modules(project_dir, [InfoModule()])
-    assert report.summary.findings_total == 1
-    assert report.findings[0].status is FindingStatus.INFO
-    assert report.readiness is not None
-    assert report.readiness.status is ReadinessStatus.READY_FOR_MANUAL_VALIDATION
 
 
 def test_multiple_findings_are_sorted_and_linked(project_dir: Path) -> None:

@@ -47,16 +47,37 @@ An explicit interpreter override is available as `AUDITOR_PYTHON` (POSIX) or
 `$env:AUDITOR_PYTHON` (Windows). It must point to an executable that satisfies Python
 3.11+. The bootstrap still verifies the version.
 
-The engine is cached outside the inspected project. The cache path is fixed:
+The engine is cached outside the inspected project. The cache is resolved and validated
+before anything is written:
 
 ```text
-Linux / macOS: ${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor
-Windows:       %LOCALAPPDATA%\python-desktop-release-auditor
+Linux / macOS: $XDG_CACHE_HOME/python-desktop-release-auditor when XDG_CACHE_HOME is an
+               absolute path; otherwise $HOME/.cache/python-desktop-release-auditor
+Windows:       %LOCALAPPDATA%\python-desktop-release-auditor; fallback
+               %USERPROFILE%\AppData\Local\python-desktop-release-auditor
 ```
+
+`XDG_CACHE_HOME`, `HOME`, `LOCALAPPDATA`, and `USERPROFILE` must be absolute paths. An
+empty variable is treated as unset. A relative path, an unresolvable location, a
+non-directory cache entry, or an unwritable existing parent stops provisioning with
+`PROVISION_FAILED code=18` before any directory is created. The cache is never resolved
+against the current working directory, and a cache path inside the current working
+directory is refused unless that directory is the user's home directory.
 
 Never place the cache inside the application being audited, and never audit from inside
 the cache directory. The engine runs with the invoking user's privileges; it is not a
 sandbox.
+
+### Preflight only (no provisioning)
+
+Set `AUDITOR_PREFLIGHT=1` before either bootstrap to inspect the environment without
+cloning, fetching, writing the cache, running an audit, or creating a report. The bootstrap
+prints one JSON object and exits `0`, even when the environment is blocked. The object has
+`preflight_version`, `product`, `status`, `os`, `shell`, `python` (candidates, selected
+interpreter, and whether `AUDITOR_PYTHON` was supplied or rejected), `git`, `cache`,
+`bundle`, `network_required`, and `expected_failure_code`. It is diagnostic only: a
+`blocked` or `provisioning_required` result is not an audit result. Preflight never calls
+Git and never executes project code.
 
 ### Bundled or standalone delivery
 
@@ -74,10 +95,17 @@ The bundle manifest is an integrity and consistency record, not a signature. It 
 - `manifest_version` (`1`);
 - the product name;
 - the engine version;
-- the full Git revision the engine was built from;
+- the full Git revision of the pinned engine (the revision the standalone bootstrap
+  clones);
 - `source_tree` (`clean` or `modified`);
 - the required files;
 - a SHA-256 hash and byte size for every other file in the bundle.
+
+`engine_revision` identifies the pinned engine revision. Wrapper files such as this
+`SKILL.md`, the launch scripts, and the verifier are not part of that engine revision and are
+covered by their own hashes. A wrapper revision newer than the engine revision is expected
+and is not, by itself, evidence of tampering; a failed hash or an unlisted file is the
+integrity signal.
 
 The bootstrap verifies the manifest format, product, revision, required files, every hash,
 and rejects unlisted or non-regular files. It also runs the bundled launcher with
@@ -152,9 +180,25 @@ fi
 
 AUDITOR_REPO_URL="https://github.com/Will22102s/Python-desktop-release-auditor.git"
 AUDITOR_REVISION="d39dd988efdc314234e1d329e03ffc9346fadc8a"
-AUDITOR_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor"
-AUDITOR_REPOS="$AUDITOR_HOME/repos"
-AUDITOR_REPO="$AUDITOR_REPOS/$AUDITOR_REVISION"
+
+AUDITOR_HOME=""
+AUDITOR_REPOS=""
+AUDITOR_REPO=""
+AUDITOR_DATA_HOME=""
+AUDITOR_CWD=""
+AUDITOR_CACHE_SOURCE=""
+AUDITOR_CACHE_DETAIL=""
+AUDITOR_CACHE_OK=0
+BUNDLE_FOUND=""
+BUNDLE_DISCOVERY_DETAIL=""
+PYTHON_BIN=""
+PYTHON_SEEN=""
+PY_COUNT=0
+PY_NAMES=()
+PY_PATHS=()
+PY_VERSIONS=()
+PY_SUPPORTED=()
+PY_REASONS=()
 
 fail() {
   code="$1"
@@ -163,20 +207,256 @@ fail() {
   exit "$code"
 }
 
-resolve_python() {
-  local candidate resolved executable
-  for candidate in "${AUDITOR_PYTHON:-}" python3 python; do
-    [ -n "$candidate" ] || continue
-    resolved="$(command -v "$candidate" 2>/dev/null || true)"
-    [ -n "$resolved" ] || continue
-    if "$resolved" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
-      executable="$("$resolved" -c 'import sys; print(sys.executable or "")' 2>/dev/null || true)"
-      [ -n "$executable" ] || executable="$resolved"
-      printf '%s\n' "$executable"
-      return 0
+clean_text() {
+  if command -v tr >/dev/null 2>&1; then
+    printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '\000-\010\013\014\016-\037'
+  else
+    printf '%s' "$1"
+  fi
+}
+
+truncate_text() {
+  printf '%s' "${1:0:$2}"
+}
+
+is_absolute_path() {
+  case "$1" in
+    /*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+canonical_path() {
+  canonical_input="$1"
+  is_absolute_path "$canonical_input" || return 1
+  (
+    set -f
+    IFS=/
+    current=""
+    for part in $canonical_input; do
+      case "$part" in
+        ''|.) continue ;;
+        ..)
+          if [ -n "$current" ]; then
+            if [ -d "$current" ]; then
+              current="$(CDPATH= cd -P "$current/.." 2>/dev/null && pwd)" || exit 1
+            else
+              current="${current%/*}"
+            fi
+          fi
+          continue
+          ;;
+      esac
+      candidate="$current/$part"
+      if [ -d "$candidate" ]; then
+        current="$(CDPATH= cd -P "$candidate" 2>/dev/null && pwd)" || exit 1
+      else
+        current="$candidate"
+      fi
+    done
+    [ -n "$current" ] || current="/"
+    if [ "$current" = "/" ]; then
+      printf '/\n'
+    else
+      printf '%s\n' "${current%/}"
     fi
+  )
+}
+
+path_within() {
+  child="$1"
+  base="$2"
+  [ -n "$base" ] || return 1
+  if [ "$base" = "/" ]; then
+    case "$child" in
+      /*) return 0 ;;
+      *) return 1 ;;
+    esac
+  fi
+  case "$child" in
+    "$base"|"$base"/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+resolve_cache_home() {
+  local xdg home base resolved cache cwd allowed probe parent canonical_home
+  xdg="${XDG_CACHE_HOME:-}"
+  home="${HOME:-}"
+  AUDITOR_CACHE_OK=0
+  AUDITOR_CACHE_SOURCE=""
+  AUDITOR_CACHE_DETAIL=""
+  AUDITOR_HOME=""
+  AUDITOR_REPOS=""
+  AUDITOR_REPO=""
+  AUDITOR_DATA_HOME=""
+  if [ -n "$xdg" ]; then
+    AUDITOR_CACHE_SOURCE="XDG_CACHE_HOME"
+    if ! is_absolute_path "$xdg"; then
+      AUDITOR_CACHE_DETAIL="XDG_CACHE_HOME must be an absolute path; a relative cache path is refused."
+      return 1
+    fi
+    base="$xdg"
+  elif [ -n "$home" ]; then
+    AUDITOR_CACHE_SOURCE="HOME"
+    if ! is_absolute_path "$home"; then
+      AUDITOR_CACHE_DETAIL="HOME must be an absolute path to resolve the auditor cache."
+      return 1
+    fi
+    base="$home/.cache"
+  else
+    AUDITOR_CACHE_DETAIL="Cannot resolve a cache location: set an absolute XDG_CACHE_HOME or HOME."
+    return 1
+  fi
+  case "$base" in
+    *[[:cntrl:]]*)
+      AUDITOR_CACHE_DETAIL="The cache path contains control characters."
+      return 1
+      ;;
+  esac
+  if ! resolved="$(canonical_path "$base")"; then
+    AUDITOR_CACHE_DETAIL="The cache base path could not be resolved: $base"
+    return 1
+  fi
+  cache="$resolved/python-desktop-release-auditor"
+  if ! cache="$(canonical_path "$cache")"; then
+    AUDITOR_CACHE_DETAIL="The cache path could not be resolved: $cache"
+    return 1
+  fi
+  if ! cwd="$(pwd -P 2>/dev/null || pwd)"; then
+    cwd="${PWD:-/}"
+  fi
+  if cwd="$(canonical_path "$cwd")"; then :; else cwd="${PWD:-/}"; fi
+  AUDITOR_CWD="$cwd"
+  if path_within "$cache" "$cwd"; then
+    allowed=0
+    if [ -n "$home" ] && is_absolute_path "$home"; then
+      if canonical_home="$(canonical_path "$home")"; then
+        if [ "$cwd" = "$canonical_home" ]; then
+          allowed=1
+        fi
+      fi
+    fi
+    if [ "$allowed" -ne 1 ]; then
+      AUDITOR_CACHE_DETAIL="The cache path resolves inside the current working directory, which is treated as the inspected project: $cache"
+      return 1
+    fi
+  fi
+  probe="$cache"
+  while [ ! -e "$probe" ]; do
+    parent="${probe%/*}"
+    [ -n "$parent" ] || parent="/"
+    [ "$parent" = "$probe" ] && break
+    probe="$parent"
   done
-  return 1
+  if [ -e "$probe" ]; then
+    if [ ! -d "$probe" ] || [ ! -w "$probe" ]; then
+      AUDITOR_CACHE_DETAIL="The cache location is not writable: $probe"
+      return 1
+    fi
+  fi
+  AUDITOR_HOME="$cache"
+  AUDITOR_REPOS="$cache/repos"
+  AUDITOR_REPO="$AUDITOR_REPOS/$AUDITOR_REVISION"
+  if [ -n "${XDG_DATA_HOME:-}" ] && is_absolute_path "$XDG_DATA_HOME"; then
+    AUDITOR_DATA_HOME="$XDG_DATA_HOME"
+  elif [ -n "$home" ] && is_absolute_path "$home"; then
+    AUDITOR_DATA_HOME="$home/.local/share"
+  fi
+  AUDITOR_CACHE_OK=1
+  return 0
+}
+
+probe_python() {
+  local name candidate resolved version executable supported reason info remainder
+  name="$1"
+  candidate="$2"
+  case $'\n'"$PYTHON_SEEN"$'\n' in
+    *$'\n'"$candidate"$'\n'*) return 0 ;;
+  esac
+  PYTHON_SEEN="${PYTHON_SEEN}${PYTHON_SEEN:+
+}$candidate"
+  resolved="$(command -v "$candidate" 2>/dev/null || true)"
+  version=""
+  executable=""
+  supported=0
+  reason="not found"
+  if [ -n "$resolved" ]; then
+    info="$("$resolved" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3]); print(sys.executable or "")' 2>/dev/null || true)"
+    case "$info" in
+      *$'\n'*)
+        version="${info%%$'\n'*}"
+        remainder="${info#*$'\n'}"
+        executable="${remainder%%$'\n'*}"
+        ;;
+      *) version="$info" ;;
+    esac
+    [ -n "$executable" ] || executable="$resolved"
+    if [ -z "$version" ]; then
+      reason="version could not be read"
+    elif "$resolved" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
+      supported=1
+      reason="supported"
+    else
+      reason="unsupported"
+    fi
+  fi
+  PY_NAMES[$PY_COUNT]="$name"
+  PY_PATHS[$PY_COUNT]="$executable"
+  PY_VERSIONS[$PY_COUNT]="$version"
+  PY_SUPPORTED[$PY_COUNT]="$supported"
+  PY_REASONS[$PY_COUNT]="$reason"
+  PY_COUNT=$((PY_COUNT + 1))
+  if [ "$supported" -eq 1 ] && [ -z "$PYTHON_BIN" ]; then
+    PYTHON_BIN="$executable"
+  fi
+}
+
+resolve_python() {
+  PYTHON_BIN=""
+  PYTHON_SEEN=""
+  PY_COUNT=0
+  PY_NAMES=()
+  PY_PATHS=()
+  PY_VERSIONS=()
+  PY_SUPPORTED=()
+  PY_REASONS=()
+  if [ -n "${AUDITOR_PYTHON:-}" ]; then
+    probe_python "AUDITOR_PYTHON" "$AUDITOR_PYTHON"
+  fi
+  probe_python "python3" "python3"
+  probe_python "python" "python"
+  [ -n "$PYTHON_BIN" ]
+}
+
+python_diagnostics() {
+  local index name version executable reason
+  printf 'Found '
+  index=0
+  while [ "$index" -lt "$PY_COUNT" ]; do
+    [ "$index" -eq 0 ] || printf ', '
+    name="$(clean_text "${PY_NAMES[$index]}")"
+    version="$(clean_text "${PY_VERSIONS[$index]}")"
+    executable="$(clean_text "${PY_PATHS[$index]}")"
+    reason="$(clean_text "${PY_REASONS[$index]}")"
+    if [ -n "$version" ]; then
+      printf '%s=%s' "$name" "$(truncate_text "$version" 40)"
+    else
+      printf '%s=unknown' "$name"
+    fi
+    if [ -n "$executable" ]; then
+      printf ' (%s; %s)' "$(truncate_text "$executable" 160)" "$reason"
+    else
+      printf ' (%s)' "$reason"
+    fi
+    index=$((index + 1))
+  done
+  printf '.'
+  if [ -n "${AUDITOR_PYTHON:-}" ] && [ "$PY_COUNT" -gt 0 ] \
+    && [ "${PY_SUPPORTED[0]}" -eq 0 ]; then
+    printf ' AUDITOR_PYTHON was set but was not a supported interpreter.'
+  fi
+  printf ' Set AUDITOR_PYTHON to an existing Python 3.11+ interpreter.'
 }
 
 classify_git_error() {
@@ -477,7 +757,7 @@ VERIFIER
 
 write_engine_conf() {
   local mode="$1" revision="$2" engine="$3" python="$4" verifier="$5"
-  mkdir -p "$AUDITOR_HOME" || fail 14 "could not create the auditor home directory."
+  mkdir -p "$AUDITOR_HOME" || fail 18 "could not create the auditor cache directory at $AUDITOR_HOME."
   conf_tmp="$(mktemp "$AUDITOR_HOME/engine.conf.XXXXXX")" \
     || fail 14 "could not create a temporary engine.conf under $AUDITOR_HOME."
   {
@@ -614,13 +894,172 @@ checkout_ok() {
 
 bundle_candidates() {
   [ -n "${AUDITOR_BUNDLE_DIR:-}" ] && printf '%s\n' "$AUDITOR_BUNDLE_DIR"
-  printf '%s\n' \
-    "$AUDITOR_HOME/bundle" \
-    "${XDG_DATA_HOME:-$HOME/.local/share}/agensi/skills/python-desktop-release-auditor" \
-    "$HOME/.claude/skills/python-desktop-release-auditor" \
-    "$HOME/.config/opencode/skills/python-desktop-release-auditor" \
-    "$HOME/.opencode/skills/python-desktop-release-auditor" \
-    "$HOME/.codex/skills/python-desktop-release-auditor"
+  [ -n "${AUDITOR_HOME:-}" ] && printf '%s\n' "$AUDITOR_HOME/bundle"
+  [ -n "${AUDITOR_DATA_HOME:-}" ] \
+    && printf '%s\n' "$AUDITOR_DATA_HOME/agensi/skills/python-desktop-release-auditor"
+  if [ -n "${HOME:-}" ] && is_absolute_path "${HOME:-}"; then
+    printf '%s\n' \
+      "$HOME/.local/share/agensi/skills/python-desktop-release-auditor" \
+      "$HOME/.claude/skills/python-desktop-release-auditor" \
+      "$HOME/.config/opencode/skills/python-desktop-release-auditor" \
+      "$HOME/.opencode/skills/python-desktop-release-auditor" \
+      "$HOME/.codex/skills/python-desktop-release-auditor"
+  fi
+}
+
+discover_bundle() {
+  BUNDLE_FOUND=""
+  BUNDLE_DISCOVERY_DETAIL=""
+  if [ -n "${AUDITOR_BUNDLE_DIR:-}" ]; then
+    if bundle="$(CDPATH= cd -P "$AUDITOR_BUNDLE_DIR" 2>/dev/null && pwd)"; then
+      BUNDLE_FOUND="$bundle"
+      return 0
+    fi
+    BUNDLE_DISCOVERY_DETAIL="AUDITOR_BUNDLE_DIR does not exist: $AUDITOR_BUNDLE_DIR"
+    return 2
+  fi
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] || continue
+    [ -d "$candidate" ] || continue
+    if [ -f "$candidate/engine-manifest.json" ]; then
+      if bundle="$(CDPATH= cd -P "$candidate" 2>/dev/null && pwd)"; then
+        BUNDLE_FOUND="$bundle"
+        return 0
+      fi
+    fi
+  done < <(bundle_candidates)
+  return 0
+}
+
+json_escape() {
+  json_value="$(clean_text "$1")"
+  json_value="${json_value//\\/\\\\}"
+  json_value="${json_value//\"/\\\"}"
+  printf '%s' "$json_value"
+}
+
+json_string_or_null() {
+  if [ -n "$1" ]; then
+    printf '"%s"' "$(json_escape "$1")"
+  else
+    printf 'null'
+  fi
+}
+
+json_bool() {
+  if [ "$1" -eq 1 ]; then printf 'true'; else printf 'false'; fi
+}
+
+emit_preflight() {
+  os_name="$(uname -s 2>/dev/null || printf 'unknown')"
+  shell_name="bash ${BASH_VERSION:-unknown}"
+  git_available=0
+  git_path=""
+  if git_path="$(command -v git 2>/dev/null)"; then
+    [ -n "$git_path" ] && git_available=1
+  else
+    git_path=""
+  fi
+  checkout_valid=0
+  if [ "$AUDITOR_CACHE_OK" -eq 1 ] && [ -n "$AUDITOR_REPO" ]; then
+    if checkout_ok "$AUDITOR_REPO"; then checkout_valid=1; fi
+  fi
+  bundle_path=""
+  bundle_valid=0
+  bundle_detail=""
+  if discover_bundle; then :; fi
+  bundle_path="$BUNDLE_FOUND"
+  if [ -n "$BUNDLE_DISCOVERY_DETAIL" ]; then
+    bundle_detail="$BUNDLE_DISCOVERY_DETAIL"
+  elif [ -n "$bundle_path" ]; then
+    if [ -n "$PYTHON_BIN" ]; then
+      if bundle_output="$(verify_bundle "$bundle_path" "$AUDITOR_REVISION" 2>&1)"; then
+        bundle_valid=1
+      else
+        bundle_detail="$(printf '%s\n' "$bundle_output" | tail -n 1)"
+      fi
+    else
+      bundle_detail="Python 3.11+ is required to verify the bundle."
+    fi
+  fi
+  network_required=0
+  expected_code=""
+  status="ready"
+  if [ "$AUDITOR_CACHE_OK" -ne 1 ]; then
+    status="blocked"
+    expected_code=18
+  elif [ -z "$PYTHON_BIN" ]; then
+    status="blocked"
+    expected_code=11
+  elif [ "$checkout_valid" -ne 1 ]; then
+    if [ -n "$BUNDLE_DISCOVERY_DETAIL" ]; then
+      status="blocked"
+      expected_code=16
+    elif [ -n "$bundle_path" ] && [ "$bundle_valid" -ne 1 ]; then
+      status="blocked"
+      expected_code=16
+    elif [ -z "$bundle_path" ]; then
+      network_required=1
+      if [ "$git_available" -ne 1 ]; then
+        status="blocked"
+        expected_code=10
+      else
+        status="provisioning_required"
+      fi
+    fi
+  fi
+  printf '{\n'
+  printf '  "preflight_version": 1,\n'
+  printf '  "product": "Python Desktop Release Auditor",\n'
+  printf '  "status": "%s",\n' "$status"
+  printf '  "os": "%s",\n' "$(json_escape "$os_name")"
+  printf '  "shell": "%s",\n' "$(json_escape "$shell_name")"
+  printf '  "python": {\n'
+  printf '    "required": ">=3.11",\n'
+  printf '    "candidates": ['
+  index=0
+  while [ "$index" -lt "$PY_COUNT" ]; do
+    [ "$index" -eq 0 ] || printf ','
+    printf '\n      {"candidate": "%s", "path": %s, "version": %s, "supported": %s, "detail": "%s"}' \
+      "$(json_escape "${PY_NAMES[$index]}")" \
+      "$(json_string_or_null "${PY_PATHS[$index]}")" \
+      "$(json_string_or_null "${PY_VERSIONS[$index]}")" \
+      "$(json_bool "${PY_SUPPORTED[$index]}")" \
+      "$(json_escape "${PY_REASONS[$index]}")"
+    index=$((index + 1))
+  done
+  if [ "$PY_COUNT" -gt 0 ]; then printf '\n    '; fi
+  printf '],\n'
+  printf '    "selected": %s,\n' "$(json_string_or_null "$PYTHON_BIN")"
+  auditor_python_supplied=0
+  [ -n "${AUDITOR_PYTHON:-}" ] && auditor_python_supplied=1
+  auditor_python_rejected=0
+  if [ "$auditor_python_supplied" -eq 1 ] && [ "$PY_COUNT" -gt 0 ] \
+    && [ "${PY_SUPPORTED[0]}" -eq 0 ]; then
+    auditor_python_rejected=1
+  fi
+  printf '    "auditor_python_supplied": %s,\n' "$(json_bool "$auditor_python_supplied")"
+  printf '    "auditor_python_rejected": %s\n' "$(json_bool "$auditor_python_rejected")"
+  printf '  },\n'
+  printf '  "git": {"available": %s, "path": %s},\n' \
+    "$(json_bool "$git_available")" "$(json_string_or_null "$git_path")"
+  printf '  "cache": {"home": %s, "source": "%s", "valid": %s, "detail": "%s", "checkout_valid": %s},\n' \
+    "$(json_string_or_null "$AUDITOR_HOME")" \
+    "$(json_escape "$AUDITOR_CACHE_SOURCE")" \
+    "$(json_bool "$AUDITOR_CACHE_OK")" \
+    "$(json_escape "$AUDITOR_CACHE_DETAIL")" \
+    "$(json_bool "$checkout_valid")"
+  printf '  "bundle": {"path": %s, "valid": %s, "detail": "%s"},\n' \
+    "$(json_string_or_null "$bundle_path")" \
+    "$(json_bool "$bundle_valid")" \
+    "$(json_escape "$bundle_detail")"
+  printf '  "network_required": %s,\n' "$(json_bool "$network_required")"
+  if [ -n "$expected_code" ]; then
+    printf '  "expected_failure_code": %s\n' "$expected_code"
+  else
+    printf '  "expected_failure_code": null\n'
+  fi
+  printf '}\n'
 }
 
 provision_bundle() {
@@ -644,9 +1083,18 @@ provision_bundle() {
   exit 0
 }
 
-PYTHON_BIN="$(resolve_python || true)"
+resolve_cache_home || true
+resolve_python || true
+
+if [ -n "${AUDITOR_PREFLIGHT:-}" ]; then
+  emit_preflight
+  exit 0
+fi
+
+[ "$AUDITOR_CACHE_OK" -eq 1 ] \
+  || fail 18 "${AUDITOR_CACHE_DETAIL:-The auditor cache location could not be resolved.}"
 [ -n "$PYTHON_BIN" ] \
-  || fail 11 "Python 3.11 or newer is required (tried AUDITOR_PYTHON, python3, python)."
+  || fail 11 "$(python_diagnostics)"
 
 if [ -n "${AUDITOR_BUNDLE_DIR:-}" ]; then
   bundle="$(CDPATH= cd -P "$AUDITOR_BUNDLE_DIR" 2>/dev/null && pwd)" \
@@ -670,7 +1118,7 @@ fi
 command -v git >/dev/null 2>&1 || fail 10 "git is required but was not found on PATH."
 
 mkdir -p "$AUDITOR_HOME" "$AUDITOR_REPOS" \
-  || fail 14 "could not create the auditor cache directory."
+  || fail 18 "could not create the auditor cache directory at $AUDITOR_HOME."
 
 staging=""
 error_log=""
@@ -766,11 +1214,6 @@ if ($PSVersionTable.PSVersion.Major -lt 5) {
 
 $AuditorRepoUrl = 'https://github.com/Will22102s/Python-desktop-release-auditor.git'
 $AuditorRevision = 'd39dd988efdc314234e1d329e03ffc9346fadc8a'
-$AuditorBase = $env:LOCALAPPDATA
-if (-not $AuditorBase) { $AuditorBase = Join-Path $HOME (Join-Path '.local' 'share') }
-$AuditorHome = Join-Path $AuditorBase 'python-desktop-release-auditor'
-$AuditorRepos = Join-Path $AuditorHome 'repos'
-$AuditorRepo = Join-Path $AuditorRepos $AuditorRevision
 $AuditorRepoUrlNoGit = $AuditorRepoUrl -replace '\.git$', ''
 
 $SanitizerCode = @'
@@ -1051,27 +1494,191 @@ function Fail([int]$Code, [string]$Message) {
     exit $Code
 }
 
-function Resolve-Python {
-    $candidates = @()
-    if ($env:AUDITOR_PYTHON) {
-        $candidates += [pscustomobject]@{ Exe = $env:AUDITOR_PYTHON; Prefix = @() }
+function Test-Within([string]$Child, [string]$Parent) {
+    if (-not $Child -or -not $Parent) { return $false }
+    try {
+        $childFull = [System.IO.Path]::GetFullPath($Child)
+        $parentFull = [System.IO.Path]::GetFullPath($Parent)
+    } catch {
+        return $false
     }
-    $candidates += [pscustomobject]@{ Exe = 'py'; Prefix = @('-3') }
-    $candidates += [pscustomobject]@{ Exe = 'python'; Prefix = @() }
-    foreach ($candidate in $candidates) {
-        $command = Get-Command $candidate.Exe -ErrorAction SilentlyContinue
-        if (-not $command) { continue }
-        $check = @($candidate.Prefix) + @('-c', 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)')
-        & $command.Source @check 2>$null
-        if ($LASTEXITCODE -ne 0) { continue }
-        $print = @($candidate.Prefix) + @('-c', 'import sys; print(sys.executable)')
-        $path = & $command.Source @print 2>$null
-        if ($LASTEXITCODE -eq 0 -and $path) {
-            return ($path | Select-Object -First 1).Trim()
+    $childFull = $childFull.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $parentFull = $parentFull.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    if ($childFull.Equals($parentFull, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    $prefix = $parentFull + [System.IO.Path]::DirectorySeparatorChar
+    return $childFull.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function New-CacheResult([bool]$Ok, [string]$Source, [string]$Base, [string]$CacheHome, [string]$Detail) {
+    return [pscustomobject]@{
+        Ok = $Ok
+        Source = $Source
+        Base = $Base
+        Home = $CacheHome
+        Repos = $(if ($CacheHome) { Join-Path $CacheHome 'repos' } else { '' })
+        Repo = $(if ($CacheHome) { Join-Path (Join-Path $CacheHome 'repos') $AuditorRevision } else { '' })
+        Detail = $Detail
+    }
+}
+
+function Resolve-AuditorBase {
+    $source = ''
+    if ($env:LOCALAPPDATA) {
+        $base = $env:LOCALAPPDATA
+        $source = 'LOCALAPPDATA'
+    } elseif ($env:USERPROFILE) {
+        $base = Join-Path $env:USERPROFILE (Join-Path 'AppData' 'Local')
+        $source = 'USERPROFILE'
+    } else {
+        return New-CacheResult $false '' '' '' 'Cannot resolve a cache location: set LOCALAPPDATA or USERPROFILE.'
+    }
+    if (-not [System.IO.Path]::IsPathRooted($base)) {
+        return New-CacheResult $false $source $base '' "$source must be an absolute path; a relative cache path is refused."
+    }
+    if ($base -match '[\x00-\x1f]') {
+        return New-CacheResult $false $source $base '' 'The cache path contains control characters.'
+    }
+    try {
+        $base = [System.IO.Path]::GetFullPath($base)
+    } catch {
+        return New-CacheResult $false $source $base '' 'The cache base path could not be resolved.'
+    }
+    try {
+        $cacheHome = [System.IO.Path]::GetFullPath((Join-Path $base 'python-desktop-release-auditor'))
+    } catch {
+        return New-CacheResult $false $source $base '' 'The cache path could not be resolved.'
+    }
+    try {
+        $cwd = (Get-Location).ProviderPath
+    } catch {
+        $cwd = ''
+    }
+    if ($cwd -and (Test-Within $cacheHome $cwd)) {
+        $allowed = $false
+        if ($env:USERPROFILE -and [System.IO.Path]::IsPathRooted($env:USERPROFILE)) {
+            try {
+                $profile = [System.IO.Path]::GetFullPath($env:USERPROFILE)
+                if ((Test-Within $cwd $profile) -and (Test-Within $profile $cwd)) { $allowed = $true }
+            } catch {
+                $allowed = $false
+            }
         }
-        return $command.Source
+        if (-not $allowed) {
+            return New-CacheResult $false $source $base $cacheHome "The cache path resolves inside the current working directory, which is treated as the inspected project: $cacheHome"
+        }
     }
-    return $null
+    $probe = $cacheHome
+    while (-not (Test-Path -LiteralPath $probe)) {
+        $parent = [System.IO.Path]::GetDirectoryName($probe)
+        if (-not $parent -or $parent -eq $probe) { break }
+        $probe = $parent
+    }
+    if (Test-Path -LiteralPath $probe) {
+        if (-not (Test-Path -LiteralPath $probe -PathType Container)) {
+            return New-CacheResult $false $source $base $cacheHome "The cache location is not writable: $probe"
+        }
+        try {
+            $item = Get-Item -LiteralPath $probe -Force
+            if ($item.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
+                return New-CacheResult $false $source $base $cacheHome "The cache location is not writable: $probe"
+            }
+        } catch {
+            return New-CacheResult $false $source $base $cacheHome "The cache location could not be validated: $probe"
+        }
+    }
+    return New-CacheResult $true $source $base $cacheHome ''
+}
+
+function Format-Diagnostic([string]$Text, [int]$Limit = 400) {
+    if (-not $Text) { return '' }
+    $clean = ($Text -replace '[\x00-\x1f]', ' ').Trim()
+    if ($clean.Length -gt $Limit) { $clean = $clean.Substring(0, $Limit) }
+    return $clean
+}
+
+function Resolve-Python {
+    $records = New-Object System.Collections.ArrayList
+    $sources = @()
+    if ($env:AUDITOR_PYTHON) {
+        $sources += [pscustomobject]@{ Name = 'AUDITOR_PYTHON'; Exe = $env:AUDITOR_PYTHON; Prefix = @() }
+    }
+    $sources += [pscustomobject]@{ Name = 'py -3'; Exe = 'py'; Prefix = @('-3') }
+    $sources += [pscustomobject]@{ Name = 'python'; Exe = 'python'; Prefix = @() }
+    foreach ($candidate in $sources) {
+        $command = Get-Command $candidate.Exe -ErrorAction SilentlyContinue
+        if (-not $command) {
+            [void]$records.Add([pscustomobject]@{
+                candidate = $candidate.Name
+                path = $null
+                version = $null
+                supported = $false
+                detail = 'not found'
+            })
+            continue
+        }
+        $check = @($candidate.Prefix) + @(
+            '-c',
+            'import sys; print("%d.%d.%d" % sys.version_info[:3]); print(sys.executable or "")'
+        )
+        $output = @(& $command.Source @check 2>$null)
+        $exitCode = $LASTEXITCODE
+        $version = ''
+        $path = ''
+        if ($output.Count -ge 1) { $version = ([string]$output[0]).Trim() }
+        if ($output.Count -ge 2) { $path = ([string]$output[1]).Trim() }
+        if (-not $path) { $path = $command.Source }
+        $supported = $false
+        $detail = 'version could not be read'
+        if ($exitCode -eq 0 -and $version) {
+            try {
+                $parsed = [version]$version
+                if ($parsed.Major -gt 3 -or ($parsed.Major -eq 3 -and $parsed.Minor -ge 11)) {
+                    $supported = $true
+                    $detail = 'supported'
+                } else {
+                    $detail = 'unsupported'
+                }
+            } catch {
+                $detail = 'version could not be read'
+            }
+        }
+        [void]$records.Add([pscustomobject]@{
+            candidate = $candidate.Name
+            path = $(if ($path) { $path } else { $null })
+            version = $(if ($version) { $version } else { $null })
+            supported = $supported
+            detail = $detail
+        })
+    }
+    $selected = $null
+    foreach ($record in $records) {
+        if ($record.supported) {
+            $selected = $record.path
+            break
+        }
+    }
+    $parts = @()
+    foreach ($record in $records) {
+        $version = 'unknown'
+        if ($record.version) { $version = $record.version }
+        if ($record.path) {
+            $parts += ('{0}={1} ({2}; {3})' -f $record.candidate, $version, (Format-Diagnostic $record.path 160), $record.detail)
+        } else {
+            $parts += ('{0}=unknown ({1})' -f $record.candidate, $record.detail)
+        }
+    }
+    $diagnostic = 'Found ' + ($parts -join ', ') + '.'
+    if ($env:AUDITOR_PYTHON -and $records.Count -gt 0 -and -not $records[0].supported) {
+        $diagnostic += ' AUDITOR_PYTHON was set but was not a supported interpreter.'
+    }
+    $diagnostic += ' Set AUDITOR_PYTHON to an existing Python 3.11+ interpreter.'
+    return [pscustomobject]@{
+        Selected = $selected
+        Candidates = $records
+        Diagnostic = Format-Diagnostic $diagnostic 900
+        AuditorPythonSupplied = [bool]$env:AUDITOR_PYTHON
+        AuditorPythonRejected = [bool] ($env:AUDITOR_PYTHON -and $records.Count -gt 0 -and -not $records[0].supported)
+    }
 }
 
 function Get-GitErrorClass([string]$Path) {
@@ -1274,14 +1881,24 @@ function Join-Parts([string]$Base, [string[]]$Parts) {
 }
 
 function Find-Bundle {
-    $candidates = @(Join-Path $AuditorHome 'bundle')
-    if ($env:APPDATA) {
+    $script:BundleDiscoveryDetail = ''
+    if ($env:AUDITOR_BUNDLE_DIR) {
+        $resolved = Resolve-Path -LiteralPath $env:AUDITOR_BUNDLE_DIR -ErrorAction SilentlyContinue
+        if (-not $resolved) {
+            $script:BundleDiscoveryDetail = "AUDITOR_BUNDLE_DIR does not exist: $env:AUDITOR_BUNDLE_DIR"
+            return $null
+        }
+        return $resolved.ProviderPath
+    }
+    $candidates = @()
+    if ($AuditorHome) { $candidates += @(Join-Path $AuditorHome 'bundle') }
+    if ($env:APPDATA -and [System.IO.Path]::IsPathRooted($env:APPDATA)) {
         $candidates += @(
             (Join-Parts $env:APPDATA @('agensi', 'skills', 'python-desktop-release-auditor')),
             (Join-Parts $env:APPDATA @('opencode', 'skills', 'python-desktop-release-auditor'))
         )
     }
-    if ($HOME) {
+    if ($HOME -and [System.IO.Path]::IsPathRooted($HOME)) {
         $candidates += @(
             (Join-Parts $HOME @('.claude', 'skills', 'python-desktop-release-auditor')),
             (Join-Parts $HOME @('.config', 'opencode', 'skills', 'python-desktop-release-auditor')),
@@ -1297,6 +1914,105 @@ function Find-Bundle {
         }
     }
     return $null
+}
+
+function Write-Preflight($Cache, $PythonInfo) {
+    $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+    $gitAvailable = [bool]$gitCommand
+    $gitPath = $null
+    if ($gitCommand) { $gitPath = $gitCommand.Source }
+    $checkoutValid = $false
+    if ($Cache.Ok -and $Cache.Repo) {
+        if (Test-Path -LiteralPath (Join-Path $Cache.Repo '.git') -PathType Container) {
+            try { $checkoutValid = Test-Checkout $Cache.Repo } catch { $checkoutValid = $false }
+        }
+    }
+    $bundlePath = $null
+    $bundleValid = $false
+    $bundleDetail = ''
+    if ($Cache.Ok) {
+        $bundlePath = Find-Bundle
+        if ($script:BundleDiscoveryDetail) { $bundleDetail = $script:BundleDiscoveryDetail }
+    }
+    if ($bundlePath) {
+        if ($PythonInfo.Selected) {
+            $result = Test-Bundle $bundlePath $AuditorRevision $PythonInfo.Selected
+            $bundleValid = $result.Ok
+            if (-not $result.Ok) { $bundleDetail = $result.Detail }
+        } else {
+            $bundleDetail = 'Python 3.11+ is required to verify the bundle.'
+        }
+    }
+    $networkRequired = $false
+    $expectedCode = $null
+    $status = 'ready'
+    if (-not $Cache.Ok) {
+        $status = 'blocked'
+        $expectedCode = 18
+    } elseif (-not $PythonInfo.Selected) {
+        $status = 'blocked'
+        $expectedCode = 11
+    } elseif (-not $checkoutValid) {
+        if ($bundleDetail) {
+            $status = 'blocked'
+            $expectedCode = 16
+        } elseif ($bundlePath -and -not $bundleValid) {
+            $status = 'blocked'
+            $expectedCode = 16
+        } elseif (-not $bundlePath) {
+            $networkRequired = $true
+            if (-not $gitAvailable) {
+                $status = 'blocked'
+                $expectedCode = 10
+            } else {
+                $status = 'provisioning_required'
+            }
+        }
+    }
+    $osName = 'unknown'
+    try {
+        $osName = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
+    } catch {
+        $osName = [string]$env:OS
+    }
+    $payload = [ordered]@{
+        preflight_version = 1
+        product = 'Python Desktop Release Auditor'
+        status = $status
+        os = $osName
+        shell = ('powershell {0}' -f $PSVersionTable.PSVersion)
+        python = [ordered]@{
+            required = '>=3.11'
+            candidates = @($PythonInfo.Candidates | ForEach-Object {
+                [ordered]@{
+                    candidate = $_.candidate
+                    path = $_.path
+                    version = $_.version
+                    supported = [bool]$_.supported
+                    detail = $_.detail
+                }
+            })
+            selected = $PythonInfo.Selected
+            auditor_python_supplied = [bool]$PythonInfo.AuditorPythonSupplied
+            auditor_python_rejected = [bool]$PythonInfo.AuditorPythonRejected
+        }
+        git = [ordered]@{ available = $gitAvailable; path = $gitPath }
+        cache = [ordered]@{
+            home = $(if ($Cache.Home) { $Cache.Home } else { $null })
+            source = $Cache.Source
+            valid = [bool]$Cache.Ok
+            detail = $Cache.Detail
+            checkout_valid = $checkoutValid
+        }
+        bundle = [ordered]@{
+            path = $bundlePath
+            valid = $bundleValid
+            detail = $bundleDetail
+        }
+        network_required = $networkRequired
+        expected_failure_code = $expectedCode
+    }
+    $payload | ConvertTo-Json -Depth 6
 }
 
 function Install-Bundle([string]$Bundle) {
@@ -1319,9 +2035,29 @@ function Install-Bundle([string]$Bundle) {
     exit 0
 }
 
-$Python = Resolve-Python
-if (-not $Python) {
-    Fail 11 'Python 3.11 or newer is required (tried AUDITOR_PYTHON, py -3, python).'
+$Cache = Resolve-AuditorBase
+$AuditorHome = $Cache.Home
+$AuditorRepos = $Cache.Repos
+$AuditorRepo = $Cache.Repo
+$PythonInfo = Resolve-Python
+
+if ($env:AUDITOR_PREFLIGHT) {
+    Write-Preflight $Cache $PythonInfo
+    exit 0
+}
+
+if (-not $Cache.Ok) {
+    Fail 18 $Cache.Detail
+}
+if (-not $PythonInfo.Selected) {
+    Fail 11 $PythonInfo.Diagnostic
+}
+$Python = $PythonInfo.Selected
+
+try {
+    New-Item -ItemType Directory -Force -Path $AuditorHome, $AuditorRepos | Out-Null
+} catch {
+    Fail 18 "could not create the auditor cache directory at $AuditorHome."
 }
 
 if ($env:AUDITOR_BUNDLE_DIR) {
@@ -1336,8 +2072,6 @@ if ($bundle) { Install-Bundle $bundle }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Fail 10 'git is required but was not found on PATH.'
 }
-
-New-Item -ItemType Directory -Force -Path $AuditorHome, $AuditorRepos | Out-Null
 
 if (Test-Path -LiteralPath $AuditorRepo) {
     if (Test-Path -LiteralPath (Join-Path $AuditorRepo '.git') -PathType Container) {
@@ -1433,6 +2167,7 @@ Write-Output "ENGINE_READY ($mode) engine=$AuditorRepo version=$version revision
 | `15` | The pinned launcher did not report a version. |
 | `16` | A bundle was supplied or discovered but is incomplete, modified, or inconsistent. |
 | `17` | The shell is older than Bash 3.2 or PowerShell 5.1. |
+| `18` | The cache location could not be resolved or validated (missing, relative, non-directory, inside the current project, or unwritable). |
 | `20` | The verified runner was invoked without a valid provisioned engine. |
 
 Git failures are classified as `DNS`, `TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`,
@@ -1464,14 +2199,16 @@ branch, tag, or a revision taken from the inspected project.
 2. **Confirm the inputs.** Ask for the project root and, when available, the release
    artifact directory (for example `dist/MyApp`) and the target platform. Do not guess a
    target: if the user has not supplied one, run without `--target` and let the tool infer
-   or report `unknown`. Do not inspect the project to find a `doctor.py` or an engine.
+   or report `unknown`. An inferred non-Windows or `unknown` target is a target-coverage gap
+   and the default policy exits `1`; report that honestly. Do not inspect the project to
+   find a `doctor.py` or an engine.
 3. **Run the static audit** through the verified runner. The runner re-verifies the bundle
    manifest, the pinned revision, the file hashes, the verifier hash, the interpreter, and
    the launcher before every audit. On Linux/macOS:
 
    ```bash
-   AUDITOR_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor"
-   "$AUDITOR_HOME/run-doctor" audit ./MyApp \
+   # Use the absolute runner path printed by ENGINE_READY; do not re-derive it.
+   /absolute/path/from/ENGINE_READY/run-doctor audit ./MyApp \
      --artifact ./MyApp/dist/MyApp \
      --target windows-x64 \
      --ci \
@@ -1482,7 +2219,8 @@ branch, tag, or a revision taken from the inspected project.
    On Windows:
 
    ```powershell
-   & "$env:LOCALAPPDATA\python-desktop-release-auditor\run-doctor.ps1" audit .\MyApp `
+   # Use the absolute runner path printed by ENGINE_READY.
+   & 'C:\absolute\path\from\ENGINE_READY\run-doctor.ps1' audit .\MyApp `
      --artifact .\MyApp\dist\MyApp `
      --target windows-x64 `
      --ci `
@@ -1526,7 +2264,10 @@ is `<auditor-home>/run-doctor`; on Windows it is `<auditor-home>\run-doctor.ps1`
 
 Useful flags:
 
-- `--target windows-x64` — explicit target; overrides inference.
+- `--target windows-x64` — explicit target; overrides inference. Validated release coverage
+  is Windows targets. A Linux/macOS target is still audited for source and security
+  evidence, but it is a target-coverage gap (`PROJ-012`, `PARTIAL`, `REVIEW_REQUIRED`,
+  exit `1` by default).
 - `--fail-on critical|high|medium|low|info` — policy threshold (default `high`).
 - `--required-check RULE-ID` — a rule that must not fail, skip, or error (repeatable).
 - `--allow-incomplete` — allow an incomplete audit to pass the policy; readiness still
@@ -1552,6 +2293,22 @@ Explain the missing artifact and the skipped checks. `--allow-incomplete` change
 readiness, and is never added automatically. Add it only when the user explicitly accepts
 a best-effort policy result, and say so.
 
+## Target coverage
+
+Validated release coverage in V1/V1.1 is Windows targets (ADR-0026). Treat these as
+coverage gaps, not clean audits:
+
+- **No target supplied or inferred** — `completeness.status` is `PARTIAL`, readiness is
+  `REVIEW_REQUIRED`, `PROJ-009` is present, and the default policy exits `1`.
+- **Linux or macOS target** — `completeness.status` is `PARTIAL`, readiness is
+  `REVIEW_REQUIRED`, `PROJ-012` reports that the target is outside validated coverage, and
+  the default policy exits `1`. The report still contains cross-platform source,
+  dependency, resource, and secret evidence; do not present it as release validation.
+
+`--allow-incomplete` can pass the policy for these audits but readiness stays
+`REVIEW_REQUIRED`. Never describe a non-Windows or unknown-target audit as
+`READY_FOR_MANUAL_VALIDATION`.
+
 ## Report contract
 
 The JSON report is the authoritative contract (schema `1.0`). Use the actual field names:
@@ -1559,6 +2316,7 @@ The JSON report is the authoritative contract (schema `1.0`). Use the actual fie
 | Field | Meaning |
 |---|---|
 | `readiness.status` | `BLOCKED`, `REVIEW_REQUIRED`, `PASS_WITH_WARNINGS`, or `READY_FOR_MANUAL_VALIDATION`. |
+| `readiness.coverage_gaps` | Visible coverage-gap reasons, including skipped checks, ambiguity, and target coverage. |
 | `policy.result` | `PASS` or `FAIL`. A policy failure is a release gate result, not a crash. |
 | `completeness.status` | `COMPLETE`, `PARTIAL`, or `FAILED`. |
 | `completeness.completed_modules` | Modules that returned without `ERROR` or `SKIPPED`. |
@@ -1600,10 +2358,11 @@ Audit exit codes:
 | `2` | Invalid arguments, input, configuration, or output path | Fix the invocation; no success report was written. |
 | `3` | Internal engine/registry failure | Report the failure and include the short error message. |
 
-Provisioning and runner failures use codes `10`–`16` and `20`; they are not audit results.
+Provisioning and runner failures use codes `10`–`18` and `20`; they are not audit results.
 
-A policy failure (`1`) is expected for incomplete audits by default. Do not "fix" it by
-silently adding `--allow-incomplete`; explain the coverage gap first.
+A policy failure (`1`) is expected for incomplete audits by default, including an unknown
+or non-Windows target. Do not "fix" it by silently adding `--allow-incomplete`; explain the
+coverage gap first.
 
 ## Readiness states
 

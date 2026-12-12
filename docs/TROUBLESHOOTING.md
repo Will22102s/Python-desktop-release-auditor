@@ -55,11 +55,17 @@ python -c "import json; d=json.load(open('report/release-doctor-report.json')); 
 
 Common reasons for `INCOMPLETE`:
 
+- No `--target` was supplied and none could be inferred. This is a target-coverage gap
+  (`PROJ-009`); pass `--target windows-x64` for a Windows release gate.
+- The target is Linux or macOS. This is a target-coverage gap (`PROJ-012`); the audit still
+  contains cross-platform source and security evidence but cannot be release-ready.
 - No `--artifact` was supplied, so artifact and framework deployment checks are skipped.
 - A Windows-only check (for example `ART-007` or Authenticode verification) is skipped on
   Linux or macOS.
 - A scan limit was reached, or a source file could not be read.
-- The project uses an unsupported packager (for example Nuitka or `flet build`).
+- The project uses an unsupported packager. `cx_Freeze` and `py2exe` are now detected from
+  a bounded `setup.py` AST scan, so they produce `SYS-005`/`UNSUPPORTED_PACKAGER` instead
+  of a false `PROJ-008`; the audit still stays incomplete and exits `1`.
 
 Do not add `--allow-incomplete` just to silence the exit code. Decide explicitly whether a
 best-effort audit is acceptable, and say so in the release notes. Readiness still reports
@@ -77,6 +83,59 @@ public issue.
 `ART-007` checks Windows version metadata and requires a Windows host. On Linux or macOS it
 is `SKIPPED` with `CAPABILITY_UNAVAILABLE`. That is a coverage gap, not a pass. Run the
 audit on Windows when the check is required.
+
+## The artifact scan is incomplete because of a symlink
+
+The artifact inventory never follows symlinks. A skipped symlink marks the inventory
+partial: visible files are still inspected and positive findings are still reported, but
+absence-based checks become `SKIPPED`, the audit is `PARTIAL`/`REVIEW_REQUIRED`, and the
+default policy fails. This is a coverage gap, not a pass.
+
+- Remove or replace unexpected links if the artifact should be fully inspectable.
+- Do not follow a link outside the artifact; that boundary is intentional.
+- Treat the report as incomplete and do not use it as release evidence. Do not read the
+  skipped checks as clean; they mean the absence could not be proven. See
+  [phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md#phase-3--coverage-aware-artifact-inspection-highest-risk)
+  and [adr/ADR-0025-coverage-aware-artifact-inspection.md](adr/ADR-0025-coverage-aware-artifact-inspection.md).
+
+## `RES-003` reports a resource that the build script adds
+
+`RES-003` compares source references with the statically visible `datas` entries in the
+PyInstaller `.spec`. It does **not** inspect `--add-data` on the command line, environment
+variables, or arbitrary build scripts. A resource added by `build.sh`, `Makefile`, or a CI
+command can therefore be reported even though the build includes it.
+
+Verify the actual build command and the spec together. Keep the finding as a manual-review
+item: the rule title and description now state that it only proves absence from the
+statically visible spec `datas`, not absence from the final build.
+
+## Provisioning fails with `PROVISION_FAILED code=18`
+
+The bootstrap could not resolve or validate a cache location before writing anything.
+`code=18` means the cache is missing, relative, inside the inspected project, a
+non-directory, or not writable.
+
+- POSIX: set an absolute `XDG_CACHE_HOME` or `HOME`. An empty variable is treated as
+  unset; a relative value is refused. The cache is never resolved against the current
+  directory.
+- Windows: set an absolute `LOCALAPPDATA`, or an absolute `USERPROFILE` so the bootstrap
+  can use `%USERPROFILE%\AppData\Local`.
+- Do not place the cache inside the project being audited. Run the bootstrap from outside
+  the project, or set the cache to a user-level location outside it.
+- Check that the nearest existing cache parent is a writable directory. The bootstrap
+  creates no directory before this validation succeeds.
+
+`code=18` is a provisioning failure, not an audit result. No audit ran and no report was
+written. Rerun `AUDITOR_PREFLIGHT=1` (Bash or PowerShell) to see the resolved cache source,
+validation detail, and expected failure code without cloning or writing anything.
+
+## Provisioning fails with `PROVISION_FAILED code=11`
+
+`code=11` means no Python 3.11+ interpreter was found. The message lists each candidate
+name (`AUDITOR_PYTHON`, `python3`, `python` or `py -3`), the version when readable, the
+resolved executable path, and whether it was supported. Set `AUDITOR_PYTHON` (POSIX) or
+`$env:AUDITOR_PYTHON` (Windows) to an absolute path of a supported interpreter and rerun.
+The bootstrap never installs Python or a project dependency.
 
 ## `SEC-006` is skipped or unverified
 

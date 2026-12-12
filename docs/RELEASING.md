@@ -1,6 +1,8 @@
 # Releasing
 
-- **Status:** V1 release prepared (version `1.0.0`; blockers remediated; tag not yet created)
+- **Status:** `v1.0.0` was published on 2026-12-05 at
+  `1a14dc0b79d9d94b705acbb2d9e8b7f836383777`; the V1.1 working tree (rule catalog
+  `2026.12.5`) is unreleased and must use a new version and tag.
 - **Related:** [CI.md](CI.md), [TEST_STRATEGY.md](TEST_STRATEGY.md),
   [SECURITY_MODEL.md](SECURITY_MODEL.md),
   [ADR-0019](adr/ADR-0019-agensi-skill-packaging-and-cli-orchestration.md),
@@ -9,7 +11,24 @@
 
 This page is the release checklist for Python Desktop Release Auditor and the Agensi
 bundle. It records the version policy, the verification gates, the distribution contents,
-and the exact commands. It does not claim a release tag that has not been created.
+and the exact commands. It records the published `v1.0.0` tag separately from any
+unreleased work.
+
+## Current release state (verified 2026-12-12)
+
+- The annotated tag `v1.0.0` points at commit
+  `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (tag object
+  `a65133da818b43cd88d43e47db65d4a9dc53db30`) and is mirrored on `origin`. GitHub
+  Release `v1.0.0` was published on 2026-12-05 with the wheel and sdist attached.
+- That tag predates the product rebranding, the MIT license commit, and every V1.1 change.
+  Its rule catalog is `2026.12.2`, and the published wheel and sdist declare
+  `License: Proprietary` with no `LICENSE` file. Do not describe `v1.0.0` as an MIT or
+  V1.1 artifact.
+- The V1.1 working tree (rule catalog `2026.12.5`, version still `1.0.0`) is uncommitted
+  and unreleased. Do not reuse or move `v1.0.0`; a future release needs a new version, a
+  new commit, a new engine pin, and a new tag.
+- The publish job is tag-triggered. Do not create a tag until the version, pin, bundle
+  provenance, licensing metadata, and CI state are settled and reviewed.
 
 The public identity is **Python Desktop Release Auditor**. The distribution name
 (`python-desktop-release-doctor`), CLI (`doctor`), import package (`release_doctor`),
@@ -222,13 +241,16 @@ prevents the verification run from creating them.
 The manifest records `manifest_version` `1`, the product name, the engine version, the full
 Git revision, `source_tree` (`clean` or `modified`), the required files, and a SHA-256 hash
 and byte size for every other bundle file. The manifest excludes itself from its own hash
-list. The builder records the pin declared by `SKILL.md` as the engine revision; the skill
-wrapper may be newer than the pinned engine, so `source_tree` is `clean` when the bundled
-engine files match the pin and the bundle inputs are committed. It is an integrity and
-consistency record, **not** a signature and not a publisher-authentication mechanism: anyone
-who can rewrite the bundle can rewrite the manifest. The bootstrap re-verifies the manifest,
-revision, required files, every hash, the verifier hash, and the launcher version before it
-runs an audit.
+list. `engine_revision` is the engine commit declared by the `SKILL.md` pin, which is the
+revision the standalone bootstrap clones; it is not necessarily the commit that last edited
+the wrapper. Wrapper files such as `SKILL.md`, the launch scripts, and the verifier are not
+part of that pinned engine revision and are covered by their own manifest hashes. A wrapper
+that is newer than `engine_revision` is therefore expected, and the difference alone is not
+evidence of tampering. `source_tree` is `clean` when the bundled engine files match the pin
+and the bundle inputs are committed. The manifest is an integrity and consistency record,
+**not** a signature and not a publisher-authentication mechanism: anyone who can rewrite the
+bundle can rewrite the manifest. The bootstrap re-verifies the manifest, revision, required
+files, every hash, the verifier hash, and the launcher version before it runs an audit.
 
 The skill always runs the repository launcher; it never requires `doctor` on `PATH` and
 never installs the package. The skill must not include a second rule implementation. Do not
@@ -240,10 +262,16 @@ Agensi can upload a single `SKILL.md`. In that case the skill provisions the eng
 
 - It requires Bash 3.2+ (run the block with `bash`, not POSIX `sh`) or PowerShell 5.1+,
   Python 3.11+, and Git for the first run. POSIX prefers `python3`; Windows prefers `py -3`.
-- It reuses a verified checkout at
-  `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor/repos/<full-sha>` on
-  Linux/macOS or `%LOCALAPPDATA%\python-desktop-release-auditor\repos\<full-sha>` on
-  Windows. A valid checkout works offline.
+- It resolves and validates the cache before writing anything. The cache is
+  `$XDG_CACHE_HOME/python-desktop-release-auditor` when `XDG_CACHE_HOME` is absolute,
+  otherwise `$HOME/.cache/python-desktop-release-auditor`; on Windows it is
+  `%LOCALAPPDATA%\python-desktop-release-auditor`, with
+  `%USERPROFILE%\AppData\Local\python-desktop-release-auditor` as the fallback. Empty
+  variables are unset, relative values are refused, and an unresolvable, non-directory,
+  project-local, or unwritable location stops provisioning with `PROVISION_FAILED code=18`
+  before any directory is created. A valid checkout works offline.
+- It reuses a verified checkout at `<cache>/repos/<full-sha>`. A valid checkout works
+  offline.
 - It otherwise fetches the pinned full commit SHA (never `main`) from the fixed
   `Will22102s/Python-desktop-release-auditor` URL into a temporary sibling directory,
   verifies `HEAD`, `origin`, `scripts/doctor.py`, `src/release_doctor/cli/app.py`, and
@@ -263,7 +291,9 @@ Agensi can upload a single `SKILL.md`. In that case the skill provisions the eng
 First use needs network access; later runs reuse the checkout. No global install and no
 `pip install .` is performed (ADR-0024). If a prerequisite fails, the skill reports the
 exact failure classification and no audit runs, no report is created, and no pass/fail
-claim is made.
+claim is made. Set `AUDITOR_PREFLIGHT=1` to print a read-only JSON environment report
+(OS/shell, Python candidates and selection, Git, cache validation, bundle availability,
+network need, expected failure code) without cloning, fetching, or writing anything.
 
 A multi-file bundle is preferred when the marketplace delivers one. The bootstrap resolves
 the bundle from a documented installed-skill location or `AUDITOR_BUNDLE_DIR`, verifies

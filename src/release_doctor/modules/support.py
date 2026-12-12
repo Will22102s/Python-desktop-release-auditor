@@ -34,6 +34,7 @@ def make_finding(
     evidence: tuple[Evidence, ...],
     file: str | None = None,
     location: Location | None = None,
+    title: str | None = None,
     description: str | None = None,
     impact: str | None = None,
     severity: Severity | None = None,
@@ -47,7 +48,7 @@ def make_finding(
         severity=severity or rule.default_severity,
         confidence=confidence or rule.default_confidence,
         status=status,
-        title=rule.title,
+        title=title or rule.title,
         description=description or rule.description,
         impact=impact or _default_impact(rule.default_severity),
         recommendation=rule.remediation,
@@ -157,8 +158,15 @@ def select_main_executable(
     inventory: ArtifactInventory,
     expected: str | None,
     target_os: HostOS,
+    *,
+    strict: bool = False,
 ) -> ArtifactFile | None:
-    """Select the main executable without guessing between ambiguous candidates."""
+    """Select the main executable without guessing between ambiguous candidates.
+
+    ``strict`` is used for partial inventories: a single visible executable is only
+    selected when it matches the expected name, because a skipped entry could hide a
+    different main executable. The "only visible executable" fallback is disabled.
+    """
     if expected:
         names = (
             (f"{expected}.exe", expected)
@@ -169,13 +177,15 @@ def select_main_executable(
             matches = inventory.by_name(name)
             if matches:
                 return matches[0]
+        if strict:
+            return None
         # A single executable is stronger evidence than a guessed project name.
         executables = inventory.executables()
         if len(executables) == 1:
             return executables[0]
         return None
     executables = inventory.executables()
-    if len(executables) == 1:
+    if not strict and len(executables) == 1:
         return executables[0]
     return None
 

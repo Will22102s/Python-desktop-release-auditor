@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from tests.support.context import make_context
 
-from release_doctor.domain.enums import Confidence, TargetSource
+from release_doctor.domain.enums import Confidence, FindingStatus, Severity, TargetSource
 from release_doctor.modules.fingerprint import FingerprintModule
 from release_doctor.platform.targets import parse_target
 from release_doctor.rules.definitions import build_default_catalog
@@ -179,6 +179,37 @@ def test_explicit_target_overrides_inference() -> None:
     assert profile is not None
     assert profile.target is None
     assert any(ambiguity.field == "target" for ambiguity in profile.ambiguities) is False
+
+
+def test_linux_classifier_infers_a_target_coverage_finding() -> None:
+    result = run_fingerprint(FIXTURES / "linux_classifier", target=None)
+    profile = result.project_profile
+    assert profile is not None
+    assert profile.target is not None
+    assert profile.target.id == "linux-unknown"
+    assert profile.target.source is TargetSource.INFERRED
+    finding = next(item for item in result.findings if item.rule_id == "PROJ-012")
+    assert finding.status is FindingStatus.WARNING
+    assert finding.severity is Severity.HIGH
+
+
+def test_explicit_non_windows_target_reports_coverage_finding() -> None:
+    result = run_fingerprint(FIXTURES / "healthy_pyside6", target="linux-x64")
+    finding = next(item for item in result.findings if item.rule_id == "PROJ-012")
+    assert finding.status is FindingStatus.WARNING
+    assert "linux-x64" in finding.evidence[0].summary
+
+
+def test_windows_target_has_no_coverage_finding() -> None:
+    result = run_fingerprint(FIXTURES / "windows_classifier")
+    assert not any(item.rule_id == "PROJ-012" for item in result.findings)
+
+
+def test_unknown_target_reports_proj_009_without_proj_012() -> None:
+    result = run_fingerprint(FIXTURES / "healthy_pyside6", target=None)
+    rule_ids = {item.rule_id for item in result.findings}
+    assert "PROJ-009" in rule_ids
+    assert "PROJ-012" not in rule_ids
 
 
 def test_nested_project_root_is_reported_as_ambiguity() -> None:

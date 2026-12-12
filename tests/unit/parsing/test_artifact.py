@@ -40,8 +40,26 @@ def test_symlink_is_not_followed(tmp_path: Path) -> None:
     os.symlink(outside, artifact / "linked.txt")
     inventory = scan_artifact(artifact)
     assert inventory.complete is False
+    assert inventory.partial is True
     assert not inventory.files
     assert any("symlinked file" in warning for warning in inventory.warnings)
+    assert inventory.skipped_entries == ("linked.txt",)
+    assert inventory.scan_errors == ()
+    assert inventory.incomplete_reason is not None
+    assert "linked.txt" in inventory.incomplete_reason
+
+
+def test_symlinked_entry_is_not_treated_as_a_scan_error(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    os.symlink(outside, artifact / "linked_dir")
+    inventory = scan_artifact(artifact)
+    assert inventory.partial is True
+    assert inventory.scan_errors == ()
+    assert inventory.skipped_entries == ("linked_dir",)
+    assert any("symlinked directory" in warning for warning in inventory.warnings)
 
 
 def test_empty_directories_are_detected(tmp_path: Path) -> None:
@@ -58,14 +76,19 @@ def test_file_limit_marks_inventory_incomplete(tmp_path: Path) -> None:
         (tmp_path / f"file{index}.txt").write_text("x", encoding="utf-8")
     inventory = scan_artifact(tmp_path, max_files=2)
     assert inventory.complete is False
+    assert inventory.partial is True
     assert len(inventory.files) == 2
     assert any("maximum artifact file count" in warning for warning in inventory.warnings)
+    # An exhausted bound is a genuine scan error, unlike a deliberate symlink skip.
+    assert inventory.scan_errors
+    assert any("maximum artifact file count" in error for error in inventory.scan_errors)
 
 
 def test_missing_root_is_an_error(tmp_path: Path) -> None:
     inventory = scan_artifact(tmp_path / "missing")
     assert inventory.complete is False
     assert inventory.error is not None
+    assert inventory.partial is False
 
 
 def test_file_root_is_an_error(tmp_path: Path) -> None:

@@ -32,6 +32,8 @@ Architecture Decision Records (ADRs) capture decisions that are expensive to rev
 | [0022](ADR-0022-product-rebranding-and-stable-identifiers.md) | Product rebranding and stable technical identifiers | Accepted |
 | [0023](ADR-0023-adopt-the-mit-license.md) | Adopt the MIT License | Accepted |
 | [0024](ADR-0024-skill-self-provisioning.md) | Skill self-provisioning from the trusted repository | Accepted |
+| [0025](ADR-0025-coverage-aware-artifact-inspection.md) | Coverage-aware artifact inspection with a no-follow boundary | Accepted |
+| [0026](ADR-0026-target-coverage-gaps-and-unknown-target-policy.md) | Target coverage gaps and unknown-target policy | Accepted |
 
 ## Conventions
 

@@ -12,7 +12,7 @@ from release_doctor.domain.enums import Category, Confidence, Severity
 from release_doctor.domain.errors import RegistryError
 from release_doctor.domain.ids import validate_module_id, validate_rule_id
 
-RULE_CATALOG_VERSION = "2026.12.3"
+RULE_CATALOG_VERSION = "2026.12.5"
 
 
 @dataclass(frozen=True, slots=True)

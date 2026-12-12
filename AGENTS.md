@@ -53,6 +53,12 @@ readiness. Windows-first, PyInstaller-first, standard-library-only. Canonical sc
   shipped; it is not the product skill. See ADR-0019 and ADR-0020.
 - **Runtime execution stays out of V1.** Phase 7 is deferred to V1.1; do not add execution
   without a superseding ADR to ADR-0009 and the SECURITY_MODEL approval gates.
+- **V1.1 is implemented and complete.** The V1.1 Phase 0 evidence and upgrade plan is
+  `docs/phases/V1_1_ROADMAP.md`. Phases 1, 2, 3, and 4 are implemented and recorded there;
+  they do not authorize target execution, schema changes, dependency additions, or any
+  listed fix beyond what each completion record states. Further feature work is V1.2 and
+  needs a new phase decision, its own implementation, verification, ADR where required, and
+  completion evidence.
 - **Preserve existing behavior.** Do not refactor, rename, or "clean up" code outside the
   requested phase. No speculative abstractions. Small, testable changes only.
 
@@ -181,8 +187,10 @@ not be reported as complete, until every item is true.
   workflows, user documentation, security review, performance harness, 538 tests; ADR-0019).
 - V1 release prepared 2026-12-05: version `1.0.0`, `CHANGELOG.md`, curated sdist/wheel
   contents, reproducible Agensi bundle, pinned GitHub Actions, and a `release` extra
-  (548 tests; ADR-0020). The `v1.0.0` tag has not been created; the release manager follows
-  `docs/RELEASING.md`.
+  (548 tests; ADR-0020). The annotated `v1.0.0` tag and GitHub Release were created later
+  that day at `1a14dc0` (pre-rebranding, rule catalog `2026.12.2`, `License: Proprietary`);
+  they are not V1.1 artifacts. See `docs/RELEASING.md` and
+  `docs/phases/V1_1_FINALIZATION_REPORT.md`.
 - Windows CI path normalization 2026-12-05: project-relative model/report paths are POSIX
   on every host, normalized before deduplication/sorting; shared helpers live in
   `src/release_doctor/io/paths.py` (ADR-0021, 567 tests).
@@ -207,6 +215,32 @@ not be reported as complete, until every item is true.
 - Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make
   Obsidian and Graphify synchronization mandatory for every phase. No application code
   changed in either documentation-only update.
+- V1.1 Phase 0 planning complete 2026-12-08: baseline re-verified at `e5f902c`
+  (626 passed, 1 skipped; 92% coverage), reported issues were reproduced or classified,
+  and the phased plan is in `docs/phases/V1_1_ROADMAP.md`. No production code, package
+  version, report schema, or release artifact changed.
+- V1.1 Phase 1 correctness fixes complete 2026-12-09: dependency support distributions,
+  strict `ART-003` runtime DLL validation, `cx_Freeze`/`py2exe` `setup.py` detection,
+  `RES-003` static-scope wording, and bundle-provenance documentation. Rule catalog
+  `2026.12.4`; report schema and package version unchanged. Phase 2 was not started at that
+  point.
+- V1.1 Phase 2 provisioning hardening complete 2026-12-10: validated absolute cache
+  resolution on POSIX/Windows, `PROVISION_FAILED code=18`, richer `code=11` interpreter
+  diagnostics, read-only `AUDITOR_PREFLIGHT=1`, and a rebuilt verified bundle. Pin
+  `d39dd98`, report schema `1.0`, rule catalog `2026.12.4`, package `1.0.0` unchanged.
+- V1.1 Phase 3 coverage-aware artifact inspection complete 2026-12-11: ADR-0025 accepted;
+  a skipped symlink no longer aborts `ART-*`/`SEC-*`. Visible positive evidence is still
+  reported; absence-based conclusions become `SKIPPED`/`CAPABILITY_UNAVAILABLE`; genuine
+  read/parse/limit failures keep `SYS-003`. Pin `d39dd98`, report schema `1.0`, rule catalog
+  `2026.12.4`, and package `1.0.0` unchanged at that point.
+- V1.1 Phase 4 target coverage and policy complete 2026-12-12: ADR-0026 accepted (owner
+  option 1). An unknown or non-Windows target is an audit-level coverage gap: completeness
+  `PARTIAL`, readiness `REVIEW_REQUIRED`, default policy `FAIL`/exit `1`; `PROJ-012`
+  (`HIGH`/`WARNING`) reports a known non-Windows target. Windows behavior and rule-level
+  `NOT_APPLICABLE` are unchanged; `--allow-incomplete` may pass the policy but never
+  readiness. Rule catalog `2026.12.5`; pin `d39dd98`, report schema `1.0`, package `1.0.0`
+  unchanged; 696 passed, 5 skipped (`pwsh` absent), 92% coverage. V1.1's planned remediation
+  (Phases 0–4) is complete.
 - Python baseline: 3.11+ (ADR-0001).
 
 ## Verification

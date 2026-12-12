@@ -17,6 +17,8 @@ Dependencies. Packaging. Release readiness.**
 
 - [[status/CURRENT_STATUS|Current status]] — verified implementation state
 - [[status/NEXT_STEPS|Next steps]] — V1.1 decision and maintenance work
+- [[phases/V1_1_ROADMAP|V1.1 roadmap]] — Phase 0 evidence, Phase 1 and Phase 2 completion records, and phased plan
+- [[phases/V1_1_FINALIZATION_REPORT|V1.1 finalization report]] — release-readiness evidence, blockers, and verdict
 - [[phases/README|Phase records]] — completion records and short specifications
 - [[phases/PHASE_08|Phase 8 record]] — SKILL.md, CI, docs, and release completion
 - [[phases/PHASE_06|Phase 6 record]] — reporting and CI/CD completion
@@ -67,6 +69,8 @@ Dependencies. Packaging. Release readiness.**
 - [[adr/ADR-0022-product-rebranding-and-stable-identifiers|0022 — Product rebranding & stable identifiers]]
 - [[adr/ADR-0023-adopt-the-mit-license|0023 — Adopt the MIT License]]
 - [[adr/ADR-0024-skill-self-provisioning|0024 — Skill self-provisioning]]
+- [[adr/ADR-0025-coverage-aware-artifact-inspection|0025 — Coverage-aware artifact inspection (accepted)]]
+- [[adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy|0026 — Target coverage gaps & unknown-target policy (accepted)]]
 
 ## Prompt archive
 
@@ -113,7 +117,8 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
 - Phase 7 deferred to V1.1 (runtime smoke test; ADR-0009). V1 is feature-complete.
 - V1 release prepared (2026-12-05): version `1.0.0`, curated sdist, `CHANGELOG.md`,
   reproducible Agensi bundle, pinned Actions, and release tooling declared; ADR-0020;
-  548 tests. The `v1.0.0` tag has not been created.
+  548 tests. The annotated `v1.0.0` tag was created later that day at `1a14dc0`; it
+  predates the rebranding and V1.1 (see [[phases/V1_1_FINALIZATION_REPORT]]).
 - Windows CI path normalization (2026-12-05): project-relative model/report paths are POSIX
   on every host and normalized before deduplication/sorting; ADR-0021; 567 tests.
 - V1 blocker remediation (2026-12-05): session metadata sanitized; internal docs excluded
@@ -130,7 +135,36 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
   audit. Git diagnostics are fail-closed sanitized, staging uses `mktemp`/GUID directories,
   and the Bash block explicitly requires Bash 3.2+. The pin is
   `d39dd988efdc314234e1d329e03ffc9346fadc8a`; 626 tests pass. The local verification bundle
-  was built with `--allow-dirty` and is not a release artifact.
+  is not a release artifact; Phase 2 rebuilt it from the uncommitted working tree with
+  `source_tree: "modified"`.
+- V1.1 Phase 0 planning (2026-12-08): baseline re-verified at `e5f902c` (626 passed,
+  1 skipped; 92% coverage); confirmed defects, likely defects, limitations, and feature
+  candidates are classified in [[phases/V1_1_ROADMAP|the V1.1 roadmap]]. No application
+  code or release artifact changed.
+- V1.1 Phase 1 correctness fixes (2026-12-09): dependency support distributions, strict
+  `ART-003` runtime DLL validation, `cx_Freeze`/`py2exe` `setup.py` detection, `RES-003`
+  static-scope wording, and bundle-provenance documentation. Rule catalog `2026.12.4`;
+  644 passed, 1 skipped; 92% coverage. Report schema and package version unchanged. Phase 2
+  was not started at that point. Completion record:
+  [[phases/V1_1_ROADMAP|V1.1 roadmap]].
+- V1.1 Phase 2 provisioning hardening (2026-12-10): validated absolute cache resolution
+  (`XDG_CACHE_HOME`/`HOME`, `LOCALAPPDATA`/`USERPROFILE`), `PROVISION_FAILED code=18`,
+  richer `code=11` interpreter diagnostics, read-only `AUDITOR_PREFLIGHT=1`, and a rebuilt
+  verified bundle. 659 passed, 5 skipped; 92% coverage. No pin, schema, rule, or policy
+  change. Completion record: [[phases/V1_1_ROADMAP|V1.1 roadmap]].
+- V1.1 Phase 3 coverage-aware artifact inspection (2026-12-11): a skipped symlink no longer
+  aborts `ART-*`/`SEC-*`; visible positive evidence is still reported and absence-based
+  conclusions become `SKIPPED`. No pin, schema, rule catalog, or policy change; readiness
+  stays `PARTIAL`/`REVIEW_REQUIRED`. 675 passed, 5 skipped; 92% coverage. Decision:
+  [[adr/ADR-0025-coverage-aware-artifact-inspection|ADR-0025]]. Completion record:
+  [[phases/V1_1_ROADMAP|V1.1 roadmap]].
+- V1.1 Phase 4 target coverage and policy (2026-12-12): unknown and explicit/inferred
+  Linux/macOS targets are audit-level coverage gaps (`PARTIAL`, `REVIEW_REQUIRED`, default
+  policy `FAIL`/exit `1`); `PROJ-012` reports a known non-Windows target. Windows behavior and
+  rule-level `NOT_APPLICABLE` are unchanged; `--allow-incomplete` may pass the policy but
+  never readiness. Rule catalog `2026.12.5`; 696 passed, 5 skipped; 92% coverage. Decision:
+  [[adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy|ADR-0026]]. Completion
+  record: [[phases/V1_1_ROADMAP|V1.1 roadmap]].
 - Internal session/status/phase/prompt notes are maintainer records; they are excluded from
   the published sdist and Agensi bundle.
 - Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make
@@ -150,4 +184,4 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
 - Skill: the multi-file bundle is preferred and verified by `engine-manifest.json`;
   standalone `SKILL.md` provisions the pinned engine; the skill orchestrates the CLI and
   does not reimplement checks
-- Version: `1.0.0` (release prepared; tag not yet created)
+- Version: `1.0.0` (the published `v1.0.0` tag is pre-rebranding; V1.1 is unreleased)

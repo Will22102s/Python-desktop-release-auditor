@@ -58,6 +58,29 @@ class ArtifactInventory:
     warnings: tuple[str, ...] = ()
     skipped_dirs: tuple[str, ...] = ()
     error: str | None = None
+    # Symlinked files and directories that were deliberately not followed. They are
+    # a coverage limitation, not an engine error, and are exposed for diagnostics.
+    skipped_entries: tuple[str, ...] = ()
+    # Genuine read/stat failures and exhausted scan limits. These keep the existing
+    # SYS-003/ERROR treatment and are distinct from a benign skipped symlink.
+    scan_errors: tuple[str, ...] = ()
+
+    @property
+    def partial(self) -> bool:
+        """True when the root was readable but coverage is incomplete."""
+        return self.error is None and not self.complete
+
+    @property
+    def incomplete_reason(self) -> str | None:
+        """Stable human-readable reason why the inventory is incomplete."""
+        if self.complete:
+            return None
+        parts: list[str] = []
+        if self.skipped_entries:
+            parts.append("skipped entries: " + _summarize(self.skipped_entries))
+        if self.scan_errors:
+            parts.append("scan errors: " + _summarize(self.scan_errors))
+        return "; ".join(parts) or "the artifact inventory is incomplete"
 
     def by_name(self, name: str) -> tuple[ArtifactFile, ...]:
         lowered = name.lower()
@@ -118,6 +141,8 @@ def scan_artifact(
     files: list[ArtifactFile] = []
     dirs: list[str] = []
     skipped_dirs: list[str] = []
+    skipped_entries: list[str] = []
+    scan_errors: list[str] = []
     warnings: list[str] = []
     complete = True
     total_bytes = 0
@@ -127,7 +152,9 @@ def scan_artifact(
         complete = False
         label = _relative(Path(error.filename), root) if error.filename else "unknown directory"
         reason = error.strerror or error.__class__.__name__
-        warnings.append(f"cannot read directory {label}: {reason}")
+        message = f"cannot read directory {label}: {reason}"
+        warnings.append(message)
+        scan_errors.append(message)
 
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=on_error):
         current = Path(dirpath)
@@ -143,7 +170,9 @@ def scan_artifact(
         for name in sorted(dirnames):
             candidate = current / name
             if candidate.is_symlink():
-                warnings.append(f"skipped symlinked directory {_relative(candidate, root)}")
+                relative_link = _relative(candidate, root)
+                warnings.append(f"skipped symlinked directory {relative_link}")
+                skipped_entries.append(relative_link)
                 complete = False
                 continue
             if name in _SKIP_TRAVERSAL:
@@ -157,9 +186,9 @@ def scan_artifact(
         if depth >= max_depth:
             if dirnames:
                 complete = False
-                warnings.append(
-                    f"maximum directory depth {max_depth} reached at {relative_dir or '.'}"
-                )
+                message = f"maximum directory depth {max_depth} reached at {relative_dir or '.'}"
+                warnings.append(message)
+                scan_errors.append(message)
             dirnames[:] = []
 
         for name in sorted(filenames):
@@ -167,6 +196,7 @@ def scan_artifact(
             relative = _relative(candidate, root)
             if candidate.is_symlink():
                 warnings.append(f"skipped symlinked file {relative}")
+                skipped_entries.append(relative)
                 complete = False
                 continue
             try:
@@ -174,18 +204,22 @@ def scan_artifact(
                     continue
                 size = candidate.stat().st_size
             except OSError as exc:
-                warnings.append(
-                    f"cannot stat file {relative}: {exc.strerror or exc.__class__.__name__}"
-                )
+                message = f"cannot stat file {relative}: {exc.strerror or exc.__class__.__name__}"
+                warnings.append(message)
+                scan_errors.append(message)
                 complete = False
                 continue
             if len(files) >= max_files:
                 complete = False
-                warnings.append(f"maximum artifact file count {max_files} reached")
+                message = f"maximum artifact file count {max_files} reached"
+                warnings.append(message)
+                scan_errors.append(message)
                 break
             if total_bytes + size > max_total_bytes:
                 complete = False
-                warnings.append(f"maximum artifact size {max_total_bytes} bytes reached")
+                message = f"maximum artifact size {max_total_bytes} bytes reached"
+                warnings.append(message)
+                scan_errors.append(message)
                 break
             total_bytes += size
             files.append(
@@ -206,6 +240,8 @@ def scan_artifact(
         complete=complete,
         warnings=tuple(sorted(set(warnings))),
         skipped_dirs=tuple(sorted(set(skipped_dirs))),
+        skipped_entries=tuple(sorted(set(skipped_entries))),
+        scan_errors=tuple(sorted(set(scan_errors))),
     )
 
 
@@ -228,6 +264,14 @@ def empty_directories(inventory: ArtifactInventory) -> tuple[str, ...]:
 
 def _relative(path: Path, root: Path) -> str:
     return relative_posix_path(path, root)
+
+
+def _summarize(items: tuple[str, ...], limit: int = 5) -> str:
+    selected = items[:limit]
+    joined = ", ".join(selected)
+    if len(items) > limit:
+        joined += f", and {len(items) - limit} more"
+    return joined
 
 
 def _is_executable(path: Path) -> bool:

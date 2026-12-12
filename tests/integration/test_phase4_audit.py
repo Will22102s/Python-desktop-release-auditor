@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from pathlib import Path
 
 import jsonschema
@@ -14,6 +16,7 @@ from release_doctor.domain.enums import (
     CheckStatus,
     CompletenessStatus,
     HostOS,
+    PolicyResult,
     ReadinessStatus,
     SkipReason,
 )
@@ -193,6 +196,38 @@ def test_report_does_not_leak_absolute_fixture_paths() -> None:
     report = run_with_artifact("broken_pyside6", "broken_pyside6")
     assert str(FIXTURES) not in json.dumps(report.as_dict())
     assert str(ARTIFACTS) not in json.dumps(report.as_dict())
+
+
+def test_symlinked_artifact_is_partial_and_review_required(tmp_path: Path) -> None:
+    artifact = tmp_path / "artifact"
+    shutil.copytree(ARTIFACTS / "healthy_pyside6", artifact)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    os.symlink(outside, artifact / "linked.txt")
+
+    context = make_context(
+        FIXTURES / "healthy_pyside6",
+        host_os=HostOS.WINDOWS,
+        target=parse_target("windows-x64"),
+        artifact_root=artifact,
+    )
+    catalog = build_default_catalog()
+    report = AuditEngine(build_default_registry(catalog), catalog=catalog).run(context)
+
+    assert report.completeness.status is CompletenessStatus.PARTIAL
+    assert report.readiness is not None
+    assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
+    # A benign skipped symlink is a coverage limitation, not an engine error.
+    assert not [finding for finding in report.findings if finding.rule_id == "SYS-003"]
+    assert any(
+        check.status is CheckStatus.SKIPPED
+        and check.skip_reason is SkipReason.CAPABILITY_UNAVAILABLE
+        for check in report.checks
+    )
+    # The default policy still fails an incomplete audit.
+    assert report.policy is not None
+    assert report.policy.result is PolicyResult.FAIL
+    jsonschema.validate(report.as_dict(), SCHEMA)
 
 
 def test_cli_audit_with_artifact_reports_framework_findings(

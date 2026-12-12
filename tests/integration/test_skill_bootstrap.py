@@ -123,6 +123,8 @@ def _run_bootstrap(
     path: str | None = None,
     bundle_dir: Path | None = None,
     auditor_python: str | None = None,
+    env_overrides: dict[str, str | None] | None = None,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     if repo_url is not None:
         script = script.replace(FIXED_URL, repo_url)
@@ -139,12 +141,18 @@ def _run_bootstrap(
         env["AUDITOR_BUNDLE_DIR"] = str(bundle_dir)
     if auditor_python is not None:
         env["AUDITOR_PYTHON"] = auditor_python
+    for key, value in (env_overrides or {}).items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
     return subprocess.run(
         [BASH, "-c", script],
         env=env,
         capture_output=True,
         text=True,
         timeout=120,
+        cwd=None if cwd is None else str(cwd),
     )
 
 
@@ -301,10 +309,14 @@ def _fake_python(path: Path, *, fail_sanitizer: bool) -> None:
         'if [ "${1:-}" = "-" ]; then\n'
         f"  {fail}\n"
         "fi\n"
-        'if [ "${1:-}" = "-c" ] && '
-        '[ "${2:-}" = \'import sys; print(sys.executable or "")\' ]; then\n'
-        '  printf "%s\\n" "$0"\n'
-        "  exit 0\n"
+        'if [ "${1:-}" = "-c" ]; then\n'
+        '  case "${2:-}" in\n'
+        "    *sys.executable*)\n"
+        f'      "{real}" -c \'import sys; print("%d.%d.%d" % sys.version_info[:3])\'\n'
+        '      printf "%s\\n" "$0"\n'
+        "      exit 0\n"
+        "      ;;\n"
+        "  esac\n"
         "fi\n"
         f'exec "{real}" "$@"\n',
         encoding="utf-8",
@@ -412,6 +424,13 @@ def test_powershell_bootstrap_is_cross_platform_and_pinned() -> None:
     assert "[guid]::NewGuid()" in block
     assert "Find-Bundle" in block
     assert "Test-Bundle" in block
+    assert "Resolve-AuditorBase" in block
+    assert "Write-Preflight" in block
+    assert "$env:USERPROFILE" in block
+    assert "IsPathRooted($env:APPDATA)" in block
+    assert "IsPathRooted($HOME)" in block
+    assert "Fail 18" in block
+    assert "AUDITOR_PREFLIGHT" in block
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
@@ -605,6 +624,341 @@ def test_bootstrap_reports_a_missing_pinned_revision(tmp_path: Path) -> None:
     assert completed.returncode == 13
     assert "class=REVISION_NOT_FOUND" in completed.stderr
     assert "ENGINE_READY" not in completed.stdout
+
+
+def test_posix_bootstrap_requires_a_cache_location(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        env_overrides={"HOME": None, "XDG_CACHE_HOME": None},
+        cwd=tmp_path,
+    )
+
+    assert completed.returncode == 18
+    lines = completed.stderr.strip().splitlines()
+    assert len(lines) == 1, completed.stderr
+    assert lines[0].startswith("PROVISION_FAILED code=18: ")
+    assert "XDG_CACHE_HOME or HOME" in lines[0]
+    assert "unbound variable" not in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+    assert not (home / ".cache").exists()
+
+
+def test_posix_bootstrap_rejects_a_relative_xdg_cache_home(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        env_overrides={"XDG_CACHE_HOME": "relative-cache"},
+        cwd=tmp_path,
+    )
+
+    assert completed.returncode == 18
+    assert "XDG_CACHE_HOME must be an absolute path" in completed.stderr
+    assert "relative cache path is refused" in completed.stderr
+    assert not (tmp_path / "relative-cache").exists()
+    assert not (home / ".cache").exists()
+
+
+def test_posix_bootstrap_rejects_a_relative_home(tmp_path: Path) -> None:
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        tmp_path / "home",
+        env_overrides={"HOME": "relative-home", "XDG_CACHE_HOME": None},
+        cwd=tmp_path,
+    )
+
+    assert completed.returncode == 18
+    assert "HOME must be an absolute path" in completed.stderr
+    assert not (tmp_path / "relative-home").exists()
+
+
+def test_posix_bootstrap_treats_empty_cache_variables_as_unset(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        bundle_dir=bundle,
+        env_overrides={"XDG_CACHE_HOME": ""},
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "ENGINE_READY (bundled)" in completed.stdout
+    assert (_auditor_home(home) / "engine.conf").is_file()
+
+
+def test_posix_bootstrap_accepts_an_absolute_xdg_cache_home(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    cache = tmp_path / "custom-cache"
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        bundle_dir=bundle,
+        env_overrides={"XDG_CACHE_HOME": str(cache)},
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert (cache / "python-desktop-release-auditor" / "engine.conf").is_file()
+    assert not (_auditor_home(home) / "engine.conf").exists()
+
+
+def test_posix_bootstrap_rejects_a_cache_path_that_is_a_file(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    cache = tmp_path / "cache-file"
+    cache.write_text("not a directory\n", encoding="utf-8")
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        env_overrides={"XDG_CACHE_HOME": str(cache)},
+    )
+
+    assert completed.returncode == 18
+    assert "not writable" in completed.stderr
+    assert cache.read_text(encoding="utf-8") == "not a directory\n"
+    assert not (_auditor_home(home) / "engine.conf").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_posix_bootstrap_reuses_a_custom_xdg_cache_offline(tmp_path: Path) -> None:
+    remote = _make_remote(tmp_path)
+    sha = _remote_sha(remote)
+    home = tmp_path / "home"
+    home.mkdir()
+    cache = tmp_path / "custom-cache"
+    script = _bootstrap_script()
+
+    first = _run_bootstrap(
+        script,
+        home,
+        repo_url=str(remote),
+        revision=sha,
+        env_overrides={"XDG_CACHE_HOME": str(cache)},
+    )
+    assert first.returncode == 0, first.stderr
+    assert "ENGINE_READY (cloned)" in first.stdout
+    assert (cache / "python-desktop-release-auditor" / "repos" / sha / ".git").is_dir()
+    assert not (_auditor_home(home) / "engine.conf").exists()
+
+    shutil.move(remote, tmp_path / "auditor-remote-gone")
+
+    second = _run_bootstrap(
+        script,
+        home,
+        repo_url=str(remote),
+        revision=sha,
+        env_overrides={"XDG_CACHE_HOME": str(cache)},
+    )
+    assert second.returncode == 0, second.stderr
+    assert "ENGINE_READY (reused)" in second.stdout
+    assert (cache / "python-desktop-release-auditor" / "engine.conf").is_file()
+
+
+def test_posix_bootstrap_rejects_a_cache_inside_the_project(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        env_overrides={"XDG_CACHE_HOME": str(project / "cache")},
+        cwd=project,
+    )
+
+    assert completed.returncode == 18
+    assert "inside the current working directory" in completed.stderr
+    assert not (project / "cache").exists()
+
+
+def test_posix_bootstrap_rejects_a_cache_inside_a_project_under_home(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    project = home / "project"
+    project.mkdir()
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        env_overrides={"XDG_CACHE_HOME": str(project / "cache")},
+        cwd=project,
+    )
+
+    assert completed.returncode == 18
+    assert "inside the current working directory" in completed.stderr
+    assert not (project / "cache").exists()
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="permission checks are unreliable as root",
+)
+def test_posix_bootstrap_rejects_an_unwritable_cache_parent(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    readonly = tmp_path / "readonly"
+    readonly.mkdir()
+    readonly.chmod(0o500)
+    try:
+        completed = _run_bootstrap(
+            _bootstrap_script(),
+            home,
+            env_overrides={"XDG_CACHE_HOME": str(readonly / "cache")},
+            cwd=home,
+        )
+    finally:
+        readonly.chmod(0o700)
+
+    assert completed.returncode == 18
+    assert "not writable" in completed.stderr
+    assert not (readonly / "cache").exists()
+
+
+def test_posix_bootstrap_reports_missing_python_candidates(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(_bootstrap_script(), home, path="")
+
+    assert completed.returncode == 11
+    assert "python3=unknown (not found)" in completed.stderr
+    assert "python=unknown (not found)" in completed.stderr
+    assert "Set AUDITOR_PYTHON" in completed.stderr
+    assert "unbound variable" not in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+
+
+def test_posix_bootstrap_reports_an_unsupported_auditor_python(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "python39"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'if [ "${1:-}" = "-c" ]; then\n'
+        '  case "${2:-}" in\n'
+        "    *sys.executable*)\n"
+        "      printf '3.9.18\\n/opt/py39/bin/python3\\n'\n"
+        "      exit 0\n"
+        "      ;;\n"
+        "    *) exit 1 ;;\n"
+        "  esac\n"
+        "fi\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        path=str(bin_dir),
+        auditor_python=str(fake),
+    )
+
+    assert completed.returncode == 11
+    assert "AUDITOR_PYTHON=3.9.18 (/opt/py39/bin/python3; unsupported)" in completed.stderr
+    assert "AUDITOR_PYTHON was set but was not a supported interpreter" in completed.stderr
+    assert "ENGINE_READY" not in completed.stdout
+    assert "unbound variable" not in completed.stderr
+
+
+def test_preflight_reports_a_blocked_cache_without_provisioning(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        env_overrides={
+            "HOME": None,
+            "XDG_CACHE_HOME": None,
+            "AUDITOR_PREFLIGHT": "1",
+        },
+        cwd=project,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(completed.stdout)
+    assert payload["preflight_version"] == 1
+    assert payload["status"] == "blocked"
+    assert payload["expected_failure_code"] == 18
+    assert payload["cache"]["valid"] is False
+    assert payload["bundle"]["valid"] is False
+    assert payload["python"]["selected"]
+    assert any(item["supported"] for item in payload["python"]["candidates"])
+    assert list(project.iterdir()) == []
+    assert not _runner(home).exists()
+    assert not (_auditor_home(home) / "engine.conf").exists()
+
+
+def test_preflight_reports_a_valid_bundle_without_using_git_or_writing(
+    tmp_path: Path,
+) -> None:
+    bundle = _make_bundle(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    marker = tmp_path / "git-called"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _git_shim(bin_dir / "git", marker)
+    path = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        path=path,
+        bundle_dir=bundle,
+        env_overrides={"AUDITOR_PREFLIGHT": "1"},
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(completed.stdout)
+    assert payload["status"] == "ready"
+    assert payload["expected_failure_code"] is None
+    assert payload["network_required"] is False
+    assert payload["bundle"]["valid"] is True
+    assert str(bundle) in payload["bundle"]["path"]
+    assert payload["cache"]["checkout_valid"] is False
+    assert not marker.exists(), "preflight must not call Git"
+    assert not _runner(home).exists()
+    assert not (_auditor_home(home) / "engine.conf").exists()
+
+
+def test_skill_documents_the_cache_and_preflight_contract() -> None:
+    text = SKILL.read_text(encoding="utf-8")
+    bash = _bootstrap_script()
+    powershell = _powershell_bootstrap()
+    assert "code=18" in text
+    assert "| `18` |" in text
+    assert "AUDITOR_PREFLIGHT" in text
+    assert "XDG_CACHE_HOME" in text
+    assert "LOCALAPPDATA" in text
+    assert "USERPROFILE" in text
+    assert "must be an absolute path" in bash
+    assert "inside the current working directory" in bash
+    assert "fail 18" in bash
+    assert "Resolve-AuditorBase" in powershell
+    assert "relative cache path is refused" in powershell
+    assert "Fail 18" in powershell
+    assert "Write-Preflight" in powershell
+    assert "AUDITOR_PREFLIGHT" in powershell
 
 
 def _classification_function() -> str:
@@ -1124,3 +1478,113 @@ def test_powershell_bootstrap_clones_a_pinned_revision(tmp_path: Path) -> None:
 
     assert completed.returncode == 0, completed.stderr
     assert "ENGINE_READY (cloned)" in completed.stdout
+
+
+@pytest.mark.skipif(PWSH is None, reason="pwsh is required for the Windows bootstrap test")
+def test_powershell_bootstrap_rejects_a_relative_cache_path(tmp_path: Path) -> None:
+    script_path = tmp_path / "bootstrap.ps1"
+    script_path.write_text(_powershell_bootstrap(), encoding="utf-8")
+    env = dict(os.environ)
+    env["LOCALAPPDATA"] = "relative-cache"
+    env.pop("USERPROFILE", None)
+
+    completed = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(script_path)],
+        env=env,
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode == 18
+    assert "PROVISION_FAILED code=18:" in completed.stderr
+    assert "must be an absolute path" in completed.stderr
+    assert not (tmp_path / "relative-cache").exists()
+
+
+@pytest.mark.skipif(PWSH is None, reason="pwsh is required for the Windows bootstrap test")
+def test_powershell_bootstrap_requires_a_cache_location(tmp_path: Path) -> None:
+    script_path = tmp_path / "bootstrap.ps1"
+    script_path.write_text(_powershell_bootstrap(), encoding="utf-8")
+    env = dict(os.environ)
+    env.pop("LOCALAPPDATA", None)
+    env.pop("USERPROFILE", None)
+
+    completed = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(script_path)],
+        env=env,
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode == 18
+    assert "PROVISION_FAILED code=18:" in completed.stderr
+    assert "Cannot resolve a cache location" in completed.stderr
+    assert "unbound" not in completed.stderr.lower()
+
+
+@pytest.mark.skipif(PWSH is None, reason="pwsh is required for the Windows bootstrap test")
+def test_powershell_bootstrap_rejects_a_cache_inside_a_project_under_home(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    project = home / "project"
+    project.mkdir()
+    script_path = tmp_path / "bootstrap.ps1"
+    script_path.write_text(_powershell_bootstrap(), encoding="utf-8")
+    env = dict(os.environ)
+    env["LOCALAPPDATA"] = str(project / "cache-base")
+    env["USERPROFILE"] = str(home)
+    env["HOME"] = str(home)
+    env["AUDITOR_PYTHON"] = sys.executable
+
+    completed = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(script_path)],
+        env=env,
+        cwd=str(project),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode == 18
+    assert "PROVISION_FAILED code=18:" in completed.stderr
+    assert "inside the current working directory" in completed.stderr
+    assert not (project / "cache-base").exists()
+
+
+@pytest.mark.skipif(PWSH is None, reason="pwsh is required for the Windows bootstrap test")
+def test_powershell_preflight_reports_a_bundle_without_writing(tmp_path: Path) -> None:
+    bundle = _make_bundle(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    script_path = tmp_path / "bootstrap.ps1"
+    script_path.write_text(_powershell_bootstrap(), encoding="utf-8")
+    env = dict(os.environ)
+    env["LOCALAPPDATA"] = str(home / "localappdata")
+    env["AUDITOR_BUNDLE_DIR"] = str(bundle)
+    env["AUDITOR_PYTHON"] = sys.executable
+    env["AUDITOR_PREFLIGHT"] = "1"
+
+    completed = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(script_path)],
+        env=env,
+        cwd=str(project),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(completed.stdout)
+    assert payload["status"] == "ready"
+    assert payload["expected_failure_code"] is None
+    assert payload["bundle"]["valid"] is True
+    assert payload["network_required"] is False
+    assert not (home / "localappdata" / "python-desktop-release-auditor" / "engine.conf").exists()

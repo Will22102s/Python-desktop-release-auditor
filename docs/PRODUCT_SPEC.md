@@ -191,6 +191,9 @@ Primary audience: developers who **already have a working application** and need
 ### 5.3 Platform support
 
 - **Target:** Windows-first. V1 defines and tests Windows x64 as the primary target.
+  Validated release coverage is Windows targets only (ADR-0026); an unknown or explicitly
+  non-Windows target is audited for source and security evidence but is a target-coverage
+  gap and cannot reach `READY_FOR_MANUAL_VALIDATION`.
 - **Host:** Windows, Linux, and macOS. The engine must run on all three.
 - **Rule:** a check that requires Windows-only capability is `SKIPPED` with reason `CAPABILITY_UNAVAILABLE` on other hosts. It is never reported as `PASSED`.
 - **Cross-platform artifact inspection:** PE header parsing, file presence, manifest hashing, and development-artifact detection can run on any host. Authenticode chain/timestamp verification requires Windows APIs/SignTool.

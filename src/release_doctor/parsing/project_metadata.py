@@ -60,6 +60,16 @@ _KNOWN_PACKAGER_DEPENDENCIES = {
     "py2exe": "py2exe",
     "pyside6_deploy": "pyside6-deploy",
 }
+# Canonical setup.py imports and option keys used by packagers whose build
+# configuration is a setup.py script rather than a dedicated spec file.
+_SETUP_PACKAGER_IMPORTS = {
+    "cx_freeze": "cx_Freeze",
+    "py2exe": "py2exe",
+}
+_SETUP_PACKAGER_OPTIONS = {
+    "build_exe": "cx_Freeze",
+    "py2exe": "py2exe",
+}
 _MANAGER_PRIORITY = ("Poetry", "uv", "PDM", "Pipenv", "pip", "Setuptools")
 _OS_CLASSIFIERS = {
     "Operating System :: Microsoft :: Windows": "windows",
@@ -389,6 +399,8 @@ def load_project_metadata(root: Path, *, max_file_size: int = 5 * 1024 * 1024) -
         classifiers.extend(setup.classifiers)
         scripts.extend(setup.scripts)
         _extend_dependencies(dependencies, setup.dependencies)
+        for packager in setup.packagers:
+            add_packager(packager, "setup.py")
         add_manager("Setuptools", "setup.py")
 
     pipfile = root / "Pipfile"
@@ -598,6 +610,7 @@ class ParsedSetup:
     dependencies: tuple[DeclaredDependency, ...] = ()
     classifiers: tuple[str, ...] = ()
     scripts: tuple[ScriptEntry, ...] = ()
+    packagers: tuple[str, ...] = ()
 
 
 def _parse_setup_cfg(
@@ -679,6 +692,13 @@ def _parse_setup_py(
     classifiers: tuple[str, ...] = ()
     dependencies: list[DeclaredDependency] = []
     scripts: list[ScriptEntry] = []
+    packagers: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                _add_setup_packager(packagers, alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            _add_setup_packager(packagers, node.module)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -695,6 +715,12 @@ def _parse_setup_py(
                 python_requires = value
             elif keyword.arg == "classifiers" and isinstance(value, (list, tuple)):
                 classifiers = tuple(item for item in value if isinstance(item, str))
+            elif keyword.arg == "options" and isinstance(value, dict):
+                for option in value:
+                    if isinstance(option, str):
+                        packager = _SETUP_PACKAGER_OPTIONS.get(option.lower())
+                        if packager is not None:
+                            packagers.add(packager)
             elif keyword.arg == "install_requires" and isinstance(value, (list, tuple)):
                 for item in value:
                     if isinstance(item, str):
@@ -738,7 +764,15 @@ def _parse_setup_py(
         dependencies=tuple(dependencies),
         classifiers=classifiers,
         scripts=tuple(scripts),
+        packagers=tuple(sorted(packagers)),
     )
+
+
+def _add_setup_packager(packagers: set[str], module: str) -> None:
+    root = module.split(".", 1)[0].lower()
+    packager = _SETUP_PACKAGER_IMPORTS.get(root)
+    if packager is not None:
+        packagers.add(packager)
 
 
 def _parse_entry_point_line(line: str, *, kind: str, source: str) -> ScriptEntry | None:

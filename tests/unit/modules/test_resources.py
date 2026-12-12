@@ -64,6 +64,8 @@ def test_unlisted_pyinstaller_data_is_warning() -> None:
     assert findings[0].severity is Severity.HIGH
     assert findings[0].confidence is Confidence.MEDIUM
     assert findings[0].file == "main.py"
+    assert findings[0].title == ("Resource is not covered by statically visible PyInstaller datas")
+    assert "--add-data" in findings[0].description
     assert checks_by_id(result)["RES-003"].status is CheckStatus.WARNING
 
 

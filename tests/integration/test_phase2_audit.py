@@ -99,6 +99,41 @@ def test_unsupported_packager_is_coverage_gap() -> None:
     assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
 
 
+def test_setup_py_cx_freeze_is_detected_and_is_a_coverage_gap() -> None:
+    report = run_fixture("packager_cxfreeze_setup")
+    assert report.project.packager == "cx_Freeze"
+    assert not [finding for finding in report.findings if finding.rule_id == "PROJ-008"]
+    assert any(
+        skipped.check_id == "SYS-005" and skipped.reason.value == "UNSUPPORTED_PACKAGER"
+        for skipped in report.completeness.skipped_checks
+    )
+    assert report.completeness.status is CompletenessStatus.PARTIAL
+    jsonschema.validate(report.as_dict(), SCHEMA)
+
+
+def test_setup_py_py2exe_is_detected_and_is_a_coverage_gap() -> None:
+    report = run_fixture("packager_py2exe_setup")
+    assert report.project.packager == "py2exe"
+    assert not [finding for finding in report.findings if finding.rule_id == "PROJ-008"]
+    assert any(
+        skipped.check_id == "SYS-005" and skipped.reason.value == "UNSUPPORTED_PACKAGER"
+        for skipped in report.completeness.skipped_checks
+    )
+    assert report.completeness.status is CompletenessStatus.PARTIAL
+    jsonschema.validate(report.as_dict(), SCHEMA)
+
+
+def test_project_without_packager_still_reports_proj_008() -> None:
+    report = run_fixture("empty_project")
+    assert any(finding.rule_id == "PROJ-008" for finding in report.findings)
+
+
+def test_pyside6_essentials_has_no_dependency_false_positives() -> None:
+    report = run_fixture("pyside6_essentials")
+    assert not [finding for finding in report.findings if finding.rule_id in {"DEP-001", "DEP-002"}]
+    jsonschema.validate(report.as_dict(), SCHEMA)
+
+
 def test_malformed_metadata_is_partial_not_crash() -> None:
     report = run_fixture("malformed_pyproject")
     assert report.audit.engine_status is EngineStatus.PARTIAL
@@ -112,8 +147,12 @@ def test_malformed_metadata_is_partial_not_crash() -> None:
 def test_unknown_target_requires_review() -> None:
     report = run_fixture("healthy_pyside6", target=None)
     assert any(finding.rule_id == "PROJ-009" for finding in report.findings)
+    assert report.completeness.status is CompletenessStatus.PARTIAL
     assert report.readiness is not None
     assert report.readiness.status is ReadinessStatus.REVIEW_REQUIRED
+    assert any("target platform is unknown" in gap for gap in report.readiness.coverage_gaps)
+    assert report.policy is not None
+    assert report.policy.result.value == "FAIL"
 
 
 def test_phase2_results_are_deterministic() -> None:

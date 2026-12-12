@@ -1,8 +1,10 @@
 # Architecture — Python Desktop Release Auditor
 
-- **Status:** Phase 8 implemented (authoritative for technical structure)
-- **Version:** 0.4
-- **Date:** 2026-12-05
+- **Status:** Phase 8 implemented (authoritative for technical structure); V1.1 Phase 1 and
+  Phase 3 refinements applied
+- **Version:** 0.5
+- **Date:** 2026-12-05 (V1.1 Phase 1 note added 2026-12-09; V1.1 Phase 3 note added
+  2026-12-11)
 - **Related:** [PRODUCT_SPEC.md](PRODUCT_SPEC.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [SECURITY_MODEL.md](SECURITY_MODEL.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md)
 
 > Public identity: **Python Desktop Release Auditor**. The `doctor` CLI, `release_doctor`
@@ -132,6 +134,32 @@ Phase 2 adds the first production diagnostics:
 
 At the end of Phase 2 the production registry contained two modules. Phase 3 adds the
 `resources` module; Phase 6 adds the report writers.
+
+V1.1 Phase 1 refines the existing boundaries without adding a module or changing the
+registry. Dependency support distributions are split between the `DEP-001` provider map and
+the `DEP-002` support-family map; the `setup.py` parser adds bounded AST packager evidence
+for `cx_Freeze`/`py2exe`; and the artifact module validates the CPython runtime DLL by name,
+size, and PE header. See [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md) for semantics and
+[phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md) for the completion record.
+
+V1.1 Phase 3 keeps the no-follow artifact boundary and makes partial inventories usable.
+`parsing/artifact.py` exposes the skipped entries and scan errors separately from a fatal
+root error, and the artifact and security modules evaluate visible regular files while
+turning absence-based conclusions into `SKIPPED`/`CAPABILITY_UNAVAILABLE`. A benign
+symlink no longer raises `SYS-003`; genuine read errors and exhausted scan limits still do.
+The artifact module no longer aborts on a non-fatal incomplete inventory, and the security
+module restricts `SEC-006`–`SEC-010` to a positively identified visible main executable.
+Readiness and policy are unchanged: a partial audit stays `PARTIAL`/`REVIEW_REQUIRED` and
+the default policy fails. See
+[ADR-0025](adr/ADR-0025-coverage-aware-artifact-inspection.md) and
+[DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md) §5.5.2 and §5.7.1.
+
+V1.1 Phase 4 makes target coverage part of the same claim. `platform/targets.py` owns the
+validated-coverage set (Windows) and the gap reason; `engine/runner.py` marks completeness
+`PARTIAL` and forwards the reason to `engine/readiness.py`; the fingerprint module emits
+`PROJ-012` for a known non-Windows target; an unknown target keeps `PROJ-009`. Windows
+behavior and rule-level `NOT_APPLICABLE` are unchanged. See
+[ADR-0026](adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy.md).
 
 #### Fingerprinting subsystem
 
@@ -855,6 +883,11 @@ Evaluation order:
 
 `readiness` and `policy.result` are independent. A report can be `REVIEW_REQUIRED` while policy passes at `--fail-on critical`, but it can never be `READY` if coverage is incomplete.
 
+Target coverage is part of completeness: an unknown, Linux, or macOS target makes the audit
+`PARTIAL` and readiness at most `REVIEW_REQUIRED`, so the default policy fails
+([ADR-0026](adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy.md)). Rule-level
+`NOT_APPLICABLE` behavior is unchanged.
+
 ### Exit codes (authoritative)
 
 | Code | Meaning |
@@ -879,6 +912,10 @@ A **capability** is a host feature a check needs. A **target** is what the relea
 - Each rule declares `required_capabilities`.
 - If a capability is absent, the check is `SKIPPED` with `skip_reason="CAPABILITY_UNAVAILABLE"` and a human-readable `detail`.
 - A skipped required check affects readiness and CI policy; it never becomes `PASSED`.
+- A rule whose applicability excludes the selected target is `NOT_APPLICABLE`. That is
+  rule-level behavior, not a coverage gap. At the audit level, a target with no validated
+  release coverage (unknown, Linux, or macOS) is a coverage gap
+  ([ADR-0026](adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy.md)).
 
 Initial capability vocabulary:
 

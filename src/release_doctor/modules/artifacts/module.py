@@ -7,6 +7,7 @@ launches the executable, imports packaged modules, or extracts archives.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
@@ -98,6 +99,10 @@ _DEVELOPMENT_FILES = frozenset(
 )
 _LARGE_FILE_BYTES = 200 * 1024 * 1024
 _MAX_PER_RULE = 20
+# Canonical CPython Windows runtime DLL names: python3.dll (stable ABI
+# forwarder), python311.dll/python312.dll/..., and debug variants such as
+# python311_d.dll. Unrelated names such as pythoncom.dll are not the runtime.
+_RUNTIME_DLL_PATTERN = re.compile(r"^python3\d*(?:_d)?\.dll$", re.IGNORECASE)
 
 
 class ArtifactsModule:
@@ -120,7 +125,7 @@ class ArtifactsModule:
             max_depth=context.limits.max_depth,
             max_total_bytes=context.limits.max_total_bytes,
         )
-        if inventory.error is not None or not inventory.complete:
+        if inventory.error is not None:
             return _artifact_error_module(self._catalog, inventory)
 
         specs = tuple(
@@ -135,7 +140,11 @@ class ArtifactsModule:
         checks: list[CheckResult] = []
         errors: list[ModuleError] = []
 
-        def add(rule_id: str, values: list[Finding], passed: str) -> None:
+        if inventory.scan_errors:
+            _record_scan_errors(self._catalog, inventory, checks, findings, errors)
+
+        def add_evidence(rule_id: str, values: list[Finding], passed: str) -> None:
+            """Report a conclusion drawn from visible regular files."""
             findings.extend(values)
             checks.append(
                 check_for_findings(
@@ -147,49 +156,82 @@ class ArtifactsModule:
                 )
             )
 
+        def add_absence(rule_id: str, values: list[Finding], passed: str) -> None:
+            """Report a finding, or an absence conclusion only on a complete inventory."""
+            findings.extend(values)
+            if values or inventory.complete:
+                checks.append(
+                    check_for_findings(
+                        self._catalog,
+                        rule_id,
+                        module_id=_MODULE_ID,
+                        findings=tuple(values),
+                        passed_detail=passed,
+                    )
+                )
+            else:
+                checks.append(_skipped_absence(self._catalog, rule_id, inventory))
+
         # ART-001: expected executable.
+        executables = inventory.executables()
         art_001: list[Finding] = []
         if expected is not None and main is None:
-            art_001.append(
-                _finding(
-                    self._catalog,
-                    "ART-001",
-                    status=FindingStatus.FAILED,
-                    severity=Severity.CRITICAL,
-                    confidence=Confidence.HIGH,
-                    evidence=(
-                        Evidence(
-                            kind="EXPECTED_EXECUTABLE",
-                            summary=(
-                                f"Expected executable {expected!r} was not found in the "
-                                "release directory."
+            if inventory.complete:
+                art_001.append(
+                    _finding(
+                        self._catalog,
+                        "ART-001",
+                        status=FindingStatus.FAILED,
+                        severity=Severity.CRITICAL,
+                        confidence=Confidence.HIGH,
+                        evidence=(
+                            Evidence(
+                                kind="EXPECTED_EXECUTABLE",
+                                summary=(
+                                    f"Expected executable {expected!r} was not found in the "
+                                    "release directory."
+                                ),
                             ),
                         ),
-                    ),
-                    description=(
-                        f"The release directory does not contain the expected executable "
-                        f"{expected!r}."
-                    ),
-                )
-            )
-        elif expected is None and not inventory.executables():
-            art_001.append(
-                _finding(
-                    self._catalog,
-                    "ART-001",
-                    status=FindingStatus.FAILED,
-                    severity=Severity.CRITICAL,
-                    confidence=Confidence.HIGH,
-                    evidence=(
-                        Evidence(
-                            kind="EXPECTED_EXECUTABLE",
-                            summary="No executable file was found in the release directory.",
+                        description=(
+                            f"The release directory does not contain the expected executable "
+                            f"{expected!r}."
                         ),
-                    ),
-                    description="The release directory contains no executable file.",
+                    )
                 )
-            )
-        if expected is None and len(inventory.executables()) > 1:
+                add_evidence(
+                    "ART-001",
+                    art_001,
+                    "The expected executable is present in the release directory.",
+                )
+            else:
+                checks.append(_skipped_absence(self._catalog, "ART-001", inventory))
+        elif expected is None and not executables:
+            if inventory.complete:
+                art_001.append(
+                    _finding(
+                        self._catalog,
+                        "ART-001",
+                        status=FindingStatus.FAILED,
+                        severity=Severity.CRITICAL,
+                        confidence=Confidence.HIGH,
+                        evidence=(
+                            Evidence(
+                                kind="EXPECTED_EXECUTABLE",
+                                summary=("No executable file was found in the release directory."),
+                            ),
+                        ),
+                        description="The release directory contains no executable file.",
+                    )
+                )
+                add_evidence(
+                    "ART-001",
+                    art_001,
+                    "The expected executable is present in the release directory.",
+                )
+            else:
+                checks.append(_skipped_absence(self._catalog, "ART-001", inventory))
+        elif expected is None and len(executables) > 1:
             checks.append(
                 make_check(
                     self._catalog,
@@ -204,7 +246,7 @@ class ArtifactsModule:
                 )
             )
         else:
-            add(
+            add_evidence(
                 "ART-001",
                 art_001,
                 "The expected executable is present in the release directory.",
@@ -214,9 +256,10 @@ class ArtifactsModule:
         art_002: list[Finding] = []
         if main is None:
             checks.append(
-                _not_applicable(
+                _main_unavailable(
                     self._catalog,
                     "ART-002",
+                    inventory,
                     "No main executable is available for architecture inspection.",
                 )
             )
@@ -260,7 +303,7 @@ class ArtifactsModule:
                     ),
                 )
             )
-            add("ART-002", art_002, "The executable architecture matches the target.")
+            add_evidence("ART-002", art_002, "The executable architecture matches the target.")
         elif pe_info.error is not None:
             errors.append(
                 ModuleError(
@@ -279,7 +322,7 @@ class ArtifactsModule:
                 )
             )
         elif pe_info.machine_name == context.target.arch:
-            add(
+            add_evidence(
                 "ART-002",
                 art_002,
                 f"Executable architecture {pe_info.machine_name} matches the target.",
@@ -309,14 +352,15 @@ class ArtifactsModule:
                     ),
                 )
             )
-            add("ART-002", art_002, "The executable architecture matches the target.")
+            add_evidence("ART-002", art_002, "The executable architecture matches the target.")
 
         # ART-003: runtime DLL for one-folder Windows builds.
         if main is None:
             checks.append(
-                _not_applicable(
+                _main_unavailable(
                     self._catalog,
                     "ART-003",
+                    inventory,
                     "No main executable is available for runtime-library inspection.",
                 )
             )
@@ -362,31 +406,42 @@ class ArtifactsModule:
                     )
                 )
             else:
-                art_003: list[Finding] = []
-                if not _has_python_runtime_dll(inventory):
-                    art_003.append(
-                        _finding(
-                            self._catalog,
-                            "ART-003",
-                            status=FindingStatus.WARNING,
-                            severity=Severity.HIGH,
-                            confidence=Confidence.MEDIUM,
-                            evidence=(
-                                Evidence(
-                                    kind="RUNTIME_DLL",
-                                    summary=(
-                                        "No python3*.dll or python*.dll was found in the "
-                                        "one-folder artifact."
+                if _valid_python_runtime_dlls(inventory):
+                    add_evidence(
+                        "ART-003",
+                        [],
+                        "A Python runtime DLL is present in the artifact.",
+                    )
+                else:
+                    art_003: list[Finding] = []
+                    # A visible invalid candidate is positive evidence. With no visible
+                    # candidate at all, a partial inventory cannot claim the DLL is absent.
+                    if _runtime_dll_candidates(inventory) or inventory.complete:
+                        art_003.append(
+                            _finding(
+                                self._catalog,
+                                "ART-003",
+                                status=FindingStatus.WARNING,
+                                severity=Severity.HIGH,
+                                confidence=Confidence.MEDIUM,
+                                evidence=(
+                                    Evidence(
+                                        kind="RUNTIME_DLL",
+                                        summary=_runtime_dll_summary(inventory),
                                     ),
                                 ),
-                            ),
-                            description=(
-                                "A one-folder PyInstaller artifact normally contains the "
-                                "Python runtime DLL."
-                            ),
+                                description=(
+                                    "A one-folder PyInstaller artifact normally contains a "
+                                    "nonzero, parseable CPython runtime DLL such as "
+                                    "python3.dll or python311.dll."
+                                ),
+                            )
                         )
+                    add_absence(
+                        "ART-003",
+                        art_003,
+                        "A Python runtime DLL is present in the artifact.",
                     )
-                add("ART-003", art_003, "A Python runtime DLL is present in the artifact.")
 
         # ART-004: development artifacts.
         development = _development_artifacts(inventory)
@@ -408,29 +463,42 @@ class ArtifactsModule:
             )
             for path, reason in development[:_MAX_PER_RULE]
         ]
-        add("ART-004", art_004, "No development artifacts were found in the release directory.")
+        add_absence(
+            "ART-004",
+            art_004,
+            "No development artifacts were found in the release directory.",
+        )
 
-        # ART-005: empty directories.
-        empty = empty_directories(inventory)
-        art_005 = [
-            _finding(
-                self._catalog,
-                "ART-005",
-                status=FindingStatus.INFO,
-                severity=Severity.INFO,
-                confidence=Confidence.HIGH,
-                evidence=(
-                    Evidence(
-                        kind="EMPTY_DIRECTORY",
-                        summary=f"{directory} contains no files.",
+        # ART-005: empty directories. A skipped entry can make a directory look
+        # empty, so this check requires a complete inventory even for positive INFO
+        # findings.
+        if not inventory.complete:
+            checks.append(_skipped_absence(self._catalog, "ART-005", inventory))
+        else:
+            empty = empty_directories(inventory)
+            art_005 = [
+                _finding(
+                    self._catalog,
+                    "ART-005",
+                    status=FindingStatus.INFO,
+                    severity=Severity.INFO,
+                    confidence=Confidence.HIGH,
+                    evidence=(
+                        Evidence(
+                            kind="EMPTY_DIRECTORY",
+                            summary=f"{directory} contains no files.",
+                        ),
                     ),
-                ),
-                file=directory,
-                description=f"Empty directory {directory!r} is present in the release directory.",
+                    file=directory,
+                    description=(
+                        f"Empty directory {directory!r} is present in the release directory."
+                    ),
+                )
+                for directory in empty[:_MAX_PER_RULE]
+            ]
+            add_absence(
+                "ART-005", art_005, "No empty directories were found in the release directory."
             )
-            for directory in empty[:_MAX_PER_RULE]
-        ]
-        add("ART-005", art_005, "No empty directories were found in the release directory.")
 
         # ART-006: unexpectedly large files.
         large = [item for item in inventory.files if item.size > _LARGE_FILE_BYTES]
@@ -454,14 +522,15 @@ class ArtifactsModule:
             )
             for item in large[:_MAX_PER_RULE]
         ]
-        add("ART-006", art_006, "No unexpectedly large files were found.")
+        add_absence("ART-006", art_006, "No unexpectedly large files were found.")
 
         # ART-007: Windows executable version metadata.
         if main is None:
             checks.append(
-                _not_applicable(
+                _main_unavailable(
                     self._catalog,
                     "ART-007",
+                    inventory,
                     "No main executable is available for version-metadata inspection.",
                 )
             )
@@ -539,14 +608,15 @@ class ArtifactsModule:
                         ),
                     )
                 )
-            add("ART-007", art_007, "Executable version metadata is present.")
+            add_evidence("ART-007", art_007, "Executable version metadata is present.")
 
         # ART-008: top-level layout.
         if main is None:
             checks.append(
-                _not_applicable(
+                _main_unavailable(
                     self._catalog,
                     "ART-008",
+                    inventory,
                     "No main executable is available for layout inspection.",
                 )
             )
@@ -606,7 +676,7 @@ class ArtifactsModule:
                         ),
                     )
                 )
-            add("ART-008", art_008, "The release directory layout is expected.")
+            add_absence("ART-008", art_008, "The release directory layout is expected.")
 
         notes = set(inventory.warnings)
         if (
@@ -661,13 +731,39 @@ def _effective_mode(context: DiagnosticContext, specs: tuple[SpecInfo, ...]) -> 
     return context.profile.packager_mode or PackagerMode.UNKNOWN
 
 
-def _has_python_runtime_dll(inventory: ArtifactInventory) -> bool:
-    return any(
-        item.suffix == ".dll"
-        and item.name.lower().startswith("python")
-        and item.name.lower().endswith(".dll")
-        for item in inventory.files
+def _runtime_dll_candidates(inventory: ArtifactInventory) -> tuple[ArtifactFile, ...]:
+    return tuple(item for item in inventory.files if _RUNTIME_DLL_PATTERN.fullmatch(item.name))
+
+
+def _runtime_dll_rejection(inventory: ArtifactInventory, item: ArtifactFile) -> str | None:
+    if item.size <= 0:
+        return "zero-byte file"
+    info = parse_pe(inventory.root / PurePosixPath(item.path))
+    if not info.is_pe:
+        return "not a PE file"
+    if info.error:
+        return "malformed PE header"
+    if not info.is_dll:
+        return "not a PE DLL"
+    return None
+
+
+def _valid_python_runtime_dlls(inventory: ArtifactInventory) -> tuple[ArtifactFile, ...]:
+    return tuple(
+        item
+        for item in _runtime_dll_candidates(inventory)
+        if _runtime_dll_rejection(inventory, item) is None
     )
+
+
+def _runtime_dll_summary(inventory: ArtifactInventory) -> str:
+    candidates = _runtime_dll_candidates(inventory)
+    if not candidates:
+        return "No python3.dll or python3<version>.dll was found in the one-folder artifact."
+    details = "; ".join(
+        f"{item.name} ({_runtime_dll_rejection(inventory, item)})" for item in candidates[:5]
+    )
+    return f"No valid Python runtime DLL was found: {details}."
 
 
 def _development_artifacts(inventory: ArtifactInventory) -> list[tuple[str, str]]:
@@ -732,6 +828,77 @@ def _not_applicable(catalog: RuleCatalog, rule_id: str, detail: str) -> CheckRes
         status=CheckStatus.NOT_APPLICABLE,
         detail=detail,
     )
+
+
+def _skipped_absence(
+    catalog: RuleCatalog,
+    rule_id: str,
+    inventory: ArtifactInventory,
+) -> CheckResult:
+    """A partial inventory cannot prove that a visible finding is absent."""
+    reason = inventory.incomplete_reason or "the artifact inventory is incomplete"
+    return make_check(
+        catalog,
+        rule_id,
+        module_id=_MODULE_ID,
+        status=CheckStatus.SKIPPED,
+        skip_reason=SkipReason.CAPABILITY_UNAVAILABLE,
+        detail=(
+            f"The artifact inventory is incomplete ({reason}); a clean result or absence "
+            "cannot be proven."
+        ),
+    )
+
+
+def _main_unavailable(
+    catalog: RuleCatalog,
+    rule_id: str,
+    inventory: ArtifactInventory,
+    complete_detail: str,
+) -> CheckResult:
+    if inventory.complete:
+        return _not_applicable(catalog, rule_id, complete_detail)
+    return _skipped_absence(catalog, rule_id, inventory)
+
+
+def _record_scan_errors(
+    catalog: RuleCatalog,
+    inventory: ArtifactInventory,
+    checks: list[CheckResult],
+    findings: list[Finding],
+    errors: list[ModuleError],
+) -> None:
+    """Keep the existing SYS-003/ERROR treatment for genuine scan failures/limits."""
+    message = "; ".join(inventory.scan_errors)
+    findings.append(
+        _finding(
+            catalog,
+            "SYS-003",
+            status=FindingStatus.ERROR,
+            severity=Severity.MEDIUM,
+            confidence=Confidence.HIGH,
+            evidence=(
+                Evidence(
+                    kind="ARTIFACT_SCAN",
+                    summary=message,
+                ),
+            ),
+            description=(
+                "The release artifact could not be inspected completely, so artifact "
+                "coverage is incomplete."
+            ),
+        )
+    )
+    checks.append(
+        make_check(
+            catalog,
+            "SYS-003",
+            module_id=_MODULE_ID,
+            status=CheckStatus.ERROR,
+            detail=message,
+        )
+    )
+    errors.append(ModuleError(code="SYS-003", message=message, module_id=_MODULE_ID))
 
 
 def _skipped_module(catalog: RuleCatalog, detail: str) -> ModuleResult:

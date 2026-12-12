@@ -244,6 +244,24 @@ def build_default_catalog() -> RuleCatalog:
     )
     catalog.register(
         RuleDefinition(
+            rule_id="PROJ-012",
+            module_id="fingerprint",
+            category=Category.PROJECT,
+            title="Target is outside validated release coverage",
+            description=(
+                "The selected or inferred target operating system has no validated "
+                "artifact, framework, or signature coverage in this release."
+            ),
+            default_severity=Severity.HIGH,
+            default_confidence=Confidence.HIGH,
+            remediation=(
+                "Audit a supported target (for example windows-x64) before a release "
+                "decision; treat this report as source-level evidence only."
+            ),
+        )
+    )
+    catalog.register(
+        RuleDefinition(
             rule_id="DEP-001",
             module_id="dependencies",
             category=Category.DEPENDENCIES,
@@ -429,16 +447,20 @@ def build_default_catalog() -> RuleCatalog:
             rule_id="RES-003",
             module_id="resources",
             category=Category.RESOURCES,
-            title="Resource is not included in PyInstaller data configuration",
+            title="Resource is not covered by statically visible PyInstaller datas",
             description=(
-                "A resource referenced by first-party source is not covered by a statically "
-                "inspectable PyInstaller datas declaration."
+                "A resource referenced by first-party source was not found in a "
+                "statically inspectable PyInstaller spec datas declaration. The audit "
+                "does not interpret --add-data arguments, build scripts, or "
+                "environment-driven build commands, so this is a coverage limitation, "
+                "not proof that the resource is absent from the final build."
             ),
             default_severity=Severity.HIGH,
             default_confidence=Confidence.MEDIUM,
             remediation=(
-                "Add the resource to datas or verify that a custom hook or collection call "
-                "includes it in the packaged application."
+                "Add the resource to datas, verify the build command or build script that "
+                "adds it, or confirm that a custom hook or collection call includes it in "
+                "the packaged application."
             ),
             references=("https://pyinstaller.org/en/stable/spec-files.html",),
         )

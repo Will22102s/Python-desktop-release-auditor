@@ -40,6 +40,29 @@ def test_nuitka_packager_detection() -> None:
     assert "Nuitka" in metadata.packagers
 
 
+def test_setup_py_cx_freeze_packager_detection() -> None:
+    metadata = load_project_metadata(FIXTURES / "packager_cxfreeze_setup")
+    assert "cx_Freeze" in metadata.packagers
+    assert ("cx_Freeze", "setup.py") in metadata.packager_sources
+
+
+def test_setup_py_py2exe_packager_detection() -> None:
+    metadata = load_project_metadata(FIXTURES / "packager_py2exe_setup")
+    assert "py2exe" in metadata.packagers
+    assert ("py2exe", "setup.py") in metadata.packager_sources
+
+
+def test_setup_py_packager_names_in_text_are_not_detected(tmp_path: Path) -> None:
+    (tmp_path / "setup.py").write_text(
+        "from setuptools import setup\n"
+        "# import py2exe and cx_Freeze in a comment is not packaging evidence\n"
+        "setup(name='PlainApp', description='py2exe cx_Freeze mention')\n",
+        encoding="utf-8",
+    )
+    metadata = load_project_metadata(tmp_path)
+    assert metadata.packagers == ()
+
+
 def test_malformed_pyproject_raises() -> None:
     with pytest.raises(ProjectMetadataError):
         load_project_metadata(FIXTURES / "malformed_pyproject")

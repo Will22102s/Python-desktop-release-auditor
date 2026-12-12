@@ -32,6 +32,8 @@
 | Product identity | Public name is Python Desktop Release Auditor; distribution, CLI, import package, config/report filenames, rule IDs, and schema contract remain stable | [[adr/ADR-0022-product-rebranding-and-stable-identifiers|0022]] |
 | Licensing | MIT License; root `LICENSE` is authoritative; package metadata and docs agree | [[adr/ADR-0023-adopt-the-mit-license|0023]] |
 | Skill provisioning | Standalone `SKILL.md` fetches a verified immutable full commit SHA into a per-revision user cache and runs the launcher; Bash and PowerShell; bundle is canonical and byte-checked | [[adr/ADR-0024-skill-self-provisioning|0024]] |
+| Artifact coverage | No-follow inventory stays mandatory; partial inventories evaluate positive evidence, skip absence-based conclusions, and remain `PARTIAL`/`REVIEW_REQUIRED`; schema `1.0` unchanged | [[adr/ADR-0025-coverage-aware-artifact-inspection|0025]] |
+| Target coverage & policy | Unknown, Linux, and macOS targets are audit-level coverage gaps: `PARTIAL`, `REVIEW_REQUIRED`, default policy FAIL/exit `1`, `--allow-incomplete` may pass but never READY; `PROJ-012` for known non-Windows targets; rule-level `NOT_APPLICABLE` unchanged | [[adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy|0026]] |
 
 ## How to add a decision
 

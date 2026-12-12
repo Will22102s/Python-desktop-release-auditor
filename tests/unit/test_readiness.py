@@ -187,3 +187,28 @@ def test_partial_completeness_prevents_ready() -> None:
         modules_executed=1,
     )
     assert readiness.status is ReadinessStatus.REVIEW_REQUIRED
+
+
+def test_target_coverage_gap_is_visible_and_prevents_ready() -> None:
+    reason = "target linux-x64 is outside validated release coverage (Windows targets only)"
+    readiness = evaluate_readiness(
+        findings=(),
+        checks=(passed_check(),),
+        completeness=complete(),
+        modules_executed=1,
+        target_coverage_gap=reason,
+    )
+    assert readiness.status is ReadinessStatus.REVIEW_REQUIRED
+    assert reason in readiness.coverage_gaps
+
+
+def test_windows_target_has_no_target_coverage_gap() -> None:
+    readiness = evaluate_readiness(
+        findings=(),
+        checks=(passed_check(),),
+        completeness=complete(),
+        modules_executed=1,
+        target_coverage_gap=None,
+    )
+    assert readiness.status is ReadinessStatus.READY_FOR_MANUAL_VALIDATION
+    assert not any("validated release coverage" in gap for gap in readiness.coverage_gaps)

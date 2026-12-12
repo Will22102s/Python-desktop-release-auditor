@@ -397,7 +397,9 @@ def _pyinstaller_data_findings(
                 location=_location(first),
                 description=(
                     f"Resource {path!r} is referenced by source but is not covered by a "
-                    "statically inspectable PyInstaller datas declaration."
+                    "statically inspectable PyInstaller datas declaration. The audit does "
+                    "not interpret --add-data arguments, build scripts, or environment-driven "
+                    "build commands, so the resource can still be present in the final build."
                     + (
                         " The spec contains unresolved or collection expressions, so "
                         "coverage is uncertain."

@@ -1,12 +1,21 @@
 # Phase Roadmap — Python Desktop Release Auditor
 
-- **Status:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1)
-- **Version:** 0.5
-- **Date:** 2026-12-05
+- **Status:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1); V1.1 Phase 0 planning,
+  Phases 1–4 complete
+- **Version:** 0.6
+- **Date:** 2026-12-05 (V1.1 planning note added 2026-12-08; Phase 1 record 2026-12-09;
+  Phase 2 record 2026-12-10; Phase 3 record 2026-12-11; Phase 4 record 2026-12-12)
 - **Related:** [PRODUCT_SPEC.md](PRODUCT_SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [TEST_STRATEGY.md](TEST_STRATEGY.md)
 
 > This document is the authoritative source for **phase order, scope boundaries, deliverables, and acceptance criteria**.
 > A phase may not begin until its dependencies' acceptance criteria are met and documented.
+
+> **V1.1 remediation:** The evidence-based V1.1 Phase 0 plan and the Phase 1/Phase 2/Phase 3/
+> Phase 4 completion records are in [phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md). Phase 1
+> correctness fixes, Phase 2 provisioning hardening, Phase 3 coverage-aware artifact
+> inspection, and Phase 4 target coverage/policy are implemented. The plan does
+> not change the V1 phase order or authorize Phase 7 runtime execution. Use its acceptance
+> criteria alongside this roadmap.
 
 > **Knowledge infrastructure:** `AGENTS.md`, the Obsidian vault navigation, and the
 > project-scope Graphify integration were verified on 2026-12-01 and strengthened on

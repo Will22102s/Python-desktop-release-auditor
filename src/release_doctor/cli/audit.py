@@ -303,6 +303,10 @@ def _print_report(
     print()
     readiness = "NOT EVALUATED" if report.readiness is None else report.readiness.status.value
     print(f"Project release readiness: {readiness}")
+    if report.readiness is not None and report.readiness.coverage_gaps:
+        print("Coverage gaps:")
+        for gap in report.readiness.coverage_gaps:
+            print(f"  - {gap}")
     policy = "NOT EVALUATED" if report.policy is None else report.policy.result.value
     print(f"Release policy: {policy}")
     print(f"CI mode: {'enabled' if report.ci.enabled else 'disabled'}")

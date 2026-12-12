@@ -1,8 +1,9 @@
 # Test Strategy — Python Desktop Release Auditor
 
-- **Status:** Phase 8 implemented (authoritative for testing)
+- **Status:** Phase 8 implemented (authoritative for testing); V1.1 Phase 3 partial-inventory
+  cases added
 - **Version:** 0.5
-- **Date:** 2026-12-05
+- **Date:** 2026-12-05 (V1.1 Phase 3 cases added 2026-12-11)
 - **Related:** [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [SECURITY_MODEL.md](SECURITY_MODEL.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md)
 
 > This document defines how the product proves that its findings are correct, deterministic, and safe.
@@ -203,6 +204,22 @@ Artifact fixtures:
 The synthetic certificate table is not a cryptographically valid signature. Tests inject a
 `SignatureVerifier` to exercise valid, invalid, expired, untimestamped, and signer-mismatch
 states. The production path uses `signtool verify` only when `SIGNTOOL` is available.
+
+### 3.2.5 V1.1 Phase 1 correctness fixtures
+
+| Fixture | Purpose | Expected |
+|---|---|---|
+| `pyside6_essentials` | `PySide6-Essentials` provides the `PySide6` import | No `DEP-001`/`DEP-002`; schema-valid JSON |
+| `pyqt6_support_full` | `PyQt6`, `PyQt6-Qt6`, and `PyQt6-sip` declared and imported | No `DEP-001`/`DEP-002` for the support packages |
+| `pyqt6_support_only` | Only the support packages declared; `PyQt6` imported | `DEP-001` remains for the missing binding |
+| `unused_qt_support` | Support packages declared; `PyQt6` not used | Two distinct `DEP-002` findings |
+| `packager_cxfreeze_setup` | Canonical `cx_Freeze` `setup.py` | `cx_Freeze` detected; `SYS-005`/`UNSUPPORTED_PACKAGER`; no `PROJ-008`; incomplete audit |
+| `packager_py2exe_setup` | Canonical `py2exe` `setup.py` | `py2exe` detected; same coverage-gap behavior |
+
+`ART-003` uses generated PE fixtures in unit tests: valid `python311.dll`/`python3.dll`,
+zero-byte and malformed `python311.dll`, unrelated `pythoncom.dll`, no DLL, and one-file mode.
+The `empty_project` fixture is the `PROJ-008` control. `unlisted_pyinstaller_data` asserts
+the `RES-003` static-scope title, description, and finding.
 
 ### 3.3 Fixture contract
 
@@ -633,9 +650,37 @@ gate or a prediction for a specific codebase.
 - Clean install from a fresh virtual environment, `python -m build`, and `twine check` pass.
 - Performance pass recorded in the internal Phase 8 record.
 
-### Post-V1 maintenance (2026-12-06)
+### Post-V1 maintenance (2026-12-06; V1.1 Phase 1 2026-12-09; Phase 2 2026-12-10)
 - Skill provisioning and engine regression tests added (INST-002/INST-004, DEP-006,
   `summary.failed_modules`).
-- Current local Linux result: `626 passed, 1 skipped` (`pwsh` absent), 92% coverage
-  (6784 statements, 574 missed), Ruff check/format clean, Mypy clean (69 source files),
-  security invariants clean.
+- V1.1 Phase 1 added fixtures and tests for dependency support distributions, strict
+  `ART-003` runtime DLL validation, and `cx_Freeze`/`py2exe` `setup.py` detection.
+- V1.1 Phase 2 extended `tests/integration/test_skill_bootstrap.py` with POSIX cache
+  resolution (unset/empty/relative `HOME` and `XDG_CACHE_HOME`, custom absolute cache,
+  cache-inside-project including a project under home, non-directory cache entry,
+  unwritable parent), `code=11` candidate diagnostics, `AUDITOR_PYTHON` rejection, blocked
+  and valid `AUDITOR_PREFLIGHT=1`, and skipped-without-`pwsh` PowerShell cache/preflight
+  counterparts. The bundle build/verification tests remain in
+  `tests/integration/test_release_packaging.py`.
+- V1.1 Phase 3 extended `tests/unit/parsing/test_artifact.py`,
+  `tests/unit/modules/test_artifacts.py`, `tests/unit/modules/test_security.py`,
+  `tests/unit/modules/test_framework.py`, and `tests/integration/test_phase4_audit.py`
+  with coverage-aware partial-inventory cases: symlinked file, symlinked directory,
+  expected-executable symlink, external symlink target, visible wrong-architecture and
+  unsigned executables, visible secret/database/debug evidence, invalid runtime DLL,
+  nested layout, empty-directory suppression, missing plugin, max-file and max-total-byte
+  limits, and a clean complete artifact. `tests/security/test_no_execution.py` proves an
+  external symlink target is never read.
+- Current local Linux result: `696 passed, 5 skipped` (the five PowerShell execution tests;
+  `pwsh` absent), 92% coverage (6930 statements, 578 missed), Ruff check/format clean, Mypy
+  clean (69 source files), security invariants clean. V1.1 Phase 1 correctness fixes,
+  Phase 2 provisioning hardening, Phase 3 coverage-aware artifact inspection, and Phase 4
+  target coverage/policy are included.
+- V1.1 Phase 4 added `tests/integration/test_phase4_target_policy.py` plus updates to
+  `tests/unit/test_engine.py`, `tests/unit/test_readiness.py`,
+  `tests/unit/modules/test_fingerprint_extended.py`, and
+  `tests/integration/test_phase2_audit.py`: explicit Windows, explicit non-Windows,
+  unknown/unsupported targets, missing/malformed target info,
+  completeness/readiness/policy/exit-code consistency, unchanged Windows behavior,
+  `--allow-incomplete` policy-only effect, and JSON schema validity (positive and negative).
+  Fixture: `tests/fixtures/projects/linux_classifier/`.

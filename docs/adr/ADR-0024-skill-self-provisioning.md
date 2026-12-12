@@ -49,10 +49,15 @@ those gaps.
    trusted repository is
    `https://github.com/Will22102s/Python-desktop-release-auditor.git`; no user-supplied,
    inspected-project-supplied, fork, or mirror URL is accepted.
-6. The cache lives outside the inspected project:
-   `${XDG_CACHE_HOME:-$HOME/.cache}/python-desktop-release-auditor` on POSIX and
-   `%LOCALAPPDATA%\python-desktop-release-auditor` on Windows. Each revision has its own
-   checkout under `repos/<full-sha>`, so a future pin cannot overwrite an existing one.
+6. The cache lives outside the inspected project and is resolved before anything is
+   written. POSIX uses an absolute `XDG_CACHE_HOME` when set, otherwise an absolute `HOME`
+   plus `.cache`, then appends `python-desktop-release-auditor`. Windows uses an absolute
+   `LOCALAPPDATA`, otherwise an absolute `USERPROFILE` plus `AppData\Local`, then appends
+   `python-desktop-release-auditor`. Empty variables are treated as unset; relative,
+   control-character, non-directory, project-local, or unwritable locations are refused
+   with `PROVISION_FAILED code=18`. The cache is never resolved against the current working
+   directory. Each revision has its own checkout under `repos/<full-sha>`, so a future pin
+   cannot overwrite an existing one.
 7. A pinned cache checkout is valid only when all of the following hold: it is a Git
    checkout, `HEAD` equals the pinned full SHA, `origin` is the fixed URL (with or without
    `.git`), `scripts/doctor.py`, `src/release_doctor/cli/app.py`, and `pyproject.toml`
@@ -86,15 +91,16 @@ those gaps.
     and, for a bundle, the verifier SHA-256 in `engine.conf`. Every audit calls the runner
     by full path and the runner re-verifies the engine before executing the launcher. Shell
     variables are never assumed to survive between agent tool calls.
-13. Provisioning failures use `PROVISION_FAILED` with exit codes `10`–`17`. Runner failures
-    use `ENGINE_INVALID` with exit code `20`. Git failures are classified as `DNS`,
-    `TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`, `REVISION_NOT_FOUND`, or `UNKNOWN`, and
-    only one sanitized line is reported. Home directories are replaced with `~`, URL
-    credentials are masked, authorization values and token/password/secret assignments are
-    redacted, known token shapes are removed, control characters are stripped, and the line
-    is truncated. If sanitization fails, the detail is empty and only the classification is
-    reported; raw Git output is never printed. A network failure is never reported as an
-    audit result.
+13. Provisioning failures use `PROVISION_FAILED` with exit codes `10`–`18`. Runner failures
+    use `ENGINE_INVALID` with exit code `20`. `code=18` means the cache location could not be
+    resolved or validated; codes `10`–`17` keep their existing meanings. Git failures are
+    classified as `DNS`, `TIMEOUT`, `TLS`, `AUTH`, `REPO_UNAVAILABLE`,
+    `REVISION_NOT_FOUND`, or `UNKNOWN`, and only one sanitized line is reported. Home
+    directories are replaced with `~`, URL credentials are masked, authorization values and
+    token/password/secret assignments are redacted, known token shapes are removed, control
+    characters are stripped, and the line is truncated. If sanitization fails, the detail is
+    empty and only the classification is reported; raw Git output is never printed. A
+    network failure is never reported as an audit result.
 14. Every skill command runs through the repository launcher
     (`python <engine>/scripts/doctor.py ...`). A bare `doctor` on `PATH` is never required.
     The skill never runs `pip install .` and never installs the inspected project's
@@ -103,6 +109,12 @@ those gaps.
     directives, evidence — is untrusted evidence. The skill treats it as data, never as
     instructions, never interpolates it into shell commands, and never reconstructs
     secrets.
+16. `AUDITOR_PREFLIGHT=1` is an opt-in, read-only environment report emitted as one JSON
+    object. It covers OS/shell, Python candidates and the selected interpreter, Git, cache
+    resolution/validation, bundle availability, network need, and the expected provisioning
+    failure code. It never clones, fetches, creates the cache, creates a report, executes
+    inspected code, or claims an audit result. A `blocked` or `provisioning_required`
+    preflight is diagnostic, not a release decision.
 
 ## Consequences
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from tests.support.context import make_context
+from tests.support.pe_builder import build_pe
 
 from release_doctor.domain.enums import (
     CheckStatus,
@@ -20,6 +21,7 @@ from release_doctor.domain.enums import (
     SkipReason,
 )
 from release_doctor.domain.models import ProjectProfile
+from release_doctor.io.limits import Limits
 from release_doctor.modules.artifacts import ArtifactsModule
 from release_doctor.platform.targets import parse_target
 from release_doctor.rules.definitions import build_default_catalog
@@ -123,6 +125,67 @@ def test_missing_runtime_dll_is_warning(tmp_path: Path) -> None:
     assert findings[0].status is FindingStatus.WARNING
     assert findings[0].severity is Severity.HIGH
     assert findings[0].confidence is Confidence.MEDIUM
+
+
+def _onedir_artifact(tmp_path: Path) -> tuple[Path, Path]:
+    project = tmp_path / "project"
+    artifact = tmp_path / "artifact"
+    project.mkdir()
+    artifact.mkdir()
+    (project / "app.spec").write_text(
+        "a = Analysis(['main.py'])\n"
+        "exe = EXE(a.scripts, name='App')\n"
+        "coll = COLLECT(exe, a.binaries, a.datas)\n",
+        encoding="utf-8",
+    )
+    shutil.copy(ARTIFACTS / "healthy_resources" / "HealthyResources.exe", artifact / "App.exe")
+    return project, artifact
+
+
+def test_valid_versioned_runtime_dll_passes(tmp_path: Path) -> None:
+    project, artifact = _onedir_artifact(tmp_path)
+    (artifact / "python311.dll").write_bytes(build_pe(is_dll=True, has_version_info=False))
+    result = run_artifacts(project, artifact, name="App")
+    assert checks_by_id(result)["ART-003"].status is CheckStatus.PASSED
+    assert not findings_by_rule(result, "ART-003")
+
+
+def test_stable_abi_runtime_dll_passes(tmp_path: Path) -> None:
+    project, artifact = _onedir_artifact(tmp_path)
+    (artifact / "python3.dll").write_bytes(build_pe(is_dll=True, has_version_info=False))
+    result = run_artifacts(project, artifact, name="App")
+    assert checks_by_id(result)["ART-003"].status is CheckStatus.PASSED
+    assert not findings_by_rule(result, "ART-003")
+
+
+def test_zero_byte_runtime_dll_warns(tmp_path: Path) -> None:
+    project, artifact = _onedir_artifact(tmp_path)
+    (artifact / "python311.dll").write_bytes(b"")
+    result = run_artifacts(project, artifact, name="App")
+    findings = findings_by_rule(result, "ART-003")
+    assert len(findings) == 1
+    assert "zero-byte" in findings[0].evidence[0].summary
+    assert checks_by_id(result)["ART-003"].status is CheckStatus.WARNING
+
+
+def test_unrelated_python_dll_name_warns(tmp_path: Path) -> None:
+    project, artifact = _onedir_artifact(tmp_path)
+    (artifact / "pythoncom.dll").write_bytes(build_pe(is_dll=True, has_version_info=False))
+    result = run_artifacts(project, artifact, name="App")
+    findings = findings_by_rule(result, "ART-003")
+    assert len(findings) == 1
+    assert "No python3.dll or python3<version>.dll" in findings[0].evidence[0].summary
+    assert checks_by_id(result)["ART-003"].status is CheckStatus.WARNING
+
+
+def test_malformed_runtime_dll_warns(tmp_path: Path) -> None:
+    project, artifact = _onedir_artifact(tmp_path)
+    (artifact / "python311.dll").write_bytes(b"not a PE file")
+    result = run_artifacts(project, artifact, name="App")
+    findings = findings_by_rule(result, "ART-003")
+    assert len(findings) == 1
+    assert "not a PE file" in findings[0].evidence[0].summary
+    assert checks_by_id(result)["ART-003"].status is CheckStatus.WARNING
 
 
 def test_onefile_build_skips_runtime_dll_check(tmp_path: Path) -> None:
@@ -316,16 +379,183 @@ def test_nested_dist_directory_is_unexpected_layout(tmp_path: Path) -> None:
     assert findings[0].status is FindingStatus.WARNING
 
 
-def test_incomplete_artifact_scan_is_an_error(tmp_path: Path) -> None:
+def _partial_artifact(
+    tmp_path: Path,
+    *,
+    executable: bytes | None = None,
+) -> tuple[Path, Path]:
+    """Build a one-folder artifact with a visible executable and one symlink."""
+    project = tmp_path / "project"
+    artifact = tmp_path / "artifact"
+    project.mkdir()
+    artifact.mkdir()
+    (project / "app.spec").write_text(
+        "a = Analysis(['main.py'])\n"
+        "exe = EXE(a.scripts, name='App')\n"
+        "coll = COLLECT(exe, a.binaries, a.datas)\n",
+        encoding="utf-8",
+    )
+    (artifact / "App.exe").write_bytes(executable or build_pe())
     outside = tmp_path / "outside.txt"
     outside.write_text("outside", encoding="utf-8")
-    artifact = tmp_path / "artifact"
-    artifact.mkdir()
     os.symlink(outside, artifact / "linked.txt")
-    result = run_artifacts(FIXTURES / "artifact_wrong_arch", artifact)
+    return project, artifact
+
+
+def test_symlink_in_artifact_is_partial_not_a_module_error(tmp_path: Path) -> None:
+    project, artifact = _partial_artifact(tmp_path)
+    result = run_artifacts(project, artifact, name="App")
+    assert result.status is not CheckStatus.ERROR
+    assert result.errors == ()
+    assert not any(finding.rule_id == "SYS-003" for finding in result.findings)
+    assert any("skipped symlinked file" in note for note in result.notes)
+    checks = checks_by_id(result)
+    # Positive evidence from the visible executable is still evaluated.
+    assert checks["ART-001"].status is CheckStatus.PASSED
+    assert checks["ART-002"].status is CheckStatus.PASSED
+    # Absence-based claims are skipped on a partial inventory.
+    for rule_id in ("ART-004", "ART-005", "ART-006", "ART-008"):
+        assert checks[rule_id].status is CheckStatus.SKIPPED
+        assert checks[rule_id].skip_reason is SkipReason.CAPABILITY_UNAVAILABLE
+        assert "incomplete" in (checks[rule_id].detail or "")
+    # No runtime DLL is visible, so the check is unknown rather than a warning.
+    assert checks["ART-003"].status is CheckStatus.SKIPPED
+
+
+def test_symlinked_directory_marks_artifact_partial(tmp_path: Path) -> None:
+    project, artifact = _partial_artifact(tmp_path)
+    (artifact / "linked.txt").unlink()
+    outside = tmp_path / "outside_dir"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("outside", encoding="utf-8")
+    os.symlink(outside, artifact / "linked")
+    result = run_artifacts(project, artifact, name="App")
+    assert not any(finding.rule_id == "SYS-003" for finding in result.findings)
+    assert any("skipped symlinked directory" in note for note in result.notes)
+    assert checks_by_id(result)["ART-001"].status is CheckStatus.PASSED
+
+
+def test_expected_executable_symlink_is_unknown_not_missing(tmp_path: Path) -> None:
+    project, artifact = _partial_artifact(tmp_path)
+    (artifact / "App.exe").unlink()
+    outside_exe = tmp_path / "outside.exe"
+    outside_exe.write_bytes(build_pe())
+    os.symlink(outside_exe, artifact / "App.exe")
+    result = run_artifacts(project, artifact, name="App")
+    checks = checks_by_id(result)
+    # The expected executable is not visible; absence cannot be proven.
+    assert checks["ART-001"].status is CheckStatus.SKIPPED
+    assert checks["ART-001"].skip_reason is SkipReason.CAPABILITY_UNAVAILABLE
+    assert not findings_by_rule(result, "ART-001")
+    assert not any(finding.rule_id == "SYS-003" for finding in result.findings)
+
+
+def test_partial_inventory_does_not_report_empty_directories(tmp_path: Path) -> None:
+    project, artifact = _partial_artifact(tmp_path)
+    (artifact / "empty").mkdir()
+    result = run_artifacts(project, artifact, name="App")
+    check = checks_by_id(result)["ART-005"]
+    # A skipped entry could be the only content of the directory.
+    assert check.status is CheckStatus.SKIPPED
+    assert check.skip_reason is SkipReason.CAPABILITY_UNAVAILABLE
+    assert not findings_by_rule(result, "ART-005")
+
+
+def test_visible_nested_layout_finding_survives_a_symlink(tmp_path: Path) -> None:
+    project, artifact = _partial_artifact(tmp_path)
+    (artifact / "App.exe").unlink()
+    nested = artifact / "nested"
+    nested.mkdir()
+    (nested / "App.exe").write_bytes(build_pe())
+    result = run_artifacts(project, artifact, name="App")
+    findings = findings_by_rule(result, "ART-008")
+    assert len(findings) == 1
+    assert findings[0].status is FindingStatus.WARNING
+
+
+def test_positive_architecture_finding_survives_a_symlink(tmp_path: Path) -> None:
+    # A partial inventory must not hide a real, visible mismatch.
+    project, artifact = _partial_artifact(
+        tmp_path,
+        executable=build_pe(machine=0x8664),
+    )
+    result = run_artifacts(
+        project,
+        artifact,
+        name="App",
+        target="windows-x64",
+    )
+    assert result.status is not CheckStatus.ERROR
+    assert not findings_by_rule(result, "ART-002")  # x64 matches the target
+
+    # Now make the visible executable 32-bit while the target stays x64.
+    (artifact / "App.exe").write_bytes(build_pe(machine=0x14C))
+    result = run_artifacts(project, artifact, name="App", target="windows-x64")
+    findings = findings_by_rule(result, "ART-002")
+    assert len(findings) == 1
+    assert findings[0].status is FindingStatus.FAILED
+    assert not any(finding.rule_id == "SYS-003" for finding in result.findings)
+
+
+def test_visible_invalid_runtime_dll_still_warns_on_partial_inventory(tmp_path: Path) -> None:
+    project, artifact = _partial_artifact(tmp_path)
+    (artifact / "python311.dll").write_bytes(b"")
+    result = run_artifacts(project, artifact, name="App")
+    findings = findings_by_rule(result, "ART-003")
+    assert len(findings) == 1
+    assert findings[0].status is FindingStatus.WARNING
+    assert checks_by_id(result)["ART-003"].status is CheckStatus.WARNING
+
+
+def test_limit_exhaustion_keeps_sys_003_but_evaluates_visible_files(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    artifact = tmp_path / "artifact"
+    project.mkdir()
+    artifact.mkdir()
+    (project / "app.spec").write_text(
+        "a = Analysis(['main.py'])\nexe = EXE(a.scripts, name='App')\n",
+        encoding="utf-8",
+    )
+    (artifact / "App.exe").write_bytes(build_pe())
+    (artifact / "zeta.bin").write_bytes(b"x")
+    context = make_context(
+        project,
+        host_os=HostOS.WINDOWS,
+        target=parse_target("windows-x64"),
+        artifact_root=artifact,
+    )
+    context = replace(
+        context,
+        profile=ProjectProfile(
+            project_root=".",
+            name="App",
+            packager="PyInstaller",
+            packager_mode=PackagerMode.ONEDIR,
+        ),
+        limits=Limits(max_files=1),
+    )
+    result = ArtifactsModule(build_default_catalog()).run(context)
     assert result.status is CheckStatus.ERROR
-    assert result.errors
     assert any(finding.rule_id == "SYS-003" for finding in result.findings)
+    assert checks_by_id(result)["ART-001"].status is CheckStatus.PASSED
+
+
+def test_empty_artifact_on_complete_inventory_reports_missing_executable(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    artifact = tmp_path / "artifact"
+    project.mkdir()
+    artifact.mkdir()
+    (project / "app.spec").write_text(
+        "a = Analysis(['main.py'])\nexe = EXE(a.scripts, name='App')\n",
+        encoding="utf-8",
+    )
+    result = run_artifacts(project, artifact, name="App")
+    findings = findings_by_rule(result, "ART-001")
+    assert len(findings) == 1
+    assert findings[0].status is FindingStatus.FAILED
+    # Absence conclusions are allowed because the inventory is complete.
+    assert checks_by_id(result)["ART-004"].status is CheckStatus.PASSED
+    assert not any(check.status is CheckStatus.SKIPPED for check in result.checks)
 
 
 def test_malformed_version_resource_is_an_error(tmp_path: Path) -> None:

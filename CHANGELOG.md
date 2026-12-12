@@ -46,7 +46,19 @@ independent contracts; see [docs/REPORT_SCHEMA.md](docs/REPORT_SCHEMA.md) and
   Windows. It never pre-deletes a guessed path and removes only the directory it created.
   The temporary Git error log is removed on success and failure.
 - The POSIX bootstrap explicitly requires Bash 3.2+ and reports
-  `PROVISION_FAILED code=17` under POSIX `sh`; provisioning codes now run `10`–`17`.
+  `PROVISION_FAILED code=17` under POSIX `sh`; provisioning codes now run `10`–`18`.
+- Provisioning validates the cache location before writing: absolute `XDG_CACHE_HOME` or
+  `HOME` on POSIX and absolute `LOCALAPPDATA` or `USERPROFILE` on Windows, with empty values
+  treated as unset and relative, project-local, non-directory, or unwritable locations
+  refused as `PROVISION_FAILED code=18`. The cache is never resolved against the current
+  directory.
+- The Python prerequisite failure (`code=11`) now reports every candidate name, readable
+  version, resolved path, support status, and whether `AUDITOR_PYTHON` was supplied and
+  rejected. It never executes project files or installs a dependency.
+- `AUDITOR_PREFLIGHT=1` is a read-only, machine-readable environment report covering the
+  OS/shell, Python candidates and selected interpreter, Git, cache validation, bundle
+  availability, network requirement, and expected provisioning failure code. It exits `0`
+  without cloning, fetching, writing the cache, or creating a report.
 - `INST-002` detects user-data destinations in both `[Dirs]` and `[Files]` with
   case-insensitive, separator-normalized names (`userdata`, `user_data`, `user-data`,
   `appdata`, `saves`, and related names). `INST-004` reports whole-`{app}` uninstall
@@ -76,9 +88,53 @@ independent contracts; see [docs/REPORT_SCHEMA.md](docs/REPORT_SCHEMA.md) and
 - Documented that a relative `--output` path is resolved against the audited project root,
   not the current working directory, and added a regression test for that behavior. This is
   existing CLI behavior, not a CLI change.
-- The rule catalog version is `2026.12.3`. `summary.failed_modules` is documented and
-  tested as the count of completed modules with at least one failed check, not an engine
-  error count.
+- This change set the rule catalog to `2026.12.4`; the target-coverage entry below raises it
+  to `2026.12.5`. `summary.failed_modules` is
+  documented and tested as the count of completed modules with at least one failed check,
+  not an engine error count. The catalog version changed because the `RES-003`
+  title/description now state the static-spec coverage limit; no rule ID, severity,
+  confidence, schema field, or enum changed.
+- Target coverage is now part of completeness. An unknown target, or an explicit/inferred
+  Linux or macOS target, makes the audit `PARTIAL`, keeps readiness at
+  `REVIEW_REQUIRED`, and fails the default policy with exit `1`; `--allow-incomplete` can
+  pass the policy but cannot make the audit ready. `PROJ-012` (`HIGH`/`WARNING`) reports a
+  known target outside validated release coverage. The rule catalog is now `2026.12.5`;
+  report schema `1.0`, package/CLI `1.0.0`, exit-code meanings, and rule-level
+  `NOT_APPLICABLE` behavior are unchanged (ADR-0026).
+
+### Fixed
+
+- Dependency inspection now understands Qt support distributions. `PySide6-Essentials`
+  satisfies a `PySide6` import for `DEP-001`; `PyQt6-Qt6` and `PyQt6-sip` are treated as
+  used by `DEP-002` only when first-party source imports `PyQt6`, and never satisfy a
+  missing `PyQt6` binding. Unused support distributions still produce `DEP-002`, and each
+  `DEP-002` finding carries the dependency name so same-line findings remain distinct.
+- `ART-003` accepts only a nonzero, parseable PE DLL named `python3.dll`,
+  `python3<digits>.dll`, or a debug variant such as `python311_d.dll`. A zero-byte,
+  malformed, or unrelated `python*.dll` such as `pythoncom.dll` is a `WARNING`; the
+  existing missing-DLL and one-file behavior is unchanged.
+- Packager detection reads bounded `setup.py` AST imports and canonical `cx_Freeze`/
+  `py2exe` keywords without executing the file. Detected unsupported packagers produce
+  `SYS-005`/`UNSUPPORTED_PACKAGER` and no false `PROJ-008`; a project without a recognized
+  packager still reports `PROJ-008`.
+- `RES-003` now says that a resource is not covered by statically visible PyInstaller
+  `datas`, and its description states that `--add-data`, build scripts, and
+  environment-driven build commands are not interpreted. The finding still fires for a
+  static-spec miss; no build-command parsing was added.
+- `docs/RELEASING.md` and `SKILL.md` explain that the bundle `engine_revision` is the
+  pinned engine revision and that wrapper files are covered by their own manifest hashes.
+- POSIX provisioning no longer fails with a raw `HOME: unbound variable` error when both
+  `HOME` and `XDG_CACHE_HOME` are unavailable; it reports `PROVISION_FAILED code=18`.
+  `XDG_CACHE_HOME`, `HOME`, `LOCALAPPDATA`, and `USERPROFILE` are never resolved relative
+  to the current directory.
+- PowerShell provisioning now prefers an absolute `LOCALAPPDATA` and falls back to
+  `%USERPROFILE%\AppData\Local`, instead of mixing `LOCALAPPDATA` with a POSIX-style
+  `$HOME/.local/share` path. An unresolvable or invalid cache is `PROVISION_FAILED code=18`
+  before any directory is created.
+- The PowerShell preflight test now runs from a project directory outside the
+  `LOCALAPPDATA` cache tree, so it exercises the documented ready path instead of the
+  project-local-cache guard. Test-only change; provisioning behavior is unchanged.
+
 
 ## [1.0.0] — 2026-12-05
 

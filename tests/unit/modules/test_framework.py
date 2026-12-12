@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -185,6 +186,24 @@ def test_missing_custom_tk_theme_is_warning(tmp_path: Path) -> None:
     assert len(findings) == 1
     assert findings[0].status is FindingStatus.WARNING
     assert findings[0].severity is Severity.LOW
+
+
+def test_partial_artifact_does_not_claim_a_missing_qt_plugin(tmp_path: Path) -> None:
+    artifact = tmp_path / "artifact"
+    shutil.copytree(ARTIFACTS / "broken_pyside6", artifact)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    os.symlink(outside, artifact / "linked.txt")
+    result = run_framework(
+        FIXTURES / "broken_pyside6",
+        framework="PySide6",
+        artifact=artifact,
+    )
+    check = checks_by_id(result)["QT-001"]
+    # A skipped entry could conceal the plugin, so absence is not claimed.
+    assert check.status is CheckStatus.SKIPPED
+    assert check.skip_reason is SkipReason.CAPABILITY_UNAVAILABLE
+    assert not findings_by_rule(result, "QT-001")
 
 
 def test_no_artifact_skips_qt_checks_without_findings() -> None:

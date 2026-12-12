@@ -1,8 +1,10 @@
 # Report Schema — Python Desktop Release Auditor
 
-- **Status:** Phase 6 implemented (authoritative for wire format)
+- **Status:** Phase 6 implemented (authoritative for wire format); V1.1 Phase 1, Phase 3,
+  and Phase 4 use the same schema `1.0` with rule catalog `2026.12.5`
 - **Schema version:** `1.0`
-- **Date:** 2026-12-05
+- **Date:** 2026-12-05 (catalog example updated 2026-12-09; target-coverage notes
+  2026-12-12)
 - **Machine contract:** [`schemas/report.schema.json`](../schemas/report.schema.json)
 - **Artifact manifest schema:** [`schemas/artifact-manifest.schema.json`](../schemas/artifact-manifest.schema.json)
 - **Example:** [`docs/examples/report.example.json`](examples/report.example.json)
@@ -79,7 +81,7 @@ A passing check has no finding. A failed check has at least one finding. A skipp
 {
   "name": "python-desktop-release-doctor",
   "version": "1.0.0",
-  "rule_catalog_version": "2026.12.3"
+  "rule_catalog_version": "2026.12.5"
 }
 ```
 
@@ -229,6 +231,9 @@ Ambiguity is a coverage gap for readiness (see [DIAGNOSTIC_RULES.md](DIAGNOSTIC_
 - `target` describes what the release is for.
 - Never infer one from the other.
 - `target.source` is `EXPLICIT`, `INFERRED`, or `UNKNOWN`.
+- A target that is `UNKNOWN` or a known non-Windows OS is a target-coverage gap: the audit
+  is `PARTIAL`, readiness is at most `REVIEW_REQUIRED`, and `readiness.coverage_gaps`
+  contains the reason (ADR-0026). `PROJ-012` appears for a known non-Windows target.
 - `host.capabilities` is an open object of boolean capability flags. Consumers must ignore unknown flags.
 - A missing capability must correspond to a `SKIPPED` check, not a `PASSED` one.
 
@@ -377,7 +382,8 @@ Checks use the full six-value status set. Findings use:
 
 - `status` is one of `BLOCKED`, `REVIEW_REQUIRED`, `PASS_WITH_WARNINGS`, `READY_FOR_MANUAL_VALIDATION`.
 - `blocking_finding_ids` lists confirmed `CRITICAL`+`HIGH` confidence failures.
-- `coverage_gaps` lists skipped required checks, errored modules, ambiguity, or insufficient inputs.
+- `coverage_gaps` lists skipped required checks, errored modules, ambiguity, insufficient
+  inputs, or a target outside validated release coverage (ADR-0026).
 - `reasons` are human-readable and deterministic.
 - Readiness algorithm is normative in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md#8-readiness-calculation).
 

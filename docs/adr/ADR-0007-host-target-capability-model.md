@@ -1,9 +1,17 @@
 # ADR-0007 — Host/Target Capability Model
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by
+  [ADR-0026](ADR-0026-target-coverage-gaps-and-unknown-target-policy.md)
 - **Date:** 2026-11-30
 - **Deciders:** Lead Architect
 - **Related:** [ARCHITECTURE.md](../ARCHITECTURE.md#11-platform-capability-model), [DIAGNOSTIC_RULES.md](../DIAGNOSTIC_RULES.md#9-platform-capability-handling)
+
+> **Amendment (ADR-0026, 2026-12-11).** The rule-level statement below is unchanged: an
+> individual check whose applicability excludes the selected target is `NOT_APPLICABLE`, not
+> a coverage gap. ADR-0026 adds an **audit-level** interpretation: when the selected target
+> has no validated release coverage at all (unknown, Linux, or macOS in V1/V1.1), the audit
+> is a target-coverage gap with `PARTIAL` completeness and at most `REVIEW_REQUIRED`
+> readiness. This does not change per-rule applicability.
 
 ## Context
 

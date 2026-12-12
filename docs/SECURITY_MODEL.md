@@ -1,8 +1,9 @@
 # Security Model — Python Desktop Release Auditor
 
-- **Status:** Phase 6 implemented (authoritative for security boundaries)
+- **Status:** Phase 6 implemented (authoritative for security boundaries); V1.1 Phase 3
+  partial-inventory semantics applied
 - **Version:** 0.4
-- **Date:** 2026-12-05
+- **Date:** 2026-12-05 (V1.1 Phase 3 note added 2026-12-11)
 - **Related:** [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [TEST_STRATEGY.md](TEST_STRATEGY.md), [ADR-0003](adr/ADR-0003-static-inspection-by-default.md), [ADR-0016](adr/ADR-0016-framework-and-artifact-inspection-boundaries.md), [ADR-0017](adr/ADR-0017-security-and-installer-inspection-boundaries.md)
 
 > This document is the authoritative source for **what the tool may execute, read, store, and report**.
@@ -154,7 +155,8 @@ filesystem for a similar name.
 
 ### 4.3 Symlinks and junctions
 
-- Symlinks are **not followed** during traversal. A symlink entry is reported as `SKIPPED` with a detail, and may produce an `ART`/`SEC` observation.
+- Symlinks are **not followed** during traversal. A symlink entry is never opened, read, resolved to a target, or traversed; the target may be outside the root and is never inspected even to test containment.
+- A skipped symlink marks the artifact inventory `PARTIAL`. It is a coverage limitation, not a `SYS-003` engine error; it stays visible in module notes, check details, and `completeness.skipped_checks`.
 - Windows junctions/reparse points are treated like symlinks.
 - The explicit project root itself may be a symlink supplied by the user; it is resolved once and then treated as the boundary.
 - Hardlinks are read only if their path is inside the root; the tool does not attempt inode-level secret detection.
@@ -222,6 +224,11 @@ Limits are configurable but cannot be disabled to the point of removing the safe
   is imported and no widget or application object is created.
 - Artifact traversal is bounded by `Limits`. Symlinked files and directories are never
   followed; a skipped symlink marks the artifact inventory incomplete.
+- A partial inventory still evaluates positive evidence from visible regular files.
+  Absence-based conclusions (missing executable/runtime DLL, clean development-artifact,
+  large-file, empty-directory, or secret result) become `SKIPPED`/`CAPABILITY_UNAVAILABLE`
+  instead of `PASSED`. A skipped symlink alone does not raise `SYS-003`; a genuine read
+  error or exhausted bound keeps `SYS-003`/`ERROR`.
 - Known development directories (`.git`, `.venv`, caches, `node_modules`, and similar) are
   recorded but not traversed. The artifact manifest marks such an inventory incomplete so
   it cannot claim to list every file.
@@ -413,6 +420,15 @@ A true clean-machine test requires a disposable VM or separate machine. The repo
 The marketplace skill is delivered either as a multi-file bundle or as a standalone
 `SKILL.md`. Both shapes have explicit security boundaries:
 
+- **Validated cache location.** The cache is resolved from an absolute `XDG_CACHE_HOME`
+  or `HOME` (POSIX) or `LOCALAPPDATA` or `USERPROFILE` (Windows) before any directory is
+  created. Empty values are unset; relative, control-character, project-local,
+  non-directory, or unwritable locations are refused with `PROVISION_FAILED code=18`. The
+  cache is never resolved against the current working directory. The bootstrap does not
+  create a directory until this validation succeeds.
+- **Read-only preflight.** `AUDITOR_PREFLIGHT=1` reports the environment as JSON and exits
+  without cloning, fetching, creating the cache, executing inspected code, or writing a
+  report. It cannot be used as audit evidence.
 - **Fixed source.** Standalone provisioning fetches only the pinned full commit SHA from
   `https://github.com/Will22102s/Python-desktop-release-auditor.git`. It rejects a branch,
   a tag, a fork, a mirror, a user-supplied URL, and any path derived from the inspected

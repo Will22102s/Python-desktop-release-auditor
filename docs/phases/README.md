@@ -14,6 +14,12 @@
 | 6 — Reporting & CI/CD | ✅ Complete (2026-12-05) | [[PHASE_06]] |
 | 7 — Runtime Smoke Test (V1.1) | ⬜ Deferred | [[PHASE_ROADMAP]] |
 | 8 — Hardening & SKILL.md | ✅ Complete (2026-12-05) | [[PHASE_08]] |
+| V1.1 Phase 0 — Upgrade planning | ✅ Complete (2026-12-08) | [[V1_1_ROADMAP]] |
+| V1.1 Phase 1 — Correctness fixes | ✅ Complete (2026-12-09) | [[V1_1_ROADMAP]] |
+| V1.1 Phase 2 — Provisioning hardening | ✅ Complete (2026-12-10) | [[V1_1_ROADMAP]] |
+| V1.1 Phase 3 — Coverage-aware artifact inspection | ✅ Complete (2026-12-11) | [[V1_1_ROADMAP]] |
+| V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) | [[V1_1_ROADMAP]] |
+| V1.1 finalization assessment | ❌ Not ready (2026-12-12) | [[V1_1_FINALIZATION_REPORT]] |
 
 ## Conventions
 
@@ -24,3 +30,6 @@
 - If a record and [[PHASE_ROADMAP]] disagree, the roadmap wins for scope and the record is
   corrected.
 - Do not create a completion record for a phase that has not been verified.
+- [[V1_1_ROADMAP]] is the V1.1 planning and completion record. Its Phase 0–4 sections are
+  complete; any remaining work is V1.2 feature work and must not be reported as implemented
+  until its acceptance criteria and the Phase completion checklist pass.

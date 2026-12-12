@@ -1,0 +1,8 @@
+[project]
+name = "EssentialsApp"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = ["PySide6-Essentials>=6.7", "pyinstaller>=6"]
+
+[project.scripts]
+essentials-app = "main:main"

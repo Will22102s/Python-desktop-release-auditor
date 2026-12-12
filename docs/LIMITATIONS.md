@@ -43,15 +43,24 @@ test. This page lists the limits that must be stated in reports and marketing.
   are not executed or deeply understood. Coverage can be incomplete.
 - **Build-time resources.** Files generated during the build may not exist in the source
   tree; unresolved spec expressions lower confidence.
+- **`RES-003` sees spec `datas` only.** `--add-data` on the PyInstaller command line,
+  environment-driven build commands, and build scripts are not inspected. A resource
+  included by a build script can therefore be reported as not covered by the statically
+  visible spec configuration; verify the build command manually.
 - **Extensionless resources.** They are recognized only through a recognized loader API and
   a path separator.
+- **Packager detection sources are bounded.** Specs, `[tool.*]` tables, known dependency
+  names, canonical `setup.py` imports for `cx_Freeze`/`py2exe`, `pysidedeploy.spec`, and
+  `*.nuitka-project` are inspected. AppImage, py2app, and `[build-system].requires` are not
+  V1 detection sources.
 
 ## Framework and artifact limits
 
 - **Qt/Tk layouts vary.** Plugin and theme layouts differ across packager versions. Checks
   are evidence-based and may lower confidence or skip when the layout is ambiguous.
 - **Artifact checks are Windows-first.** macOS/Linux deep artifact checks are out of V1
-  scope.
+  scope. A non-Windows target is an audit-level coverage gap (`PARTIAL`,
+  `REVIEW_REQUIRED`, `PROJ-012`), so it cannot be reported as release-ready.
 - **`ART-007` requires a Windows host.** A Linux host cannot grant
   `READY_FOR_MANUAL_VALIDATION` for a Windows artifact when this check is required.
 - **Flet is partial.** `flet build` is detection-only; `flet pack` diagnostics cover
@@ -59,6 +68,19 @@ test. This page lists the limits that must be stated in reports and marketing.
 - **Nuitka and pyside6-deploy are detection-only.** Deep diagnostics are not implemented.
 - **Development directories are not traversed.** Artifact inventory records them and marks
   the manifest incomplete rather than reading their contents.
+- **A skipped symlink makes the artifact inventory partial.** The no-follow rule is
+  intentional. Visible regular files are still inspected and positive findings are still
+  reported, but absence-based checks (missing executable or runtime DLL, clean
+  development-artifact/large-file/empty-directory/secret result, and signature checks
+  without a positively identified visible main executable) become `SKIPPED`, the audit is
+  `PARTIAL`/`REVIEW_REQUIRED`, and the default policy still fails. Remove unexpected links
+  when a complete artifact audit is required. See
+  [phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md#phase-3--coverage-aware-artifact-inspection-highest-risk)
+  and [adr/ADR-0025-coverage-aware-artifact-inspection.md](adr/ADR-0025-coverage-aware-artifact-inspection.md).
+- **`ART-003` checks a valid CPython runtime DLL, not runtime behavior.** It requires a
+  nonzero, parseable PE DLL named `python3.dll`, `python3<digits>.dll`, or a debug variant.
+  It does not load the DLL, confirm the exact Python version, or prove that the application
+  starts.
 
 ## Installer limits
 
@@ -84,7 +106,9 @@ test. This page lists the limits that must be stated in reports and marketing.
 ## Platform and environment limits
 
 - **Python 3.11+.** Older interpreters are not supported.
-- **Windows-first target.** V1 defines and tests Windows x64 as the primary target.
+- **Windows-first target.** V1 defines and tests Windows x64 as the primary target. Unknown,
+  Linux, and macOS targets are documented coverage gaps: they cannot reach
+  `READY_FOR_MANUAL_VALIDATION`, and the default policy exits `1`.
 - **Host capability gaps.** A missing capability produces `SKIPPED`, never `PASSED`.
 - **Locale-dependent tool output.** Signtool output is localized; unrecognized output
   becomes `UNVERIFIED` rather than a fabricated pass.
@@ -92,6 +116,16 @@ test. This page lists the limits that must be stated in reports and marketing.
   bounded but not formally verified.
 - **Memory limits.** Large ASTs and TOML documents can consume significant memory; limits
   reduce but do not eliminate the risk.
+- **Provisioning cache location.** The bootstrap validates `XDG_CACHE_HOME`/`HOME` on POSIX
+  and `LOCALAPPDATA`/`USERPROFILE` on Windows before writing. It refuses relative paths,
+  non-directory cache entries, unwritable existing parents, and a cache inside the current
+  working directory unless that directory is the user's home. The project-root check uses
+  the process working directory as a best-effort proxy; it cannot identify a project when
+  the bootstrap is run from an unrelated directory. Windows/PowerShell behavior is verified
+  by the CI matrix and static checks on this Linux host, not by local execution.
+- **Preflight is diagnostic only.** `AUDITOR_PREFLIGHT=1` reports the environment and the
+  expected provisioning failure code. It does not prove that a later clone, fetch, or audit
+  will succeed, and it never creates a report or an audit result.
 
 ## Version and packaging limits
 

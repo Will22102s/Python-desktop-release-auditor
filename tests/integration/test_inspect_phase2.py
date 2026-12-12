@@ -72,6 +72,23 @@ def test_inspect_infers_target_from_classifier(
     assert "Target evidence: project classifiers" in output
 
 
+@pytest.mark.parametrize(
+    ("fixture", "packager"),
+    [
+        ("packager_cxfreeze_setup", "cx_Freeze"),
+        ("packager_py2exe_setup", "py2exe"),
+    ],
+)
+def test_inspect_setup_py_packager_is_detected(
+    fixture: str,
+    packager: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["inspect", str(FIXTURES / fixture), "--target", "windows-x64"]) == 0
+    output = capsys.readouterr().out
+    assert f"Detected: {packager}" in output
+
+
 def test_inspect_exclude_skips_selected_directory(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

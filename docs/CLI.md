@@ -81,6 +81,14 @@ The normalized id is `windows-x64`, `windows-x86`, `windows-arm64`, `linux-x64`,
 on. The host is never treated as the target. Without `--target`, the tool may infer a
 target from project evidence or report it as `unknown`.
 
+Validated release coverage in V1/V1.1 is Windows targets. A Linux or macOS target is still
+audited for source, dependency, resource, and secret evidence, but it is an audit-level
+target-coverage gap: completeness is `PARTIAL`, readiness is `REVIEW_REQUIRED`, `PROJ-012`
+reports the gap, and the default policy fails with exit `1`. An unknown target is also a
+target-coverage gap reported by `PROJ-009`. `--allow-incomplete` may pass the policy but
+cannot make the audit `READY_FOR_MANUAL_VALIDATION`. See
+[ADR-0026](adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy.md).
+
 ## `doctor rules list`
 
 List rule IDs, default severity, module, and title in deterministic order.

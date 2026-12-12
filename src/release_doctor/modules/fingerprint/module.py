@@ -51,6 +51,7 @@ from release_doctor.parsing.python_ast import (
     SourceAnalysis,
     analyze_file,
 )
+from release_doctor.platform.targets import target_is_outside_validated_coverage
 from release_doctor.rules.catalog import RuleCatalog
 
 _FRAMEWORK_IMPORTS = {
@@ -1034,6 +1035,24 @@ def _build_results(
         )
     else:
         add("PROJ-009", detail=f"Target: {effective_target.id} ({effective_target.source.value})")
+
+    if target_is_outside_validated_coverage(effective_target):
+        add(
+            "PROJ-012",
+            finding=_finding(
+                catalog,
+                "PROJ-012",
+                status=FindingStatus.WARNING,
+                evidence=(
+                    Evidence(
+                        kind="TARGET_COVERAGE",
+                        summary=(
+                            f"Target {effective_target.id} is outside validated release coverage."
+                        ),
+                    ),
+                ),
+            ),
+        )
 
     if profile.build_backend is None:
         add(

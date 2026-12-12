@@ -1,8 +1,11 @@
 # Diagnostic Rules — Python Desktop Release Auditor
 
-- **Status:** Phase 6 implemented (authoritative for finding semantics)
-- **Version:** 0.4
-- **Date:** 2026-12-05
+- **Status:** Phase 6 implemented; V1.1 Phase 1 correctness fixes, Phase 3
+  coverage-aware artifact semantics, and Phase 4 target-coverage semantics applied
+- **Version:** 0.6
+- **Date:** 2026-12-11 (V1.1 Phase 3 partial-inventory semantics added 2026-12-11;
+  Phase 4 target coverage added 2026-12-12)
+- **Rule catalog:** `2026.12.5`
 - **Related:** [PRODUCT_SPEC.md](PRODUCT_SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [SECURITY_MODEL.md](SECURITY_MODEL.md)
 
 > This document is the authoritative source for **severity, confidence, status, rule identifiers, evidence requirements, and readiness calculation**.
@@ -157,6 +160,7 @@ Legend: **P2** fingerprint/dependencies, **P3** resources/static analysis, **P4*
 | `PROJ-009` | Target platform could not be determined | `MEDIUM` | `HIGH` | P2 |
 | `PROJ-010` | Custom build backend declared | `INFO` | `HIGH` | P2 |
 | `PROJ-011` | Virtual environment found inside project tree | `INFO` | `HIGH` | P2 |
+| `PROJ-012` | Target is outside validated release coverage | `HIGH` | `HIGH` | V1.1 |
 
 ### 5.2 Dependency inspection (`DEP`)
 
@@ -172,7 +176,24 @@ Legend: **P2** fingerprint/dependencies, **P3** resources/static analysis, **P4*
 | `DEP-008` | Dependency metadata files disagree | `MEDIUM` | `MEDIUM` | P2 |
 | `DEP-009` | Native extension dependency requires platform-specific handling | `INFO` | `HIGH` | P2 |
 
-#### 5.2.1 DEP-006 semantics
+#### 5.2.1 Support distributions
+
+Some distributions ship runtime libraries or bindings for a base package without
+providing that base package's importable modules.
+
+- `PySide6-Essentials` provides the `PySide6` import package, so it satisfies a `PySide6`
+  import for `DEP-001`. `pyside6-addons` is treated as part of the `PySide6` family for
+  `DEP-002` but is not yet a verified `DEP-001` provider.
+- `PyQt6-Qt6` and `PyQt6-sip` provide the Qt runtime and sip bindings. They do **not**
+  provide the `PyQt6` Python modules, so they never satisfy a `PyQt6` import for `DEP-001`.
+  When `PyQt6` is imported, they are treated as used by `DEP-002`; when it is not, they
+  remain eligible for `DEP-002`.
+- A support distribution is never hidden merely because it declares a related name. The
+  base import must actually be used by first-party source.
+- Each `DEP-002` finding carries the dependency name in its finding title so multiple
+  unused declarations do not collapse into one fingerprint.
+
+#### 5.2.2 DEP-006 semantics
 
 - **Two independent triggers.** `DEP-006` reports either (a) a dependency declared only as a
   development dependency that is imported by first-party application source, or (b) a
@@ -200,7 +221,7 @@ Legend: **P2** fingerprint/dependencies, **P3** resources/static analysis, **P4*
 |---|---|---|---|---|
 | `RES-001` | Referenced resource file is missing | `HIGH` | `HIGH` | P3 |
 | `RES-002` | Resource path depends on the current working directory | `MEDIUM` | `MEDIUM` | P3 |
-| `RES-003` | Resource is not included in PyInstaller data configuration | `HIGH` | `MEDIUM` | P3 |
+| `RES-003` | Resource is not covered by statically visible PyInstaller datas | `HIGH` | `MEDIUM` | P3 |
 | `RES-004` | One-file build writes to a temporary extracted resource | `MEDIUM` | `MEDIUM` | P3 |
 | `RES-005` | External configuration file path is not robust after installation | `MEDIUM` | `MEDIUM` | P3 |
 | `RES-006` | Absolute development path found in source or configuration | `MEDIUM` | `HIGH` | P3 |
@@ -223,7 +244,11 @@ Legend: **P2** fingerprint/dependencies, **P3** resources/static analysis, **P4*
   shortcut or another working directory. `RES-002` is never `FAILED`.
 - **`RES-003` compares against statically visible `datas`.** A directory entry covers its
   descendants; a glob or unresolved expression lowers confidence. `collect_*`, `Tree`, and
-  `glob` calls make coverage uncertain rather than proving absence.
+  `glob` calls make coverage uncertain rather than proving absence. The rule does not
+  interpret `--add-data`, build scripts, `Makefile`s, environment-driven commands, or CI
+  arguments; a resource added there can still be reported. The finding therefore means
+  "not covered by the statically inspectable spec `datas`", not "absent from the final
+  build".
 - **`RES-004` only applies to one-file builds.** A write to a `sys._MEIPASS` path in a
   one-folder build is not reported. Unknown mode is `SKIPPED` (`PROFILE_AMBIGUOUS`).
 - **`RES-005` is an external config escape.** A configuration-like path that resolves
@@ -269,7 +294,9 @@ recognized only through a recognized loader API and a path separator.
   `--artifact` they are `SKIPPED`/`INPUT_NOT_PROVIDED` and produce no missing-plugin or
   missing-library finding.
 - **Windows-first.** V1 Qt and Tkinter artifact checks are defined for Windows targets. A
-  non-Windows target makes them `NOT_APPLICABLE`; they are not silently passed.
+  non-Windows target makes them `NOT_APPLICABLE`; they are not silently passed. Because the
+  target then has no validated artifact/framework coverage, the audit-level target-coverage
+  gap also prevents `READY_FOR_MANUAL_VALIDATION` (ADR-0026).
 - **QT-001** requires the platform plugin for the selected Windows target
   (`qwindows.dll`/`qwindowsd.dll`). It is `FAILED`/`HIGH` only with an artifact, an
   applicable Qt framework, and a first-party Qt import. A declared-only Qt dependency is
@@ -331,7 +358,10 @@ recognized only through a recognized loader API and a path separator.
   target architecture is `SKIPPED`/`TARGET_MISMATCH`.
 - **ART-003** applies to one-folder Windows PyInstaller/Flet builds. One-file builds are
   `NOT_APPLICABLE`; unknown modes are `SKIPPED`/`PROFILE_AMBIGUOUS`; a missing Python
-  runtime DLL is a `WARNING`/`HIGH`/`MEDIUM`.
+  runtime DLL is a `WARNING`/`HIGH`/`MEDIUM`. A passing artifact must contain a nonzero,
+  parseable PE DLL whose name is `python3.dll`, `python3<digits>.dll`, or a debug variant
+  such as `python311_d.dll`. Unrelated names such as `pythoncom.dll` are not the runtime and
+  do not pass the check.
 - **ART-004** reports source files, VCS metadata, virtual environments, caches, debug
   symbols, installer metadata, and similar development artifacts as `FAILED`/`HIGH`.
   Known development directories are recorded without traversing their contents.
@@ -345,6 +375,31 @@ recognized only through a recognized loader API and a path separator.
 - **PE parsing is read-only.** The parser reads DOS/COFF/optional headers, section
   headers, and the resource directory with `struct`. It never loads, maps, imports, or
   executes the file.
+
+#### 5.5.2 Partial artifact inventories (V1.1 Phase 3)
+
+The artifact walk never follows symlinks, junctions, or reparse points. A skipped
+symlink, an unreadable entry, or an exhausted depth/count/size bound makes the inventory
+`PARTIAL`. It does not, by itself, make the artifact module a generic engine error. A
+fatal root error (unresolvable or not a directory) remains `SYS-003`/`ERROR`.
+
+- **Positive evidence is still reported.** A conclusion drawn from a visible regular file
+  (wrong architecture, non-PE executable, invalid runtime DLL, development artifact,
+  large file, nested layout, visible secret/database/debug file, or unsigned visible main
+  executable) keeps its normal finding.
+- **Absence is not proven.** When a check would otherwise pass and the inventory is
+  partial, it becomes `SKIPPED`/`CAPABILITY_UNAVAILABLE` with a detail naming the
+  incomplete reason. A missing expected executable, missing runtime DLL, clean
+  development-artifact/large-file/layout result, and `ART-005` empty-directory result are
+  never `PASSED` on a partial inventory. `ART-005` requires a complete inventory even for
+  positive `INFO` findings.
+- **`SYS-003` stays for genuine failures.** A root that cannot be read, an entry that
+  cannot be statted or read, malformed PE data, and an exhausted scan bound keep
+  `SYS-003`/`ERROR`. A deliberately skipped symlink does not.
+- **Module status and readiness.** The artifact module still evaluates visible files and
+  returns its normal status; a genuine scan failure keeps `ERROR`. Any skipped check
+  makes `completeness.status = PARTIAL` and readiness `REVIEW_REQUIRED`; the default
+  policy still fails. The report schema stays `1.0`.
 
 ### 5.6 Installer and upgrade inspection (`INST`)
 
@@ -426,6 +481,14 @@ recognized only through a recognized loader API and a path separator.
 - **SEC-004/SEC-005** inspect the release artifact only. Without `--artifact` they are
   `SKIPPED`/`INPUT_NOT_PROVIDED`. A database suffix or a log/crash-dump suffix is
   required; the checks do not inspect file contents.
+- **SEC-001–SEC-005 on a partial inventory.** Visible hits are still reported. A clean
+  result requires the relevant scan to be complete: `SEC-001`–`SEC-003` need both the
+  project scan and the artifact inventory complete, and `SEC-004`/`SEC-005` need the
+  artifact inventory complete. Otherwise the clean check is
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE`. `SEC-006`–`SEC-010` run only when the main
+  executable is positively identified and visible; on a partial inventory the "only
+  visible executable" fallback is disabled, so an unnamed single executable leaves the
+  signature checks `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
 - **SEC-006** is raised as `FAILED`/`HIGH`/`HIGH` when the main Windows PE has no embedded
   certificate table. A non-empty certificate table means a signature blob exists; without
   a verifier the signature checks are `SKIPPED`/`CAPABILITY_UNAVAILABLE`. Catalog signing
@@ -449,6 +512,11 @@ recognized only through a recognized loader API and a path separator.
 | `SYS-003` | Input file could not be parsed or read | `ERROR` | P1 |
 | `SYS-004` | Diagnostic module exceeded its time budget | `ERROR` | P1 |
 | `SYS-005` | Packager is detected but not supported for deep diagnostics | `SKIPPED` / `UNSUPPORTED_PACKAGER` | P2 |
+
+Packager detection inspects specs, `[tool.*]` tables, known dependency names, canonical
+`cx_Freeze`/`py2exe` imports and `setup()` options in `setup.py`, `pysidedeploy.spec`, and
+`*.nuitka-project`. A detected but unsupported packager produces `SYS-005` and prevents
+`READY`; a project with no recognized packager remains eligible for `PROJ-008`.
 
 ### 5.9 Runtime smoke test (`RUN`, V1.1 only)
 
@@ -561,6 +629,7 @@ A rule is **optional** only when its catalog metadata sets `optional = true`. Op
 ```text
 coverage_gap =
     completeness.status != COMPLETE
+    OR the target is unknown or outside validated release coverage (ADR-0026)
     OR any required module ERROR/SKIPPED
     OR any required check SKIPPED (except optional rules)
     OR profile.ambiguities contains framework, packager, entry_point, or target
@@ -592,6 +661,10 @@ Precedence is strict: `BLOCKED` > `REVIEW_REQUIRED` > `PASS_WITH_WARNINGS` > `RE
 
 - `READY_FOR_MANUAL_VALIDATION` never means "safe on every machine". It means automated checks completed and found no issues above `INFO`.
 - A skipped Windows signature check on a Linux host is a coverage gap ⇒ at most `REVIEW_REQUIRED`.
+- A target that is unknown, Linux, or macOS has no validated V1/V1.1 release coverage
+  (ADR-0026): completeness is `PARTIAL`, readiness is `REVIEW_REQUIRED`, and the default
+  policy fails. `PROJ-012` is a `WARNING` finding for a known non-Windows target; `PROJ-009`
+  remains the visible finding for an unknown target.
 - An unsupported packager is a coverage gap ⇒ at most `REVIEW_REQUIRED`.
 - An empty audit (zero applicable checks) is a coverage gap ⇒ `REVIEW_REQUIRED`.
 - `PASS_WITH_WARNINGS` requires `COMPLETE` coverage. Warnings plus gaps ⇒ `REVIEW_REQUIRED`.
@@ -608,6 +681,8 @@ Precedence is strict: `BLOCKED` > `REVIEW_REQUIRED` > `PASS_WITH_WARNINGS` > `RE
 | Complete audit; one `CRITICAL` `WARNING` with `MEDIUM` confidence | `REVIEW_REQUIRED` |
 | Windows target; SignTool unavailable; everything else passes | `REVIEW_REQUIRED` (coverage gap) |
 | Windows artifact on Linux; `ART-007` skipped | `REVIEW_REQUIRED` (coverage gap) |
+| Linux or macOS target (`PROJ-012`) | `REVIEW_REQUIRED` (target-coverage gap) |
+| No target supplied or inferred (`PROJ-009`) | `REVIEW_REQUIRED` (target-coverage gap) |
 | Private key material or a credential file in the project | `BLOCKED` |
 | Unsigned Windows executable, everything else passes | `REVIEW_REQUIRED` (`SEC-006` `HIGH`/`HIGH`) |
 | Signed Windows executable with a valid verifier and timestamp | no signature finding; readiness follows other checks |
@@ -623,7 +698,9 @@ Precedence is strict: `BLOCKED` > `REVIEW_REQUIRED` > `PASS_WITH_WARNINGS` > `RE
 
 - Checks declare `required_capabilities`.
 - Missing capability ⇒ `SKIPPED` / `CAPABILITY_UNAVAILABLE`, never `PASSED`.
-- Target mismatch (e.g. Qt rule on a Tkinter project) ⇒ `NOT_APPLICABLE`, not a gap.
+- Rule-level target mismatch (e.g. a Qt rule on a Tkinter project) ⇒ `NOT_APPLICABLE`, not a
+  gap. An audit-level target with no validated coverage (unknown, Linux, or macOS) is a
+  target-coverage gap under ADR-0026.
 - A check that inspects Windows artifacts can run on Linux only for operations the built-in PE parser supports (machine type, subsystem, header fields). Signature-chain checks require `SIGNTOOL`/`WINVERIFYTRUST`.
 - The report records `host.capabilities` and every skip so a consumer can audit coverage.
 

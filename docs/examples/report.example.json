@@ -3,7 +3,7 @@
   "tool": {
     "name": "python-desktop-release-doctor",
     "version": "1.0.0",
-    "rule_catalog_version": "2026.12.3"
+    "rule_catalog_version": "2026.12.5"
   },
   "audit": {
     "audit_id": "1f5c1d9e-6f1a-4a0e-9b6b-2f7b6b0a9c11",

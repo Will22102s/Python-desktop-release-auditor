@@ -34,6 +34,7 @@
 | Skill provisioning | Standalone `SKILL.md` fetches a verified immutable full commit SHA into a per-revision user cache and runs the launcher; Bash and PowerShell; bundle is canonical and byte-checked | [[adr/ADR-0024-skill-self-provisioning|0024]] |
 | Artifact coverage | No-follow inventory stays mandatory; partial inventories evaluate positive evidence, skip absence-based conclusions, and remain `PARTIAL`/`REVIEW_REQUIRED`; schema `1.0` unchanged | [[adr/ADR-0025-coverage-aware-artifact-inspection|0025]] |
 | Target coverage & policy | Unknown, Linux, and macOS targets are audit-level coverage gaps: `PARTIAL`, `REVIEW_REQUIRED`, default policy FAIL/exit `1`, `--allow-incomplete` may pass but never READY; `PROJ-012` for known non-Windows targets; rule-level `NOT_APPLICABLE` unchanged | [[adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy|0026]] |
+| SignTool trust | Accepted 2026-12-12: OS-anchored Program Files discovery (no environment trust), NTFS/ACL validation, reparse-point rejection, component containment, minimal child environment/neutral CWD, and `WinVerifyTrust` publisher identity. Two increments: Increment 1 confinement, Increment 2 identity; default/release execution requires both. Interim execution is not permitted in V1.1. Untrusted/unverifiable tool is `SKIPPED`/`CAPABILITY_UNAVAILABLE`, never an invalid signature; V1.1 must not release an unverified SignTool as trusted | [[adr/ADR-0027-signtool-trust-model|0027 (accepted)]] |
 
 ## How to add a decision
 

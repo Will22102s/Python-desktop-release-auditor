@@ -1,11 +1,31 @@
 # Next Steps
 
-- **Current phase:** V1.1 Phase 4 complete (2026-12-12); V1 Phases 0–6 and 8 complete.
+- **Current phase:** V1.1 post-review remediation complete in the working tree (2026-12-12);
+  V1.1 Phase 4 complete; V1 Phases 0–6 and 8 complete.
 - **Next phase:** V1.1 is feature-complete for its planned remediation. Any further work is
   V1.2 feature work (installer signatures, Qt GUI libraries, static build-command evidence,
   additional packagers) and requires its own ADR, rule IDs, fixtures, and Windows evidence.
   Phase 7 (runtime smoke test) remains deferred and needs a superseding ADR to
   [[adr/ADR-0009-runtime-test-separation|ADR-0009]].
+- **Post-review remediation:** P1 (planted SignTool execution), P2 (non-Windows discovery and
+  output classification), P3 (fatal artifact error semantics), and four lower-priority
+  observations are addressed in the uncommitted
+  [[phases/V1_1_POST_REVIEW_REMEDIATION|post-review remediation record]]. The remote CI
+  `Tests` failure on run `48973202504` is still unexplained (logs return HTTP 403); do not
+  close that blocker from local greenness.
+- **SignTool trust (ADR-0027):** accepted 2026-12-12. Increment 1 (OS-known-folder anchoring,
+  ACL/volume validation, reparse rejection, containment, and process isolation) is
+  implemented and locally verified. Increment 2 (Microsoft publisher identity via
+  `WinVerifyTrust`) is **blocked** because the expected subject/issuer/root/thumbprint has
+  not been established from reliable evidence. SignTool cannot execute until both increments
+  pass. Full record: [[phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION]].
+- **Immediate next steps:** run `tests/windows/test_increment1_native.py` on a real Windows
+  host / `windows-latest` and record the results; obtain publisher-identity evidence from a
+  genuine Windows SDK installation with `scripts/collect_signtool_identity.py`; implement
+  `WinVerifyTrust` + signer matching only after that evidence exists; run Windows-native ACL,
+  junction/mount-point, identity, 32/64-bit Python, PowerShell 5.1/7, and network-disabled
+  validation; obtain the remote CI `Tests` output. Do not enable SignTool or claim publisher
+  trust before those steps pass. See [[phases/V1_1_WINDOWS_TRUST_VALIDATION]].
 - **Canonical specification:** [[PHASE_ROADMAP]] → “Phase 7 — Runtime Smoke Testing
   (Optional, V1.1)” and [[PHASE_ROADMAP]] → “Phase 8 — Testing, Documentation & SKILL.md”.
   The V1.1 remediation plan and the Phase 1/Phase 2/Phase 3/Phase 4 completion records are in

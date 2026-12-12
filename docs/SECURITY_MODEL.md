@@ -1,9 +1,10 @@
 # Security Model — Python Desktop Release Auditor
 
 - **Status:** Phase 6 implemented (authoritative for security boundaries); V1.1 Phase 3
-  partial-inventory semantics applied
-- **Version:** 0.4
-- **Date:** 2026-12-05 (V1.1 Phase 3 note added 2026-12-11)
+  partial-inventory semantics and ADR-0027 Increment 1 applied; Increment 2 blocked
+- **Version:** 0.5
+- **Date:** 2026-12-05 (V1.1 Phase 3 note added 2026-12-11; ADR-0027 Increment 1 added
+  2026-12-12)
 - **Related:** [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [TEST_STRATEGY.md](TEST_STRATEGY.md), [ADR-0003](adr/ADR-0003-static-inspection-by-default.md), [ADR-0016](adr/ADR-0016-framework-and-artifact-inspection-boundaries.md), [ADR-0017](adr/ADR-0017-security-and-installer-inspection-boundaries.md)
 
 > This document is the authoritative source for **what the tool may execute, read, store, and report**.
@@ -254,7 +255,17 @@ Limits are configurable but cannot be disabled to the point of removing the safe
   the certificate-table directory entry only; it does not validate the signature. When a
   certificate table is present, the security module may invoke `signtool verify /pa /all`
   with a fixed argument list, `shell=False`, a 15-second timeout, and a 1 MiB output cap.
-  A missing tool is `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
+  Under ADR-0027, the verifier is discovered only on a Windows host, only below an OS-known
+  Program Files anchor (`SHGetKnownFolderPath`; never `ProgramFiles*` environment values),
+  and only when every path component passes the fixed-volume/NTFS, ACL, reparse, and
+  containment checks and the candidate is a real console PE whose architecture matches its
+  SDK directory. `PATH`, the current working directory, relative `PATH` entries, the
+  inspected project, and the artifact root are never trusted and are never searched.
+  **Increment 1 (confinement) is implemented; Increment 2 (publisher identity via
+  `WinVerifyTrust`) is blocked because the expected Microsoft publisher identity has not
+  been established from reliable evidence.** Until both increments pass, `SIGNTOOL` is
+  false, the audit does not launch SignTool, and a present signature is
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE`. A non-Windows host never runs a same-named tool.
 - **No executable is launched.** Signature verification reads the file; it does not run it.
 - **Installer scripts are parsed as text.** `.iss` files are read with the bounded text
   reader and split into sections and parameters. `[Run]`, `[UninstallRun]`, and `[Code]`
@@ -364,12 +375,32 @@ groundwork; Phase 5 does not extract or query archives or MSI packages.
 
 Controls:
 - `shell=False`; argument arrays; no string interpolation of untrusted paths into a shell.
-- Resolve the executable from a fixed allowlist, not `PATH` alone; record its resolved path.
-- Set a minimal environment and working directory.
+- Never resolve the verifier from `PATH`, the current working directory, relative `PATH`
+  entries, the inspected project, the artifact root, or a `ProgramFiles*` environment
+  variable. SignTool is confined to an OS-known Program Files anchor on a Windows host,
+  validated for a fixed NTFS volume, ACL safety, reparse-free components, direct-child
+  containment, console PE type, and architecture, and resolved to its canonical absolute
+  path before use.
+- **Publisher-identity gate.** No SignTool execution occurs until Increment 1 (confinement)
+  and Increment 2 (`WinVerifyTrust` publisher identity) both pass. In this implementation
+  Increment 2 is blocked, so the capability is false and the verifier is never constructed
+  from the host.
+- Set a minimal environment (`SystemRoot`, `windir`, `TEMP`, `TMP` only; no `PATH`, no
+  `SIGNTOOL_*`, no project variables) and a neutral working directory (the ACL-verified SDK
+  directory, not the project or artifact).
+- Pass an explicit absolute executable (`executable=`), close inherited descriptors, and
+  use a fixed argument list.
 - Enforce a hard timeout and output cap.
 - Never pass signing keys, passwords, or environment secrets.
-- Treat tool output as untrusted text; parse only expected fields.
-- A missing tool ⇒ `SKIPPED`/`CAPABILITY_UNAVAILABLE`, never a synthetic pass.
+- Treat tool output as untrusted text; parse only expected fields. Only positive failure
+  markers produce `INVALID`; unrecognized output is `UNVERIFIED`, never an invalid-signature
+  conclusion.
+- A missing, untrusted, or identity-unverified tool, or a non-Windows host, ⇒
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE`, never a synthetic pass.
+- `signtool verify` may perform network revocation retrieval; the CLI has no documented
+  switch to prevent it. A genuinely offline identity check requires direct `WinVerifyTrust`
+  with `WTD_CACHE_ONLY_URL_RETRIEVAL`. Do not claim that disabling revocation checks alone
+  guarantees zero network access.
 
 Subprocess execution is **not a sandbox**. A compromised `signtool.exe` or a malicious DLL search path could still affect the host. The tool reduces exposure but does not contain it.
 
@@ -472,7 +503,7 @@ The marketplace skill is delivered either as a multi-file bundle or as a standal
 2. **Parser bugs.** `ast`, `tomllib`, `configparser`, and custom parsers can have bugs. Malformed input is bounded but not formally verified.
 3. **Zip bombs.** Entry sizes are bounded, but compression-ratio attacks against listing code remain possible; extraction is never performed.
 4. **Decompression in artifacts.** PyInstaller one-file archives may contain compressed data; the tool does not extract them in V1.
-5. **Signature verification trust.** SignTool/WinVerifyTrust results depend on the host's certificate store and network/time configuration. Signtool output is localized on some systems; unrecognized output becomes `UNVERIFIED` rather than a fabricated pass.
+5. **Signature verification trust.** SignTool/WinVerifyTrust results depend on the host's certificate store and network/time configuration. Signtool output is localized on some systems; unrecognized output becomes `UNVERIFIED` rather than a fabricated pass. In this implementation SignTool publisher identity is not verified (ADR-0027 Increment 2 is blocked), so no signature result is produced from the host tool and a present signature is `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
 6. **Secret detection is probabilistic.** A missed secret is possible; redaction prevents the tool from becoming a leak vector but does not guarantee detection.
 7. **No sandbox.** Subprocesses and parsers run with the user's privileges.
 8. **Symlink races.** Atomic replacement between `lstat` and `open` is not fully preventable in portable Python.
@@ -486,6 +517,9 @@ The marketplace skill is delivered either as a multi-file bundle or as a standal
 16. **Inno Setup scope.** Only Inno Setup is parsed. NSIS, WiX, and MSI are detection-only. Inno Setup constants are compared as text, not evaluated.
 17. **Installer heuristics.** `INST-002`, `INST-003`, and `INST-004` use path and suffix hints. They are evidence-based warnings, not proof of data loss.
 18. **Secret confidence.** A generic credential-shaped assignment is `MEDIUM`/`LOW`; test fixtures and documentation examples are still scanned.
+19. **ACL point-in-time.** The Windows ACL check is a point-in-time inspection. A parent ACL change after the check, a concurrent security-descriptor change, or an administrator-level attacker can invalidate it. The model does not claim a formal proof.
+20. **SignTool network egress.** `signtool verify` may retrieve revocation data over the network and exposes no documented switch to forbid it. The auditor's no-network statement covers its own code, not the external verifier. Direct `WinVerifyTrust` with cache-only retrieval is required for a strict offline claim.
+21. **Increment 2 blocked.** The expected Microsoft publisher identity (subject, issuer, root, thumbprint, rotation) has not been established from reliable evidence. No SignTool execution is permitted until Increment 2 is completed and validated on Windows.
 
 ---
 
@@ -511,6 +545,17 @@ A release is not acceptable unless:
 - [x] A test proves missing capabilities produce `SKIPPED`, not `PASSED`.
 - [x] A test proves `doctor audit` never launches an executable.
 - [x] A test proves Inno Setup `[Run]` content is never executed.
+- [x] A test proves `ProgramFiles*` environment variables cannot redirect SignTool discovery.
+- [x] A test proves ACL/volume failures, NULL/defaulted DACLs, untrusted owners, unsupported
+      ACEs, and hard links produce `CAPABILITY_UNAVAILABLE`.
+- [x] A test proves symlinks, junctions, mount points, and unknown reparse points are
+      rejected by the classification and discovery paths.
+- [x] A test proves `SIGNTOOL` remains false until publisher identity is verified and that
+      the host verifier is never constructed while Increment 2 is blocked.
+- [x] A test proves the child environment excludes `PATH`/`SIGNTOOL_*`/project variables and
+      the working directory is neutral.
+- [ ] Windows-native validation confirms ACL inspection, junction/mount-point rejection,
+      and publisher identity on a real SDK installation. **Outstanding.**
 - [x] Code review confirms `shell=True`, `eval`, `exec`, `pickle.load`, and target `import` are absent or justified.
 - [x] Documentation states the limitations above without overclaiming.
 

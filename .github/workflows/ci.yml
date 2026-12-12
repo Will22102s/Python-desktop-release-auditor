@@ -50,6 +50,23 @@ jobs:
       - name: Tests
         run: python -m pytest -q
 
+      - name: Windows-native trust tests
+        if: runner.os == 'Windows'
+        run: python -m pytest tests/windows -q -rs
+
+      - name: Collect SignTool identity evidence (research only)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: python scripts/collect_signtool_identity.py --output signtool-identity-evidence.json
+
+      - name: Upload SignTool identity evidence
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signtool-identity-evidence-${{ matrix.python }}
+          path: signtool-identity-evidence.json
+          if-no-files-found: ignore
+
       - name: Security invariants
         run: python scripts/check_security_invariants.py
 

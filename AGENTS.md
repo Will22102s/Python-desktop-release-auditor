@@ -241,6 +241,21 @@ not be reported as complete, until every item is true.
   readiness. Rule catalog `2026.12.5`; pin `d39dd98`, report schema `1.0`, package `1.0.0`
   unchanged; 696 passed, 5 skipped (`pwsh` absent), 92% coverage. V1.1's planned remediation
   (Phases 0–4) is complete.
+- V1.1 SignTool trust implementation 2026-12-12: ADR-0027 accepted; interim execution is
+  not permitted. Increment 1 (OS-known Program Files anchors, fixed-volume/NTFS and ACL
+  validation, reparse rejection, containment, minimal child environment, neutral working
+  directory, explicit absolute invocation) is implemented in `platform/known_folders.py`,
+  `platform/windows_trust.py`, and `parsing/authenticode.py`. Increment 2 (Microsoft
+  publisher identity via `WinVerifyTrust`) is blocked because the expected
+  subject/issuer/root/thumbprint has not been established from reliable evidence;
+  `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
+  occurs. 775 passed with `pwsh` (29 skipped); 770 passed, 34 skipped without it; 89%
+  coverage. A 29-test native Windows suite (`tests/windows/test_increment1_native.py`) and a
+  `windows-latest` CI step are prepared but have not run on Windows, so Increment 1 is
+  **partially validated**;
+  Increment 2 is **blocked** on genuine publisher evidence. Records:
+  `docs/phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md` and
+  `docs/phases/V1_1_WINDOWS_TRUST_VALIDATION.md`.
 - Python baseline: 3.11+ (ADR-0001).
 
 ## Verification

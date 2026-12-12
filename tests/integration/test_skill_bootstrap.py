@@ -114,6 +114,19 @@ def _remote_sha(remote: Path) -> str:
     return _git(remote, "rev-parse", "HEAD").strip()
 
 
+def _python_shim(directory: Path) -> None:
+    """Create ``python3``/``python`` shell wrappers that exec the test interpreter.
+
+    A bare symlink named ``python3`` is not reliably executable from Git Bash on
+    Windows, so the bootstrap tests use a small POSIX wrapper instead.
+    """
+    interpreter = Path(sys.executable).as_posix()
+    for name in ("python3", "python"):
+        shim = directory / name
+        shim.write_text(f'#!/bin/sh\nexec "{interpreter}" "$@"\n', encoding="utf-8")
+        shim.chmod(0o755)
+
+
 def _run_bootstrap(
     script: str,
     home: Path,
@@ -572,7 +585,7 @@ def test_bootstrap_refuses_a_modified_pinned_checkout(tmp_path: Path) -> None:
 def test_bootstrap_reports_missing_git(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "python3").symlink_to(sys.executable)
+    _python_shim(bin_dir)
     home = tmp_path / "home"
     home.mkdir()
 
@@ -803,8 +816,8 @@ def test_posix_bootstrap_rejects_a_cache_inside_a_project_under_home(tmp_path: P
 
 
 @pytest.mark.skipif(
-    hasattr(os, "geteuid") and os.geteuid() == 0,
-    reason="permission checks are unreliable as root",
+    os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="POSIX directory permissions are not enforceable on Windows or as root",
 )
 def test_posix_bootstrap_rejects_an_unwritable_cache_parent(tmp_path: Path) -> None:
     home = tmp_path / "home"

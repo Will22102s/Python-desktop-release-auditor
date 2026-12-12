@@ -63,6 +63,22 @@ def test_setup_py_packager_names_in_text_are_not_detected(tmp_path: Path) -> Non
     assert metadata.packagers == ()
 
 
+def test_setuptools_attribute_setup_call_is_detected(tmp_path: Path) -> None:
+    (tmp_path / "setup.py").write_text(
+        "import setuptools\n"
+        "setuptools.setup(\n"
+        "    name='AttributeApp',\n"
+        "    version='2.0.0',\n"
+        "    options={'build_exe': {'packages': ['json']}},\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    metadata = load_project_metadata(tmp_path)
+    assert "cx_Freeze" in metadata.packagers
+    assert metadata.name == "AttributeApp"
+    assert metadata.version == "2.0.0"
+
+
 def test_malformed_pyproject_raises() -> None:
     with pytest.raises(ProjectMetadataError):
         load_project_metadata(FIXTURES / "malformed_pyproject")

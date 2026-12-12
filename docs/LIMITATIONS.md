@@ -1,6 +1,6 @@
 # Limitations
 
-- **Status:** Phase 8 implemented
+- **Status:** Phase 8 implemented; ADR-0027 Increment 1 applied, Increment 2 blocked
 - **Related:** [PRODUCT_SPEC.md](PRODUCT_SPEC.md#8-product-limitations-must-be-stated-in-reports), [SECURITY_MODEL.md](SECURITY_MODEL.md#10-known-security-limitations), [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
 
 The tool is deliberately static and evidence-based. It does not prove that an application
@@ -20,8 +20,22 @@ test. This page lists the limits that must be stated in reports and marketing.
    whether an artifact is malicious.
 5. **Signature validity without a verifier.** An embedded certificate table can be detected
    statically, but chain and timestamp validation require SignTool/WinVerifyTrust on
-   Windows. A present signature without a verifier is `SKIPPED`, not a pass. Catalog-signed
-   files are not detected as signed by the embedded-table check.
+   Windows. SignTool is discovered only under an OS-known Program Files anchor on a Windows
+   host, after fixed-volume/NTFS, ACL, reparse, and containment checks; `ProgramFiles*`
+   environment variables, `PATH`, the working directory, and the inspected project cannot
+   supply it. **Increment 1 (confinement) is implemented; Increment 2 (publisher identity)
+   is blocked because the expected Microsoft publisher identity has not been established
+   from reliable evidence.** Until both increments pass, no SignTool execution occurs and a
+   present signature is `SKIPPED`/`CAPABILITY_UNAVAILABLE`, not a pass. Catalog-signed files
+   are not detected as signed by the embedded-table check.
+6. **SignTool network behavior.** `signtool verify` may retrieve revocation data over the
+   network and has no documented switch to forbid it. The auditor's no-network statement
+   covers its own code, not the external verifier. A strict offline claim requires direct
+   `WinVerifyTrust` with `WTD_CACHE_ONLY_URL_RETRIEVAL`.
+7. **ACL point-in-time.** The Windows ACL check inspects the current DACL, owner, volume,
+   and file identity. A parent ACL change after the check, a concurrent security-descriptor
+   change, or an administrator-level attacker can invalidate the result. This is a
+   point-in-time control, not a formal proof.
 6. **Cross-platform runtime behavior.** Inspecting a Windows artifact on Linux does not
    prove it runs on Windows. Windows-only checks are `SKIPPED` on other hosts.
 

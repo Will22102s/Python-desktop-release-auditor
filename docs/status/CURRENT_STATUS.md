@@ -1,11 +1,11 @@
 # Current Status
 
-- **Verified:** 2026-12-12 (V1.1 Phase 4 target coverage and policy; Phase 3, Phase 2,
+- **Verified:** 2026-12-12 (ADR-0027 accepted; SignTool Increment 1 implemented; V1.1
+  post-review remediation; V1.1 Phase 4 target coverage and policy; Phase 3, Phase 2,
   Phase 1, and Phase 0 records preserved below)
-- **Branch:** `main`
-- **Baseline commit:** `e5f902c1917a95485d4d3b7fbca676307da8944a` (provisioning hardening);
-  the product rebranding and engine regression fixes are the preceding commits. Phase 0,
-  Phase 1, Phase 2, Phase 3, and Phase 4 changes are uncommitted working-tree changes.
+- **Branch:** `fix/v1.1-post-review-remediation` (from `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a`)
+- **Baseline commit:** `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a` (V1.1 review candidate);
+  the post-review remediation is uncommitted working-tree change.
 - **Phase:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1). V1 is feature-complete and
   release-prepared as `1.0.0`. The annotated `v1.0.0` tag exists at
   `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (created 2026-12-05, mirrored on `origin`, with
@@ -14,10 +14,84 @@
   [[phases/V1_1_FINALIZATION_REPORT]]. V1.1 Phase 0 planning,
   Phase 1 correctness fixes, Phase 2 provisioning hardening, Phase 3 coverage-aware artifact
   inspection, and Phase 4 target coverage/policy are complete. ADR-0025 and ADR-0026 are
-  accepted (2026-12-11).
+  accepted (2026-12-11); ADR-0027 is accepted (2026-12-12) and Increment 1 is implemented.
+  The post-review remediation and SignTool Increment 1 are complete in the working tree;
+  Increment 2 is blocked, so SignTool remains unavailable. The V1.1 release remains
+  `NOT READY` (remote CI red, Windows-native and real-Authenticode evidence absent,
+  Increment 2 blocked, and no post-remediation commit/pin).
 
 > This page records what was verified in the repository, not what is planned. Planned work
 > lives in [[NEXT_STEPS]] and [[phases/V1_1_ROADMAP]].
+
+## V1.1 SignTool trust implementation (2026-12-12)
+
+- **Decision:** ADR-0027 accepted by the owner on 2026-12-12. Interim execution is **not**
+  permitted in V1.1.
+- **Increment 1 — complete and locally verified.** OS-known Program Files discovery
+  (`SHGetKnownFolderPath`), no `ProgramFiles*` environment trust; fixed NTFS volume and
+  ACL/owner/ACE validation; symlink/junction/mount-point/unknown-reparse rejection at every
+  component; direct-child containment; minimal child environment; neutral working directory;
+  explicit absolute invocation. New modules: `platform/known_folders.py` and
+  `platform/windows_trust.py`.
+- **Increment 2 — blocked.** The expected Microsoft publisher identity (subject, issuer,
+  root, thumbprint, rotation) has not been established from reliable evidence. No
+  `WinVerifyTrust` call is wired into execution, `PUBLISHER_IDENTITY_VERIFIED` is false,
+  `SIGNTOOL` is false, and `SEC-006`–`SEC-010` remain
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE` when an embedded signature is present.
+- **Verification:** `770 passed, 34 skipped` (5 PowerShell + 29 native-Windows skips);
+  `775 passed, 29 skipped` with `pwsh`; `775 passed, 29 skipped` on Python 3.11.18 and
+  3.12.16 with `pwsh`; coverage `89%` (7547 statements, 801 missed); Ruff check/format clean
+  (212 files); Mypy clean (71 source files); security invariants OK;
+  `doctor 1.0.0`; `git diff --check` clean.
+- **Windows-native validation:** a 29-test suite is authored at
+  `tests/windows/test_increment1_native.py` and a `windows-latest` step was added to
+  `.github/workflows/ci.yml`. It has **not run** on a Windows host in this environment, so
+  Increment 1 is **partially validated**. Real SDK discovery, ACL/junction/mount-point
+  rejection, `WinVerifyTrust` identity, valid/invalid/unsigned/tampered artifacts,
+  32/64-bit Python, PowerShell 5.1/7, and network-disabled verification remain outstanding.
+- **Publisher evidence:** none; `scripts/collect_signtool_identity.py` is prepared to inspect
+  a genuine SDK without executing SignTool, but no Windows host or genuine SDK is available.
+  Increment 2 is **blocked**.
+- **Release:** V1.1 remains `NOT READY`. Full records:
+  [[phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION]] and
+  [[phases/V1_1_WINDOWS_TRUST_VALIDATION]].
+
+## V1.1 post-review remediation (2026-12-12)
+
+- **Status:** complete in the uncommitted working tree on
+  `fix/v1.1-post-review-remediation`; review candidate `61dae3d`. Full record:
+  [[phases/V1_1_POST_REVIEW_REMEDIATION]].
+- **P1 arbitrary execution fixed.** SignTool discovery now uses OS-known Program Files
+  anchors, fixed-volume/NTFS and ACL validation, reparse rejection, component containment,
+  and process isolation (ADR-0027 Increment 1). It never uses `ProgramFiles*`, `PATH`, the
+  current directory, the project, or the artifact. Increment 2 (publisher identity) is
+  blocked, so no SignTool execution occurs and the planted-`signtool` reproduction reports
+  `SEC-006`–`SEC-010` `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
+- **P2 non-Windows and output classification fixed.** A non-Windows host never runs a
+  same-named tool. Only recognized failure markers produce `INVALID`; unrecognized or
+  localized output is `UNVERIFIED` and leaves `SEC-007`/`SEC-008` skipped. Recognized
+  success and rejection still drive `PASSED` and `CRITICAL`.
+- **P3 artifact error semantics fixed.** A fatal artifact root error now makes the security
+  checks `ERROR` with the root cause; the artifact and security modules contribute one
+  deduplicated `SYS-003`. A bounded partial inventory stays
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE` with the specific skipped-entry or scan-error reason,
+  and visible positive evidence is still reported.
+- **P4 CI evidence remains inconclusive.** All six `quality` jobs in run `48973202504` fail
+  only at `Tests`; logs return HTTP 403 and annotations expose only exit code 1. The
+  candidate tree passes locally on Python 3.11/3.12/3.13, in a depth-1 tagless clone, in a
+  fresh latest-dependency virtual environment, and with `pwsh` 7.4.6. SignTool cannot
+  explain the Ubuntu failures. Two bootstrap tests were hardened for Windows/root
+  portability, but the remote cause is not established.
+- **Also fixed:** `setuptools.setup(...)` attribute-call detection in `setup.py`; the stale
+  README runtime-smoke statement. The dead `EngineStatus.FAILED` CLI branch and the
+  `CAPABILITY_UNAVAILABLE` reuse for partial inventories were confirmed and left unchanged.
+- **Verification (after the ADR-0027 Increment 1 tests and native suite):** `770 passed,
+  34 skipped` (5 PowerShell + 29 native-Windows skips); `775 passed, 29 skipped` with
+  `pwsh`; `775 passed, 29 skipped` on Python 3.11.18 and 3.12.16 with `pwsh`; coverage
+  `89%` (7547 statements, 801 missed); Ruff check/format clean (212 files); Mypy clean
+  (71 source files); security invariants OK; `doctor 1.0.0`; `git diff --check` clean.
+- **Not done:** commit, push, tag, publish, bundle rebuild, pin update, ADR, or
+  Windows-native/Authenticode execution.
 
 ## V1.1 Phase 4 target coverage and policy (2026-12-12)
 
@@ -706,8 +780,9 @@ Run from the repository root on 2026-12-05:
 - `--ci` disables HTML generation; a separate non-CI invocation is required for HTML.
 - `--allow-incomplete` can be enabled from the CLI but cannot override a configured
   `true` back to strict mode.
-- Overall line coverage is 92%; a few defensive parser branches remain below the
-  per-package 90% target. The gap is documented in `TEST_STRATEGY.md`.
+- Overall line coverage is 89% after the ADR-0027 Increment 1 tests; the new `ctypes`
+  Windows backend is not executable on Linux. A few defensive parser branches remain below
+  the per-package 90% target. The gap is documented in `TEST_STRATEGY.md`.
 - Windows execution and Python 3.11/3.12 are CI matrix items, not verified on this Linux
   host. The workflow matrix is committed; a local Linux run is not evidence for Windows
   behavior.

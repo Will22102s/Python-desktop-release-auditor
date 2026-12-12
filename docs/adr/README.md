@@ -34,6 +34,7 @@ Architecture Decision Records (ADRs) capture decisions that are expensive to rev
 | [0024](ADR-0024-skill-self-provisioning.md) | Skill self-provisioning from the trusted repository | Accepted |
 | [0025](ADR-0025-coverage-aware-artifact-inspection.md) | Coverage-aware artifact inspection with a no-follow boundary | Accepted |
 | [0026](ADR-0026-target-coverage-gaps-and-unknown-target-policy.md) | Target coverage gaps and unknown-target policy | Accepted |
+| [0027](ADR-0027-signtool-trust-model.md) | SignTool trust model for Authenticode verification | Accepted |
 
 ## Conventions
 

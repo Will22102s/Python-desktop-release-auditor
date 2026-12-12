@@ -400,6 +400,14 @@ fatal root error (unresolvable or not a directory) remains `SYS-003`/`ERROR`.
   returns its normal status; a genuine scan failure keeps `ERROR`. Any skipped check
   makes `completeness.status = PARTIAL` and readiness `REVIEW_REQUIRED`; the default
   policy still fails. The report schema stays `1.0`.
+- **Security module coverage.** The security module distinguishes the same cases. A fatal
+  artifact root error makes its artifact-dependent checks `ERROR` with the actual root
+  error, not a generic bound description, and records a `SYS-003` with the same message.
+  The engine collapses identical `(code, message)` records, so the artifact module and the
+  security module produce one `SYS-003` in `completeness.errors` rather than a duplicate.
+  A bounded partial inventory (skipped symlink entries or exhausted scan limits) keeps
+  absence-based `SEC-*` conclusions `SKIPPED`/`CAPABILITY_UNAVAILABLE` with the specific
+  reason, while visible positive evidence is still reported.
 
 ### 5.6 Installer and upgrade inspection (`INST`)
 
@@ -485,15 +493,26 @@ fatal root error (unresolvable or not a directory) remains `SYS-003`/`ERROR`.
   result requires the relevant scan to be complete: `SEC-001`–`SEC-003` need both the
   project scan and the artifact inventory complete, and `SEC-004`/`SEC-005` need the
   artifact inventory complete. Otherwise the clean check is
-  `SKIPPED`/`CAPABILITY_UNAVAILABLE`. `SEC-006`–`SEC-010` run only when the main
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE` with the specific incompleteness reason. A fatal
+  artifact root error instead makes those checks `ERROR` with the root error and records a
+  `SYS-003`; the engine collapses the identical artifact-module record into one. `SEC-006`–`SEC-010` run only when the main
   executable is positively identified and visible; on a partial inventory the "only
   visible executable" fallback is disabled, so an unnamed single executable leaves the
   signature checks `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
 - **SEC-006** is raised as `FAILED`/`HIGH`/`HIGH` when the main Windows PE has no embedded
   certificate table. A non-empty certificate table means a signature blob exists; without
-  a verifier the signature checks are `SKIPPED`/`CAPABILITY_UNAVAILABLE`. Catalog signing
-  is not ruled out by an empty table and is documented as a limitation.
-- **SEC-007** is `FAILED`/`CRITICAL`/`HIGH` only when a verifier rejects the signature.
+  a publisher-verified verifier the signature checks are `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
+  Under ADR-0027 the verifier is Microsoft SignTool discovered only under an OS-known
+  Program Files anchor on a Windows host, after fixed-volume/NTFS, ACL, reparse, and
+  containment checks. `ProgramFiles*` environment variables, `PATH`, the current working
+  directory, relative `PATH` entries, the project, and the artifact are never searched.
+  **Increment 1 is implemented; Increment 2 (publisher identity) is blocked, so `SIGNTOOL`
+  is false and no SignTool execution occurs.** Catalog signing is not ruled out by an empty
+  table and is documented as a limitation.
+- **SEC-007** is `FAILED`/`CRITICAL`/`HIGH` only when a verifier reports a recognized
+  rejection marker. Unrecognized or localized output is `UNVERIFIED`, which leaves
+  `SEC-007`/`SEC-008` `SKIPPED`/`CAPABILITY_UNAVAILABLE` rather than asserting an invalid
+  signature.
 - **SEC-008** is `FAILED`/`HIGH`/`HIGH` only when a verifier reports an expired or
   not-yet-valid certificate.
 - **SEC-009** is `WARNING`/`MEDIUM`/`HIGH` when the signature is valid but not timestamped.
@@ -514,7 +533,8 @@ fatal root error (unresolvable or not a directory) remains `SYS-003`/`ERROR`.
 | `SYS-005` | Packager is detected but not supported for deep diagnostics | `SKIPPED` / `UNSUPPORTED_PACKAGER` | P2 |
 
 Packager detection inspects specs, `[tool.*]` tables, known dependency names, canonical
-`cx_Freeze`/`py2exe` imports and `setup()` options in `setup.py`, `pysidedeploy.spec`, and
+`cx_Freeze`/`py2exe` imports and `setup()` options in `setup.py` (including the
+`setuptools.setup(...)`/`distutils.core.setup(...)` attribute form), `pysidedeploy.spec`, and
 `*.nuitka-project`. A detected but unsupported packager produces `SYS-005` and prevents
 `READY`; a project with no recognized packager remains eligible for `PROJ-008`.
 
@@ -679,13 +699,13 @@ Precedence is strict: `BLOCKED` > `REVIEW_REQUIRED` > `PASS_WITH_WARNINGS` > `RE
 | Complete audit; one `HIGH` `FAILED` with `HIGH` confidence | `REVIEW_REQUIRED` |
 | Complete audit; one `CRITICAL` `FAILED` with `HIGH` confidence | `BLOCKED` |
 | Complete audit; one `CRITICAL` `WARNING` with `MEDIUM` confidence | `REVIEW_REQUIRED` |
-| Windows target; SignTool unavailable; everything else passes | `REVIEW_REQUIRED` (coverage gap) |
+| Windows target; SignTool not publisher-verified (Increment 2 blocked); everything else passes | `REVIEW_REQUIRED` (coverage gap) |
 | Windows artifact on Linux; `ART-007` skipped | `REVIEW_REQUIRED` (coverage gap) |
 | Linux or macOS target (`PROJ-012`) | `REVIEW_REQUIRED` (target-coverage gap) |
 | No target supplied or inferred (`PROJ-009`) | `REVIEW_REQUIRED` (target-coverage gap) |
 | Private key material or a credential file in the project | `BLOCKED` |
 | Unsigned Windows executable, everything else passes | `REVIEW_REQUIRED` (`SEC-006` `HIGH`/`HIGH`) |
-| Signed Windows executable with a valid verifier and timestamp | no signature finding; readiness follows other checks |
+| Signed Windows executable with a valid verifier and timestamp (only after both ADR-0027 increments pass) | no signature finding; readiness follows other checks |
 | Inno Setup upgrade-overwrite heuristic (`INST-003`) | `REVIEW_REQUIRED` (`CRITICAL`/`MEDIUM`) |
 | NSIS/MSI installer detected | `REVIEW_REQUIRED` (`INST-008` unsupported coverage gap) |
 | Unknown packager; no other findings | `REVIEW_REQUIRED` (coverage gap) |

@@ -3,8 +3,17 @@
 > Durable V1.1 Phase 4 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
 
 - **Snapshot date:** 2026-12-12
-- **Current phase:** V1.1 Phase 4 target coverage and policy complete; V1 feature-complete
-  and release-prepared at `1.0.0`. V1.1's planned remediation (Phases 0–4) is complete.
+- **Current phase:** V1.1 Phase 4 target coverage and policy complete; ADR-0027 accepted and
+  SignTool Increment 1 implemented; Increment 2 blocked; V1 feature-complete and
+  release-prepared at `1.0.0`. V1.1's planned remediation (Phases 0–4) is complete.
+- **SignTool trust:** ADR-0027 accepted 2026-12-12. Increment 1 (OS-known-folder anchoring,
+  ACL/volume validation, reparse rejection, containment, process isolation) is implemented
+  and locally verified. A 29-test native Windows suite and CI step are prepared but have not
+  run on Windows, so Increment 1 is **partially validated**. Increment 2 (Microsoft publisher
+  identity) is **blocked** on genuine publisher evidence; `SIGNTOOL` is false and no SignTool
+  execution occurs. Records:
+  [phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md](phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md)
+  and [phases/V1_1_WINDOWS_TRUST_VALIDATION.md](phases/V1_1_WINDOWS_TRUST_VALIDATION.md).
 - **Next phase:** no planned V1.1 remediation remains. Further work is V1.2 feature work and
   needs a new phase decision. Phase 7 (runtime smoke test) remains deferred and needs a
   superseding ADR to ADR-0009.

@@ -1,22 +1,84 @@
-# Session Memory — V1.1 Phase 4 Target Coverage and Policy Handoff
+# Session Memory — V1.1 Post-Review Remediation Handoff
 
 - **Date:** 2026-12-12
-- **Phase:** V1.1 Phase 4 complete (target coverage and policy); V1.1's planned remediation
-  (Phases 0–4) complete; V1 feature-complete
+- **Phase:** V1.1 post-review remediation complete in the working tree (uncommitted); V1.1
+  Phase 4 complete; V1 feature-complete
 - **Next phase:** none scheduled for V1.1. Further work is V1.2 feature work and needs a new
   phase decision. Phase 7 (runtime smoke test) remains deferred and needs a superseding ADR
   to [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
 - **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
-- **Git state:** baseline `main` and `origin/main` at `e5f902c` (provisioning hardening);
-  the product rebranding and engine regression fixes are committed through `d39dd98`,
-  which is the revision pinned by `SKILL.md`. The later provisioning-hardening commit is
-  pushed but is not part of that pinned engine revision. The V1.1 Phase 0 documentation,
-  Phase 1 correctness fixes, Phase 2 provisioning changes, Phase 3 artifact changes, and
-  Phase 4 target-coverage changes are uncommitted.
+- **Git state:** review candidate `61dae3d` on `main`/`origin/main`; the remediation branch
+  `fix/v1.1-post-review-remediation` was created from it and every remediation change is
+  uncommitted. `main` and `origin/main` were not changed. The pin `d39dd98` was not updated.
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
+
+## V1.1 SignTool trust implementation (2026-12-12, uncommitted)
+
+- ADR-0027 accepted by the owner on 2026-12-12. Interim SignTool execution is **not**
+  permitted in V1.1.
+- **Increment 1 complete and locally verified.** New `platform/known_folders.py`
+  (`SHGetKnownFolderPath`) and `platform/windows_trust.py` (pure ACL evaluator + `ctypes`
+  backend); `parsing/authenticode.py` now uses OS-known anchors, fixed-volume/NTFS and ACL
+  validation, reparse rejection, direct-child containment, minimal child environment, neutral
+  working directory, and explicit absolute invocation. `capabilities.SIGNTOOL` is true only
+  for a publisher-verified tool.
+- **Increment 2 blocked.** No reliable Microsoft publisher identity evidence (subject,
+  issuer, root, thumbprint, rotation) is available. `PUBLISHER_IDENTITY_VERIFIED = False`;
+  `SigntoolVerifier.from_host` returns `None`; no `WinVerifyTrust` call is wired into
+  execution. `SEC-006`–`SEC-010` remain `SKIPPED`/`CAPABILITY_UNAVAILABLE` for a present
+  signature.
+- **Verification:** `770 passed, 34 skipped` (5 PowerShell + 29 native-Windows skips);
+  `775 passed, 29 skipped` with `pwsh`; `775 passed, 29 skipped` on Python 3.11.18 and
+  3.12.16 with `pwsh`; coverage `89%` (7547 statements, 801 missed); Ruff check/format clean
+  (212 files); Mypy clean (71 source files); security invariants OK; `doctor 1.0.0`;
+  `git diff --check` clean.
+- **Windows-native validation:** a 29-test suite is authored at
+  `tests/windows/test_increment1_native.py`; a `windows-latest` step was added to
+  `.github/workflows/ci.yml`. It has not run on Windows in this environment, so Increment 1
+  is **partially validated**. Real SDK discovery, ACL/junction/mount-point rejection,
+  `WinVerifyTrust` identity, valid/invalid/unsigned/tampered artifacts, 32/64-bit Python,
+  PowerShell 5.1/7, and network-disabled verification remain outstanding.
+- **Publisher evidence:** none. `scripts/collect_signtool_identity.py` is prepared to inspect
+  a genuine SDK without executing SignTool; no Windows host or genuine SDK is available.
+  Increment 2 is **blocked**.
+- **Release:** V1.1 remains `NOT READY`. Full records:
+  [phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md](phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md)
+  and [phases/V1_1_WINDOWS_TRUST_VALIDATION.md](phases/V1_1_WINDOWS_TRUST_VALIDATION.md).
+- No commit, push, tag, publication, or bundle build occurred.
+
+## V1.1 post-review remediation (2026-12-12, uncommitted)
+
+- Full record: [phases/V1_1_POST_REVIEW_REMEDIATION.md](phases/V1_1_POST_REVIEW_REMEDIATION.md).
+- P1: `parsing/authenticode.py` discovers SignTool only on a Windows host, only below an
+  absolute `%ProgramFiles*%\Windows Kits\{10,8.1}\bin\<version>\<arch>` root, only as a
+  non-symlink console PE whose machine type matches its architecture directory, never from
+  `PATH`/CWD/project/artifact, and re-resolves it before each run.
+  `platform/capabilities.py` derives `SIGNTOOL` from the same discovery. The planted-tool
+  reproduction no longer executes and reports `SEC-006`–`SEC-010`
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
+- P2: non-Windows hosts never run a same-named tool; only recognized failure markers produce
+  `INVALID`, and unrecognized output is `UNVERIFIED` (leaving `SEC-007`/`SEC-008` skipped).
+- P3: a fatal artifact root error makes security checks `ERROR` with the root cause and a
+  `SYS-003`; `engine/runner.py` deduplicates identical `(code, message)` errors so the
+  artifact and security modules contribute one record. Bounded partial inventories stay
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE` with the specific skipped-entry or scan-error reason.
+- Also fixed: `setuptools.setup(...)` attribute-call detection; stale README runtime-smoke
+  statement. The dead `EngineStatus.FAILED` branch and `CAPABILITY_UNAVAILABLE` reuse were
+  confirmed and left unchanged.
+- P4: run `48973202504` fails all six quality jobs at `Tests`; logs return HTTP 403 and
+  annotations expose only exit code 1. The candidate tree passes locally on Python
+  3.11.18/3.12.16/3.13.15, in a depth-1 tagless clone, in a fresh latest-dependency venv,
+  and with `pwsh` 7.4.6 (`725 passed`). SignTool cannot explain the Ubuntu failures. Two
+  bootstrap tests were hardened for Windows/root portability, but the remote cause is not
+  established.
+- Verification: `720 passed, 5 skipped`; `725 passed` with `pwsh`; coverage `92%` (7074
+  statements, 578 missed); Ruff check/format clean (201 files); Mypy clean (69 source
+  files); security invariants OK; `doctor 1.0.0`; `git diff --check` clean.
+- Not done: commit, push, tag, publish, bundle rebuild, pin update, ADR, or Windows-native
+  and real-Authenticode execution. The V1.1 release remains `NOT READY`.
 
 > **Release-state correction (verified 2026-12-12).** The annotated tag `v1.0.0` exists
 > locally and on `origin` and points at `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (tag
@@ -825,17 +887,18 @@ the Phase 2 master prompt and closed the gaps:
 | Cross-platform CI | Linux + Windows, Python 3.11–3.13; clean-install package job |
 | Release workflow | Tag-triggered sdist/wheel build, `twine check`, wheel verification, GitHub release |
 | Runtime execution | None (V1.1; ADR-0009) |
+| SignTool trust | ADR-0027 accepted; Increment 1 implemented; Increment 2 blocked; `SIGNTOOL` false; no SignTool execution |
 | `SKILL.md` | Canonical; pins full SHA `d39dd988efdc314234e1d329e03ffc9346fadc8a`; Bash 3.2+ and PowerShell 5.1+; bundle is byte-identical (ADR-0019, ADR-0024) |
 | Bundle layout | `python-desktop-release-auditor/` containing `SKILL.md` + `src/` + `scripts/` + `schemas/` + `engine-manifest.json` + public docs; built by `scripts/build_agensi_bundle.py` (ADR-0020, ADR-0022) |
 | Bundle integrity | `engine-manifest.json` (`manifest_version` 1) + `scripts/verify_engine.py`; embedded byte-for-byte in both bootstraps; integrity record, not a signature |
 | Git-error handling | `scripts/sanitize_git_error.py`, fail-closed; raw Git output and credentials are never printed |
 | Python baseline | 3.11+ |
 | Runtime dependencies | None (stdlib only) |
-| Tests | **696 passed, 5 skipped** |
-| Coverage | **92%** (6930 statements, 578 missed) |
+| Tests | **770 passed, 34 skipped** (775 passed, 29 skipped with `pwsh`) |
+| Coverage | **89%** (7547 statements, 801 missed) |
 | Rule catalog | `2026.12.5` |
 | Ruff | Clean |
-| Mypy | Clean, 69 source files |
+| Mypy | Clean, 71 source files |
 | CLI version | `doctor 1.0.0` (V1.1 tree unreleased; published `v1.0.0` is pre-rebranding) |
 
 ## 3. Implemented fingerprinting capabilities
@@ -1042,7 +1105,10 @@ The Phase 3 refresh exited `0` and produced 2487 nodes, 7343 edges, and 188 comm
 Phase 4 refresh exited `0` and produced 2519 nodes, 7406 edges, and 205 communities;
 follow-up queries resolved `target_coverage_gap`,
 `target_is_outside_validated_coverage`, `PROJ-012`, and the
-`test_phase4_target_policy.py` cases, confirming the changed area is in the graph.
+`test_phase4_target_policy.py` cases, confirming the changed area is in the graph. The
+latest ADR-0027/native-validation refresh exited `0` and produced 2795 nodes, 8284 edges,
+and 210 communities; queries resolved `evaluate_acl`, `WindowsSecurityBackend`,
+`find_trusted_signtool`, `test_increment1_native.py`, and the evidence collector.
 `SKILL.md` is a Markdown contract; its fenced bootstrap code is not indexed as code symbols,
 so the executable tests remain the proof.
 

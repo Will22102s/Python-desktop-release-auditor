@@ -247,7 +247,7 @@ class AuditEngine:
         findings = _assign_finding_ids(_deduplicate_findings(raw_findings))
         checks = _link_findings(all_checks, findings)
 
-        errors = tuple(error for result in results for error in result.errors)
+        errors = _deduplicate_errors(tuple(error for result in results for error in result.errors))
         if deadline_error is not None:
             errors = (*errors, deadline_error)
 
@@ -412,6 +412,24 @@ def _normalize_module_result(result: ModuleResult) -> ModuleResult:
             SkipReason.DISABLED_BY_CONFIG,
         )
     return replace(result, status=status, skip_reason=skip_reason)
+
+
+def _deduplicate_errors(errors: Iterable[ModuleError]) -> tuple[ModuleError, ...]:
+    """Collapse identical engine errors reported by more than one module.
+
+    Two modules can inspect the same unreadable input and produce the same
+    ``(code, message)``. Check-level results stay per-module; the completeness
+    error list keeps the first record so the report does not repeat it.
+    """
+    seen: set[tuple[str, str]] = set()
+    unique: list[ModuleError] = []
+    for error in errors:
+        key = (error.code, error.message)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(error)
+    return tuple(unique)
 
 
 def _deduplicate_findings(findings: Iterable[Finding]) -> tuple[Finding, ...]:

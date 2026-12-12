@@ -172,7 +172,8 @@ Capabilities include:
 - Credential-shaped assignments.
 - Release database and debug-artifact detection.
 - Static certificate-table inspection.
-- Capability-gated Authenticode verification.
+- Capability-gated Authenticode verification under the ADR-0027 trust model (Increment 1
+  confinement implemented; Increment 2 publisher identity blocked).
 - Signer and timestamp checks.
 - SmartScreen distribution guidance.
 
@@ -261,7 +262,14 @@ Symlinks are not followed during normal traversal.
 
 ### Authenticode Verification
 
-Where supported, Windows signature verification may use a narrowly controlled SignTool invocation with fixed arguments and a timeout.
+Where supported, Windows signature verification may use a narrowly controlled SignTool
+invocation with fixed arguments and a timeout. ADR-0027 requires OS-known Program Files
+discovery, fixed-volume/NTFS and ACL validation, reparse rejection, component containment, a
+minimal child environment, and a neutral working directory. Increment 1 (confinement) is
+implemented; Increment 2 (Microsoft publisher identity via `WinVerifyTrust`) is blocked
+because the expected publisher identity has not been established from reliable evidence.
+Until both increments pass, SignTool is not executed and a present signature is
+`SKIPPED`/`CAPABILITY_UNAVAILABLE`.
 
 This is a specific, capability-gated exception; it does not execute the inspected application.
 
@@ -271,7 +279,7 @@ This is a specific, capability-gated exception; it does not execute the inspecte
 
 A successful audit does not prove that an application will start correctly on another computer, work on a clean Windows installation, or behave correctly after installation.
 
-Runtime smoke testing remains deferred to V1.1 under ADR-0009.
+Runtime smoke testing remains deferred under ADR-0009 and is not part of V1.1.
 
 See [Security Model](docs/SECURITY_MODEL.md) and [Limitations](docs/LIMITATIONS.md).
 

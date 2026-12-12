@@ -1,10 +1,10 @@
 # Architecture — Python Desktop Release Auditor
 
-- **Status:** Phase 8 implemented (authoritative for technical structure); V1.1 Phase 1 and
-  Phase 3 refinements applied
-- **Version:** 0.5
+- **Status:** Phase 8 implemented (authoritative for technical structure); V1.1 Phase 1,
+  Phase 3, and ADR-0027 Increment 1 refinements applied; Increment 2 blocked
+- **Version:** 0.6
 - **Date:** 2026-12-05 (V1.1 Phase 1 note added 2026-12-09; V1.1 Phase 3 note added
-  2026-12-11)
+  2026-12-11; ADR-0027 Increment 1 added 2026-12-12)
 - **Related:** [PRODUCT_SPEC.md](PRODUCT_SPEC.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [SECURITY_MODEL.md](SECURITY_MODEL.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md)
 
 > Public identity: **Python Desktop Release Auditor**. The `doctor` CLI, `release_doctor`
@@ -265,8 +265,12 @@ Phase 5 adds security, redaction, and installer inspection:
 - `io/redaction.py`: `PatternRedactor` and shared secret patterns; evidence carries only
   the path, line, pattern class, and length;
 - `parsing/secrets.py`: secret file classification and bounded text scanning;
-- `parsing/authenticode.py`: static certificate-table inspection and the capability-gated
-  `SigntoolVerifier`;
+- `parsing/authenticode.py`: static certificate-table inspection, OS-anchored SignTool
+  discovery, reparse/containment validation, and the capability-gated `SigntoolVerifier`;
+- `platform/known_folders.py`: OS-reported Program Files anchors (never environment
+  variables);
+- `platform/windows_trust.py`: the ACL/volume/file-identity evaluator and its `ctypes`
+  Windows backend;
 - `parsing/iss.py`: section, directive, and quote-aware parameter helpers;
 - `parsing/pe.py`: exposes the certificate-table directory size and `has_signature`;
 - `modules/support.py`: shared expected-executable and main-executable selection, reused
@@ -275,8 +279,13 @@ Phase 5 adds security, redaction, and installer inspection:
 
 A missing installer input makes the installer module `NOT_APPLICABLE`, not a coverage
 gap. A detected NSIS/WiX/MSI input or a missing signature verifier is a coverage gap. The
-security module never runs an inspected file; the only subprocess is a fixed-argument
-`signtool verify` when the capability is present. See ADR-0017.
+security module never runs an inspected file. Under ADR-0027, SignTool discovery validates
+the OS-known Program Files anchor, the ACL/volume, every path component's reparse status,
+containment, and the PE/architecture facts. **Increment 1 is implemented; Increment 2
+(publisher identity) is blocked because the expected Microsoft publisher identity has not
+been established from reliable evidence.** Until both increments pass, `SIGNTOOL` is false,
+the audit never launches SignTool, and `SEC-006`–`SEC-010` remain
+`SKIPPED`/`CAPABILITY_UNAVAILABLE` when an embedded signature is present.
 
 ---
 
@@ -375,6 +384,8 @@ python-desktop-release-auditor/
 │       │   └── hashing.py
 │       ├── platform/
 │       │   ├── capabilities.py     # host capability probe
+│       │   ├── known_folders.py    # OS-known Program Files anchors
+│       │   ├── windows_trust.py    # ACL/volume/file-identity trust checks
 │       │   └── targets.py          # TargetSpec parsing
 │       ├── rules/
 │       │   ├── catalog.py          # RuleDefinition registry
@@ -491,6 +502,8 @@ src/release_doctor/
 │   └── project_metadata.py
 ├── platform/
 │   ├── capabilities.py
+│   ├── known_folders.py
+│   ├── windows_trust.py
 │   └── targets.py
 ├── reporting/
 │   ├── artifact_manifest.py
@@ -924,7 +937,7 @@ Initial capability vocabulary:
 | `HOST_WINDOWS` | Running on Windows |
 | `HOST_LINUX` | Running on Linux |
 | `HOST_MACOS` | Running on macOS |
-| `SIGNTOOL` | `signtool.exe` is available |
+| `SIGNTOOL` | A publisher-verified Microsoft SignTool is available under ADR-0027. Discovery also requires an OS-known Program Files anchor, a fixed NTFS volume, ACL validation, reparse rejection, and containment. In this implementation Increment 2 is blocked, so the flag is false. |
 | `WINVERIFYTRUST` | WinVerifyTrust/API-based signature verification available |
 | `MSITOOLS` | MSI database inspection tooling available |
 | `SEVENZIP` | 7-Zip available for read-only archive listing |
@@ -980,7 +993,9 @@ Phase 5 provides:
 - `SEC-001`–`SEC-011` and `INST-001`–`INST-008` rule implementations and the `security`
   and `installer` production modules;
 - pattern-based redaction, static secret scanning, static certificate-table inspection,
-  capability-gated Authenticode verification, and Inno Setup text parsing (ADR-0017).
+  capability-gated Authenticode verification, and Inno Setup text parsing (ADR-0017);
+- ADR-0027 Increment 1 OS-root confinement, ACL/reparse validation, and process isolation.
+  Increment 2 publisher identity is blocked; no SignTool execution is enabled.
 
 Phase 6 provides:
 - JSON, Markdown, and HTML report writers and recursive redaction;

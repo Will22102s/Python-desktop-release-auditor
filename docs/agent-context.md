@@ -5,19 +5,42 @@
 
 ## 0. Resume snapshot (2026-12-12)
 
-- **V1.1 Phase 4 target coverage and policy complete; V1 feature-complete and
-  release-prepared at `1.0.0`; Phase 7 deferred to V1.1.** ADR-0026 is accepted (owner
-  option 1) and V1.1's planned remediation (Phases 0–4) is complete. The annotated `v1.0.0`
-  tag and GitHub Release exist at `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (2026-12-05,
-  pre-rebranding, catalog `2026.12.2`, `License: Proprietary`); they are not V1.1
-  artifacts. The evidence, plan, Phase 1–4 completion records, and the finalization report
-  are in [phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md) and
+- **ADR-0027 accepted; SignTool Increment 1 implemented; Increment 2 blocked.** The owner
+  accepted ADR-0027 on 2026-12-12 and did **not** authorize interim execution. Increment 1
+  (OS-known Program Files anchors, fixed-volume/NTFS and ACL validation, reparse rejection,
+  component containment, minimal child environment, neutral working directory, explicit
+  absolute invocation) is implemented in `platform/known_folders.py`,
+  `platform/windows_trust.py`, and `parsing/authenticode.py`. Increment 2 (Microsoft
+  publisher identity via `WinVerifyTrust`) is blocked because the expected
+  subject/issuer/root/thumbprint has not been established from reliable evidence.
+  `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
+  occurs. A 29-test native Windows suite (`tests/windows/test_increment1_native.py`) and a
+  `windows-latest` CI step are prepared but have not run on Windows, so Increment 1 is
+  **partially validated**; Increment 2 is **blocked** on genuine publisher evidence. Full
+  records:
+  [phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md](phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md)
+  and [phases/V1_1_WINDOWS_TRUST_VALIDATION.md](phases/V1_1_WINDOWS_TRUST_VALIDATION.md).
+- **V1.1 post-review remediation complete in the working tree; V1.1 Phase 4 complete; V1
+  feature-complete and release-prepared at `1.0.0`; Phase 7 deferred to V1.1.** The
+  remediation branch is `fix/v1.1-post-review-remediation` from review candidate
+  `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a`. P1 (planted SignTool execution), P2
+  (non-Windows discovery and output classification), P3 (fatal artifact error semantics),
+  and four lower-priority observations are addressed; changes are uncommitted. The full
+  record is [phases/V1_1_POST_REVIEW_REMEDIATION.md](phases/V1_1_POST_REVIEW_REMEDIATION.md).
+  Remote CI run `48973202504` still fails all six quality jobs at `Tests`; logs return HTTP
+  403 and the cause is not established. The V1.1 release remains `NOT READY`.
+- **V1.1 Phase 4 target coverage and policy complete.** ADR-0026 is accepted (owner
+  option 1). The annotated `v1.0.0` tag and GitHub Release exist at
+  `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (2026-12-05, pre-rebranding, catalog
+  `2026.12.2`, `License: Proprietary`); they are not V1.1 artifacts. The evidence, plan,
+  Phase 1–4 completion records, and the finalization report are in
+  [phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md) and
   [phases/V1_1_FINALIZATION_REPORT.md](phases/V1_1_FINALIZATION_REPORT.md).
-- Baseline commit `e5f902c1917a95485d4d3b7fbca676307da8944a`; `doctor 1.0.0`; rule catalog
-  `2026.12.3` at the Phase 0 baseline, `2026.12.4` after Phase 1, and `2026.12.5` after
-  Phase 4; report schema `1.0`.
-- 696 tests pass, 5 skipped (the PowerShell execution tests; `pwsh` is absent on this host);
-  coverage 92% (6930 statements, 578 missed); Ruff, format, and Mypy clean (69 source files).
+- Baseline commit `61dae3d` for the remediation; `doctor 1.0.0`; rule catalog
+  `2026.12.5`; report schema `1.0`.
+- 720 tests pass, 5 skipped (the PowerShell execution tests; `pwsh` is absent on this host);
+  725 pass with `pwsh`; coverage 92% (7074 statements, 578 missed); Ruff, format, and Mypy
+  clean (69 source files).
 - V1.1 Phase 1 fixed: dependency support distributions (`PySide6-Essentials`, PyQt6
   support packages), `ART-003` zero-byte/unrelated DLL false pass, `cx_Freeze`/`py2exe`
   `setup.py` detection, `RES-003` static-scope wording, and bundle `engine_revision`
@@ -142,6 +165,8 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | V1.1 Phase 2 — Provisioning hardening | ✅ Complete (2026-12-10) |
 | V1.1 Phase 3 — Coverage-aware artifact inspection | ✅ Complete (2026-12-11) |
 | V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) |
+| V1.1 post-review remediation | ✅ Complete in working tree (2026-12-12, uncommitted) |
+| V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12): Increment 1 complete; Increment 2 blocked |
 
 Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,
 `release-doctor.toml` configuration, and CI policy/exit-code integration. Phase 8 added the
@@ -268,6 +293,14 @@ than adding a third description.
   an unknown target keeps `PROJ-009`. `--allow-incomplete` may pass the policy but never
   readiness. Rule-level target mismatch stays `NOT_APPLICABLE`; ADR-0007 is amended only at
   the audit claim level. ADR-0026.
+- **V1.1 SignTool trust:** ADR-0027 is accepted (2026-12-12) and interim execution is not
+  authorized. Increment 1 uses OS-known Program Files anchors, fixed-volume/NTFS and ACL
+  validation, reparse rejection, component containment, a minimal child environment, a
+  neutral working directory, and explicit absolute invocation. Increment 2 (`WinVerifyTrust`
+  + verified Microsoft publisher identity) is blocked pending reliable evidence;
+  `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
+  occurs. `SEC-006`–`SEC-010` remain `SKIPPED`/`CAPABILITY_UNAVAILABLE` for a present
+  signature. Report schema `1.0`, rule IDs, package `1.0.0`, and exit codes are unchanged.
 - **Product identity:** the public name is **Python Desktop Release Auditor** (short name
   **Release Auditor**), positioned as "Security. Dependencies. Packaging. Release
   readiness." The distribution name, CLI `doctor`, import package `release_doctor`,
@@ -357,8 +390,12 @@ Completion evidence: `docs/phases/PHASE_08.md`.
 - `graphify-out/` is gitignored and regenerable. The local graph was refreshed after the
   Phase 8 structural change, the V1 release-preparation change, the V1 blocker remediation
   on 2026-12-05, the skill-provisioning and engine-fix change on 2026-12-06, V1.1 Phase 1
-  on 2026-12-09, V1.1 Phase 2 on 2026-12-10, V1.1 Phase 3 on 2026-12-11, and V1.1 Phase 4 on
-  2026-12-12. The Phase 3 refresh produced 2487 nodes, 7343 edges, and 188 communities; the
+  on 2026-12-09, V1.1 Phase 2 on 2026-12-10, V1.1 Phase 3 on 2026-12-11, V1.1 Phase 4 on
+  2026-12-12, the ADR-0027 Increment 1 change on 2026-12-12, and the native-validation
+  documentation on 2026-12-12. The Phase 3 refresh produced 2487 nodes, 7343 edges, and 188
+  communities; the latest ADR-0027/native-validation refresh produced 2795 nodes, 8284 edges,
+  and 210 communities, with queries resolving `evaluate_acl`, `WindowsSecurityBackend`,
+  `find_trusted_signtool`, `test_increment1_native.py`, and the evidence collector; the
   Phase 4 refresh is verified with queries that resolve `target_coverage_gap`,
   `target_is_outside_validated_coverage`, `PROJ-012`, and the Phase 4 tests. `SKILL.md` is
   Markdown, so its fenced bootstrap code is not indexed as code symbols; the executable

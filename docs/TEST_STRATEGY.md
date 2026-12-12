@@ -1,9 +1,9 @@
 # Test Strategy — Python Desktop Release Auditor
 
 - **Status:** Phase 8 implemented (authoritative for testing); V1.1 Phase 3 partial-inventory
-  cases added
-- **Version:** 0.5
-- **Date:** 2026-12-05 (V1.1 Phase 3 cases added 2026-12-11)
+  cases and ADR-0027 SignTool trust cases added
+- **Version:** 0.6
+- **Date:** 2026-12-05 (ADR-0027 Increment 1 cases added 2026-12-12)
 - **Related:** [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [SECURITY_MODEL.md](SECURITY_MODEL.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md)
 
 > This document defines how the product proves that its findings are correct, deterministic, and safe.
@@ -203,7 +203,9 @@ Artifact fixtures:
 
 The synthetic certificate table is not a cryptographically valid signature. Tests inject a
 `SignatureVerifier` to exercise valid, invalid, expired, untimestamped, and signer-mismatch
-states. The production path uses `signtool verify` only when `SIGNTOOL` is available.
+states. Under ADR-0027 the production path may use `signtool verify` only when Increment 1
+(confinement) and Increment 2 (publisher identity) both pass. Increment 2 is blocked in this
+implementation, so `SIGNTOOL` is false and the host verifier is never constructed.
 
 ### 3.2.5 V1.1 Phase 1 correctness fixtures
 
@@ -489,14 +491,41 @@ Determinism is not expected across different tool versions, rule catalog version
 
 | Test | Where | Expectation |
 |---|---|---|
-| Windows host + Windows target | `windows-latest` | Signature checks execute |
+| Windows host + Windows target | `windows-latest` | Signature checks remain `SKIPPED` until ADR-0027 Increment 2 passes |
 | Linux host + Windows target | `ubuntu-latest` | Signature checks `SKIPPED`; PE architecture checks still run |
 | Linux host + Linux target | `ubuntu-latest` | ELF checks (future) only; Windows rules `NOT_APPLICABLE` |
-| Missing SignTool | Windows without tool on PATH | `SKIPPED`/`CAPABILITY_UNAVAILABLE`; no pass |
+| Missing/untrusted SignTool | No OS-known SDK anchor, ACL failure, or Increment 2 blocked | `SKIPPED`/`CAPABILITY_UNAVAILABLE`; no pass |
 | Missing PE parser | Simulated | Not possible in V1 (built-in); test flag handling |
 | Unsupported packager | All | `SYS-005`; readiness ≤ `REVIEW_REQUIRED` |
 
 Cross-platform rule: **a skipped check never becomes a pass**, and readiness reflects the gap.
+
+### 8.1 ADR-0027 SignTool trust tests
+
+Increment 1 (confinement) is implemented and host-independently tested:
+
+- `tests/unit/parsing/test_authenticode.py`: `ProgramFiles*` environment redirection,
+  OS-known-folder injection, ACL/volume/hard-link failures, symlink and redirected-root
+  rejection, non-numeric version rejection, PE/architecture checks, containment, fixed
+  arguments, minimal child environment, neutral working directory, and the Increment 2
+  execution gate.
+- `tests/unit/platform/test_windows_trust.py`: DACL presence/NULL/defaulted, owner, allow and
+  inherit-only ACEs, dangerous masks, unsupported ACEs, fixed/NTFS volumes, hard links, and
+  reparse attributes.
+- `tests/unit/platform/test_capabilities.py`: `SIGNTOOL` is false for a confinement-only
+  tool and while Increment 2 is blocked.
+- `tests/unit/platform/test_known_folders.py`: non-Windows behavior, documented GUIDs, and
+  WOW64 duplicate-name handling.
+
+Increment 2 (publisher identity) is blocked. A dedicated native suite is committed at
+`tests/windows/test_increment1_native.py` (29 tests). It calls the real known-folder,
+volume, ACL, reparse, hard-link, file-identity, and process APIs and is skipped on
+non-Windows hosts. `.github/workflows/ci.yml` runs it on `windows-latest` with
+`python -m pytest tests/windows -q -rs`. Privilege-dependent tests skip with the exact
+requirement (Developer Mode / `SeCreateSymbolicLinkPrivilege`, administrator rights, or a
+native fixture). The suite has **not run** in the Linux validation environment; native
+results must be recorded before Increment 1 is treated as fully validated. Linux mocks do
+not establish native Windows security.
 
 CI matrix (Phase 1 onward):
 

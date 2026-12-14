@@ -1,12 +1,19 @@
 # Next Steps
 
-- **Current phase:** V1.1 post-review remediation complete in the working tree (2026-12-12);
-  V1.1 Phase 4 complete; V1 Phases 0–6 and 8 complete.
+- **Current phase:** V1.1 post-CI remediation 2 complete in the working tree (2026-12-14);
+  V1.1 post-review remediation and Phase 4 complete; V1 Phases 0–6 and 8 complete.
 - **Next phase:** V1.1 is feature-complete for its planned remediation. Any further work is
   V1.2 feature work (installer signatures, Qt GUI libraries, static build-command evidence,
   additional packagers) and requires its own ADR, rule IDs, fixtures, and Windows evidence.
   Phase 7 (runtime smoke test) remains deferred and needs a superseding ADR to
   [[adr/ADR-0009-runtime-test-separation|ADR-0009]].
+- **Post-CI remediation 2 (2026-12-14, uncommitted):** run `49217682770` at `048d487` failed
+  the Windows jobs. The Git Bash bootstrap harness now converts absolute Windows paths with
+  `cygpath -u` and handles `PATH` as a semicolon list; the missing-cache tests unset
+  `HOME`/`XDG_CACHE_HOME` in a test-only prelude. `platform/windows_trust.py` resolves
+  `OWNER RIGHTS` (`S-1-3-4`) against the descriptor's already-validated owner while
+  `CREATOR OWNER` (`S-1-3-0`) stays fail-closed. Record:
+  [[phases/V1_1_POST_CI_REMEDIATION_2]].
 - **Post-review remediation:** P1 (planted SignTool execution), P2 (non-Windows discovery and
   output classification), P3 (fatal artifact error semantics), and four lower-priority
   observations are addressed in the uncommitted
@@ -30,13 +37,15 @@
   stay denied, and existing children are inspected directly, with no blanket `CREATOR OWNER`
   exemption. Record: [[phases/V1_1_ACL_INHERITANCE_REMEDIATION]].
 - **Immediate next steps:** re-run Windows CI on Python 3.11–3.13 and record the results of
-  `tests/windows/test_increment1_native.py` on a real Windows host / `windows-latest`; obtain
+  all six quality matrix jobs, including `tests/windows/test_increment1_native.py` on
+  `windows-latest`; do not treat the local Linux result as Windows validation. Then obtain
   publisher-identity evidence from a genuine Windows SDK installation with
   `scripts/collect_signtool_identity.py`; implement `WinVerifyTrust` + signer matching only
   after that evidence exists; run Windows-native ACL, junction/mount-point, identity, 32/64-bit
   Python, PowerShell 5.1/7, and network-disabled validation; obtain the remote CI `Tests`
-  output. Do not enable SignTool or claim publisher trust before those steps pass, and do not
-  claim Windows validation from Linux. See [[phases/V1_1_WINDOWS_TRUST_VALIDATION]].
+  output. Do not enable SignTool or claim publisher trust before those steps pass. See
+  [[phases/V1_1_WINDOWS_TRUST_VALIDATION]] and
+  [[phases/V1_1_POST_CI_REMEDIATION_2]].
 - **Canonical specification:** [[PHASE_ROADMAP]] → “Phase 7 — Runtime Smoke Testing
   (Optional, V1.1)” and [[PHASE_ROADMAP]] → “Phase 8 — Testing, Documentation & SKILL.md”.
   The V1.1 remediation plan and the Phase 1/Phase 2/Phase 3/Phase 4 completion records are in

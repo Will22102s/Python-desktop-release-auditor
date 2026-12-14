@@ -434,6 +434,11 @@ Table-driven tests for all combinations in [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULE
 - The PowerShell block is checked statically for the pin, per-revision cache, interpreter
   preference (`py -3`, `python`), runner, bundle mode, and error classes. A PowerShell clone
   test runs when `pwsh` is available.
+- On Windows, the Bash harness converts each genuine absolute Windows path with
+  `cygpath -u` before passing it to Git Bash, and converts a `PATH` list segment-by-segment
+  from the Windows separator (`;`) to `:`. Relative values in the negative cache tests are
+  preserved unchanged. Tests that require `HOME`/`XDG_CACHE_HOME` to be genuinely absent
+  unset them in a test-only shell prelude, because Git Bash synthesizes `HOME` at startup.
 - The bundle builder copies the canonical `SKILL.md` byte-for-byte; tests assert identity
   and that a drifted bundle is refused. `test_release_packaging.py` checks every manifest
   hash and runs the shipped verifier.
@@ -516,23 +521,29 @@ Increment 1 (confinement) is implemented and host-independently tested:
   volumes, hard links, reparse attributes, and the accepted Amendment 1 matrix: stock
   `CREATOR OWNER:(OI)(CI)(IO)(F)` acceptance, harmless inherit-only ACEs, untrusted
   child-creation/`FILE_DELETE_CHILD` rejection, `NO_PROPAGATE_INHERIT`, explicit vs inherited
-  ACEs, and existing-child owner/DACL rejection (55 passing cases, no xfail).
+  ACEs, and existing-child owner/DACL rejection. It also covers contextual `OWNER RIGHTS`
+  (`S-1-3-4`) resolution: effective/materialized ACEs with a trusted owner pass, an untrusted
+  owner still fails, an `OWNER RIGHTS` ACE never masks untrusted child creation, malformed
+  inherit-only `OWNER RIGHTS` is harmless with a trusted owner, effective/malformed
+  `CREATOR OWNER` stays rejected, and neither principal is a global trust entry (64 passing
+  cases, no xfail).
 - `tests/unit/platform/test_capabilities.py`: `SIGNTOOL` is false for a confinement-only
   tool and while Increment 2 is blocked.
 - `tests/unit/platform/test_known_folders.py`: non-Windows behavior, documented GUIDs, and
   WOW64 duplicate-name handling.
 
 Increment 2 (publisher identity) is blocked. A dedicated native suite is committed at
-`tests/windows/test_increment1_native.py` (37 tests). It calls the real known-folder,
+`tests/windows/test_increment1_native.py` (39 tests). It calls the real known-folder,
 volume, ACL, reparse, hard-link, file-identity, and process APIs and is skipped on
 non-Windows hosts. It asserts the stock install roots pass and covers harmless inherit-only
-ACEs, untrusted child creation, existing-child owner/DACL failures, and NULL DACLs.
-`.github/workflows/ci.yml` runs it on `windows-latest` with
-`python -m pytest tests/windows -q -rs`. Privilege-dependent tests skip with the exact
+ACEs, materialized `OWNER RIGHTS` children, untrusted child creation, existing-child
+owner/DACL failures, and NULL DACLs. `.github/workflows/ci.yml` runs it on `windows-latest`
+with `python -m pytest tests/windows -q -rs`. Privilege-dependent tests skip with the exact
 requirement (Developer Mode / `SeCreateSymbolicLinkPrivilege`, administrator rights, or a
-native fixture). Windows CI has **not** been re-run since the ACL change; native results must
-be recorded before Increment 1 is treated as fully validated. Linux mocks do not establish
-native Windows security.
+native fixture). Windows CI run `49217682770` at `048d487` failed the Windows jobs; the
+resulting harness and `OWNER RIGHTS` fixes are uncommitted and need a fresh run. Native
+results must be recorded before Increment 1 is treated as fully validated. Linux mocks do
+not establish native Windows security.
 
 CI matrix (Phase 1 onward):
 

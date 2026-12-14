@@ -2,10 +2,17 @@
 
 > Durable V1.1 Phase 4 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
 
-- **Snapshot date:** 2026-12-13
-- **Current phase:** V1.1 ACL inheritance remediation uncommitted on top of `ab153cf`;
-  ADR-0027 Amendment 1 accepted (Option B) and implemented; V1.1 Phase 4 complete; V1
+- **Snapshot date:** 2026-12-14
+- **Current phase:** V1.1 post-CI remediation 2 uncommitted on top of `048d487`; ADR-0027
+  Amendment 1 accepted (Option B) and implemented; V1.1 Phase 4 complete; V1
   feature-complete and release-prepared at `1.0.0`.
+- **Post-CI remediation 2:** run `49217682770` at `048d487` failed every Windows job. The
+  Bash bootstrap harness now converts absolute Windows paths with `cygpath -u`, handles
+  `PATH` as a semicolon list, and unsets `HOME`/`XDG_CACHE_HOME` in a test-only prelude for
+  the missing-cache cases. `platform/windows_trust.py` resolves `OWNER RIGHTS` (`S-1-3-4`)
+  against the descriptor's already-validated owner; `CREATOR OWNER` (`S-1-3-0`) stays
+  distinct and fail-closed. Record:
+  [phases/V1_1_POST_CI_REMEDIATION_2.md](phases/V1_1_POST_CI_REMEDIATION_2.md).
 - **ACL inheritance remediation:** run `48995275868` at `ab153cf` failed 39 Windows tests. The
   harness fixes (temporary Bash script, Git Bash runner invocation, short PowerShell cache
   root, trusted-owner fixture, LF scripts) remain in the working tree. The owner accepted
@@ -18,7 +25,7 @@
   Python 3.11–3.13; Linux results are not Windows evidence.
 - **SignTool trust:** ADR-0027 accepted 2026-12-12. Increment 1 (OS-known-folder anchoring,
   ACL/volume validation, reparse rejection, containment, process isolation) is implemented
-  and locally verified. A 37-test native Windows suite and CI step are prepared but have not
+  and locally verified. A 39-test native Windows suite and CI step are prepared but have not
   run on Windows, so Increment 1 is **partially validated**. Increment 2 (Microsoft publisher
   identity) is **blocked** on genuine publisher evidence; `SIGNTOOL` is false and no SignTool
   execution occurs. Records:
@@ -33,9 +40,8 @@
   [phases/V1_1_FINALIZATION_REPORT.md](phases/V1_1_FINALIZATION_REPORT.md).
 - **Repository:** local checkout (absolute path intentionally omitted)
 - **Branch:** `fix/v1.1-post-review-remediation`
-- **Commit:** `ab153cf` (Windows trust validation hardening); the ACL inheritance and harness
-  remediation is uncommitted working-tree change on top of it. Do not push or amend as part
-  of this record.
+- **Commit:** `048d487` (Windows ACL inheritance fix); the post-CI remediation 2 is
+  uncommitted working-tree change on top of it. Do not push or amend as part of this record.
 
 ## One-paragraph state
 
@@ -62,6 +68,36 @@ and a benign symlink no longer raises `SYS-003`. V1.1 Phase 4 made target covera
 the audit claim: an unknown or non-Windows target is `PARTIAL`/`REVIEW_REQUIRED` with the
 default policy failing; `PROJ-012` reports a known non-Windows target; Windows behavior and
 rule-level `NOT_APPLICABLE` are unchanged. Rule catalog `2026.12.5`.
+
+## V1.1 post-CI remediation 2 (2026-12-14)
+
+- **Trigger:** GitHub Actions run `49217682770` at
+  `048d4871badbbccebee52706174f02a90f5c6599`. Ubuntu, security, and package jobs passed;
+  Windows 3.11 reported `32 failed, 801 passed, 11 skipped`; Windows 3.12/3.13 reported
+  `34 failed, 799 passed, 11 skipped`. Logs return HTTP 403, so only the two named native
+  ACL failures plus source-level diagnosis were available.
+- **Workstream A (test-only):** `tests/integration/test_skill_bootstrap.py` converts genuine
+  absolute Windows paths with `cygpath -u`, converts Windows `PATH` lists segment-by-segment
+  from `;` to `:`, preserves relative negative-test values, and keeps `cwd` native. The two
+  missing-cache tests use a test-only `unset HOME XDG_CACHE_HOME` prelude because Git Bash
+  synthesizes `HOME` at startup. Production cache validation and `SKILL.md` are unchanged.
+- **Workstream B:** `platform/windows_trust.py` resolves `OWNER RIGHTS` (`S-1-3-4`) against
+  the descriptor's already-validated owner; it is never added to `trusted_sids`.
+  `CREATOR OWNER` (`S-1-3-0`) stays distinct, unresolved, and fail-closed. An `OWNER RIGHTS`
+  ACE cannot rescue an untrusted owner or mask untrusted child creation, and existing
+  children are still inspected on their own descriptors. This implements Amendment 1 §6.1
+  item 4; no new ADR or public policy change.
+- **Tests:** unit file `64 passed` (was 55); native suite `39 tests` (was 37). No test was
+  deleted, weakened, or converted to a skip.
+- **Verification:** `811 passed, 44 skipped`; coverage `89%` (7597 statements, 799 missed);
+  Ruff check/format clean (216 files); Mypy clean (71 source files); security invariants OK;
+  `doctor 1.0.0`; `git diff --check` clean.
+- **Graphify:** `graphify update .` exited `0` with 2875 nodes, 8646 edges, 206 communities;
+  queries resolve `_trustee_is_trusted`, `_owner_rights_ace`,
+  `test_materialized_owner_rights_child_passes`, `_to_bash_path`, and `_to_bash_path_list`.
+- **Not done:** commit, push, tag, publish, bundle rebuild, pin update, or Windows execution.
+  The next Windows CI run must pass all six quality matrix jobs before Increment 1 is called
+  Windows-validated.
 
 ## V1.1 Phase 4 target coverage and policy (2026-12-12)
 
@@ -278,25 +314,25 @@ rule-level `NOT_APPLICABLE` are unchanged. Rule catalog `2026.12.5`.
 
 ```text
 .venv/bin/python -m pytest -q
-675 passed, 5 skipped (PowerShell execution tests; pwsh absent)
+811 passed, 44 skipped (39 Windows-native + 5 PowerShell; neither runs on this host)
 
 .venv/bin/python -m pytest --cov=release_doctor --cov-report=term
-TOTAL 6910 statements, 579 missed, 92%
+TOTAL 7597 statements, 799 missed, 89%
 
 .venv/bin/ruff check .
 All checks passed!
 
 .venv/bin/ruff format --check .
-198 files already formatted
+216 files already formatted
 
 .venv/bin/mypy src
-Success: no issues found in 69 source files
+Success: no issues found in 71 source files
 
 .venv/bin/doctor --version
 doctor 1.0.0
 
 .venv/bin/python scripts/check_security_invariants.py
-security invariants: OK (69 source files; subprocess allowlist: parsing/authenticode.py)
+security invariants: OK (71 source files; subprocess allowlist: parsing/authenticode.py)
 ```
 
 The Phase 3 changes are uncommitted working-tree changes; the verification bundle was
@@ -377,7 +413,8 @@ been run locally; they remain a CI matrix item.
   wheel verification, and tag-triggered GitHub release artifacts.
 - User documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
   `docs/RELEASING.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
-- 675 tests, 92% coverage, Ruff and Mypy clean; 5 PowerShell tests skipped on Linux.
+- 811 tests, 89% coverage, Ruff and Mypy clean; 44 skips are 39 Windows-native and 5
+  PowerShell tests on Linux.
 - No runtime third-party dependencies.
 
 ## Key architecture decisions
@@ -451,8 +488,9 @@ cd "<repository root>"
 .venv/bin/python scripts/check_security_invariants.py
 ```
 
-Next action: V1.1 Phase 4 is complete and V1.1's planned remediation (Phases 0–4) is done.
-There is no scheduled V1.1 remediation left; further work is V1.2 feature work and needs a
+Next action: V1.1 post-CI remediation 2 is complete in the working tree and V1.1's planned
+remediation is done. Re-run Windows CI on Python 3.11–3.13 and require all six quality matrix
+jobs to pass; Linux is not Windows evidence. Further work is V1.2 feature work and needs a
 new phase decision with its own ADR, rule IDs, fixtures, and Windows evidence. Do not
 implement runtime execution without an explicit go/no-go decision and a superseding ADR to
 ADR-0009. Keep [[SKILL]], [[CLI]], [[LIMITATIONS]], and [[RELEASING]] synchronized.

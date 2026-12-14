@@ -367,6 +367,40 @@ def test_existing_child_with_a_trusted_owner_passes(tmp_path: Path) -> None:
     assert decision.ok, decision.reason
 
 
+def test_materialized_owner_rights_child_passes(tmp_path: Path) -> None:
+    """An inherited OWNER RIGHTS ACE names the child's already-trusted owner."""
+    backend = _backend()
+    parent = tmp_path / "owner-rights-parent"
+    parent.mkdir()
+    _grant(parent, "*S-1-3-4:(OI)(CI)(IO)(W)")
+    child = parent / "child.exe"
+    child.write_bytes(b"MZ")
+    decision = inspect_acl_chain(
+        [(child, False)],
+        backend,
+        trusted_sids=_trusted_including_owner(backend, child),
+    )
+    assert decision.ok, decision.reason
+
+
+def test_inherit_only_owner_rights_does_not_hide_untrusted_child_creation(
+    tmp_path: Path,
+) -> None:
+    backend = _backend()
+    parent = tmp_path / "owner-rights-creation"
+    parent.mkdir()
+    _grant(parent, "*S-1-3-4:(OI)(CI)(IO)(W)")
+    _grant(parent, "*S-1-1-0:(W)")
+    decision = inspect_acl_chain(
+        [(parent, True)],
+        backend,
+        trusted_sids=_trusted_including_owner(backend, parent),
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+    assert "S-1-1-0" in decision.reason
+
+
 def test_existing_child_with_dangerous_effective_permissions_fails(tmp_path: Path) -> None:
     backend = _backend()
     child = tmp_path / "dangerous.exe"

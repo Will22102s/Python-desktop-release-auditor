@@ -8,6 +8,7 @@ import pytest
 
 from release_doctor.platform.windows_trust import (
     CONTAINER_INHERIT_ACE,
+    CREATOR_OWNER_SID,
     DELETE,
     DRIVE_FIXED,
     FILE_APPEND_DATA,
@@ -23,12 +24,15 @@ from release_doctor.platform.windows_trust import (
     INHERITED_ACE,
     NO_PROPAGATE_INHERIT_ACE,
     OBJECT_INHERIT_ACE,
+    OWNER_RIGHTS_SID,
+    TRUSTED_ACCOUNT_NAMES,
     WRITE_DAC,
     WRITE_OWNER,
     AceRecord,
     FileRecord,
     SecurityDescriptorRecord,
     VolumeRecord,
+    _trustee_is_trusted,
     evaluate_acl,
     inspect_acl_chain,
     resolve_trusted_sids,
@@ -300,6 +304,24 @@ def _creator_owner_ace(
     )
 
 
+def _owner_rights_ace(
+    mask: int = _FILE_ALL_ACCESS,
+    *,
+    inherit_only: bool = False,
+    inherited: bool = False,
+    ace_flags: int = 0,
+) -> AceRecord:
+    """An ``OWNER RIGHTS`` ACE naming the security descriptor's current owner."""
+    return AceRecord(
+        ace_type="allow",
+        mask=mask,
+        sid=_OWNER_RIGHTS,
+        inherit_only=inherit_only,
+        inherited=inherited,
+        ace_flags=ace_flags,
+    )
+
+
 def _standard_install_root_descriptor() -> SecurityDescriptorRecord:
     return _descriptor(
         aces=(
@@ -338,16 +360,7 @@ def test_inherit_only_creator_owner_without_child_creation_rights_passes() -> No
 def test_owner_rights_inherit_only_without_child_creation_rights_passes() -> None:
     decision = evaluate_acl(
         _descriptor(
-            aces=(
-                AceRecord(
-                    ace_type="allow",
-                    mask=_FILE_ALL_ACCESS,
-                    sid=_OWNER_RIGHTS,
-                    inherit_only=True,
-                    inherited=False,
-                    ace_flags=_INSTALL_ROOT_ACE_FLAGS,
-                ),
-            )
+            aces=(_owner_rights_ace(inherit_only=True, ace_flags=_INSTALL_ROOT_ACE_FLAGS),)
         ),
         _volume(),
         _file(),
@@ -355,6 +368,103 @@ def test_owner_rights_inherit_only_without_child_creation_rights_passes() -> Non
         directory=True,
     )
     assert decision.ok
+
+
+def test_owner_rights_is_contextual_to_the_trusted_owner() -> None:
+    # A materialized OWNER RIGHTS ACE names the object's owner. Both are
+    # trusted here, so the redundant grant must not reject the object.
+    decision = evaluate_acl(
+        _descriptor(aces=(_owner_rights_ace(),), owner_sid="S-1-5-32-544"),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=False,
+    )
+    assert decision.ok
+
+
+def test_owner_rights_never_rescues_an_untrusted_owner() -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_owner_rights_ace(),), owner_sid=_EVERYONE),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=False,
+    )
+    assert not decision.ok
+    assert "owner" in decision.reason
+
+
+def test_inherit_only_owner_rights_without_inheritance_flags_is_harmless() -> None:
+    # The owner is trusted, so a malformed inherit-only OWNER RIGHTS ACE cannot
+    # grant anything and does not reject the object. CREATOR OWNER in the same
+    # position stays fail-closed (see the dedicated case below).
+    decision = evaluate_acl(
+        _descriptor(aces=(_owner_rights_ace(inherit_only=True),), owner_sid="S-1-5-32-544"),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert decision.ok
+
+
+def test_owner_rights_does_not_mask_untrusted_child_creation() -> None:
+    decision = evaluate_acl(
+        _descriptor(
+            aces=(
+                _owner_rights_ace(inherit_only=True, ace_flags=_INSTALL_ROOT_ACE_FLAGS),
+                _allow(FILE_WRITE_DATA, _EVERYONE),  # FILE_ADD_FILE
+            )
+        ),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+def test_security_principals_are_not_global_trust_entries() -> None:
+    # CREATOR OWNER and OWNER RIGHTS stay distinct contextual principals. They
+    # are not account names in the trusted catalog, so resolve_trusted_sids can
+    # never add them to the trusted set.
+    assert CREATOR_OWNER_SID != OWNER_RIGHTS_SID
+    assert "CREATOR OWNER" not in TRUSTED_ACCOUNT_NAMES
+    assert "OWNER RIGHTS" not in TRUSTED_ACCOUNT_NAMES
+
+    owner_rights = _owner_rights_ace()
+    assert _trustee_is_trusted(owner_rights, "S-1-5-32-544", _TRUSTED)
+    assert not _trustee_is_trusted(owner_rights, _EVERYONE, _TRUSTED)
+    assert not _trustee_is_trusted(owner_rights, None, _TRUSTED)
+    # CREATOR OWNER cannot be resolved on the inspected object, even when the
+    # object's own owner is trusted.
+    assert not _trustee_is_trusted(_creator_owner_ace(), "S-1-5-32-544", _TRUSTED)
+
+
+def test_effective_creator_owner_stays_rejected() -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_creator_owner_ace(ace_flags=0),)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=False,
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+def test_inherit_only_creator_owner_without_inheritance_flags_fails_closed() -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_creator_owner_ace(ace_flags=INHERIT_ONLY_ACE),)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert not decision.ok
+    assert "inheritance flags" in decision.reason
 
 
 def test_creator_owner_with_untrusted_file_creation_rights_fails() -> None:
@@ -661,6 +771,49 @@ def test_inspect_acl_chain_rejects_a_dangerous_child_after_a_clean_parent(
 def test_existing_child_with_an_untrusted_owner_fails(tmp_path: Path) -> None:
     backend = _Backend(
         descriptor=_descriptor(owner_sid=_EVERYONE),
+        volume=_volume(),
+        file=_file(),
+    )
+    decision = inspect_acl_chain(
+        [(tmp_path / "child.exe", False)],
+        backend,
+        trusted_sids=_TRUSTED,
+    )
+    assert not decision.ok
+    assert "owner" in decision.reason
+
+
+def test_existing_child_with_materialized_owner_rights_passes(tmp_path: Path) -> None:
+    # A child inherits the install-root placeholder and materializes it as an
+    # effective OWNER RIGHTS ACE. The child's own owner is trusted, so the ACE
+    # is redundant and the child passes.
+    backend = _Backend(
+        descriptor=_descriptor(
+            aces=(
+                _allow(GENERIC_EXECUTE, "S-1-5-18"),
+                _owner_rights_ace(inherited=True, ace_flags=INHERITED_ACE),
+            ),
+            owner_sid="S-1-5-32-544",
+        ),
+        volume=_volume(),
+        file=_file(),
+    )
+    decision = inspect_acl_chain(
+        [(tmp_path / "child.exe", False)],
+        backend,
+        trusted_sids=_TRUSTED,
+    )
+    assert decision.ok
+
+
+def test_existing_child_owner_rights_does_not_rescue_an_untrusted_owner(
+    tmp_path: Path,
+) -> None:
+    backend = _Backend(
+        descriptor=_descriptor(
+            aces=(_owner_rights_ace(inherited=True, ace_flags=INHERITED_ACE),),
+            owner_sid=_EVERYONE,
+        ),
         volume=_volume(),
         file=_file(),
     )

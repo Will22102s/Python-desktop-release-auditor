@@ -287,7 +287,10 @@ containment, and the PE/architecture facts. ACL evaluation is inheritance-aware 
 Amendment 1: each object (anchor, `Windows Kits`, SDK major, `bin`, version, architecture,
 executable) is checked on its own owner and effective DACL; an inherit-only ACE is evaluated
 on the child where it becomes effective; `CREATOR OWNER`/`OWNER RIGHTS` are never trusted or
-blanket-exempt. **Increment 1 is implemented; Increment 2
+blanket-exempt. `OWNER RIGHTS` (`S-1-3-4`) is resolved contextually to the object's
+already-validated owner, so an effective ACE naming it is redundant but can never make an
+untrusted owner pass; `CREATOR OWNER` (`S-1-3-0`) remains unresolved and fail-closed.
+**Increment 1 is implemented; Increment 2
 (publisher identity) is blocked because the expected Microsoft publisher identity has not
 been established from reliable evidence.** Until both increments pass, `SIGNTOOL` is false,
 the audit never launches SignTool, and `SEC-006`–`SEC-010` remain

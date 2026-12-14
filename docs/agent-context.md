@@ -3,8 +3,19 @@
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
 
-## 0. Resume snapshot (2026-12-13)
+## 0. Resume snapshot (2026-12-14)
 
+- **Post-CI remediation 2 complete in the working tree; Windows CI pending.** GitHub Actions
+  run `49217682770` at `048d4871badbbccebee52706174f02a90f5c6599` passed Ubuntu, security,
+  and package jobs but failed every Windows job at `Tests` (32/34 failures; logs return HTTP
+  403, so only the two named ACL failures and source-level diagnosis were available). Two
+  fixes are uncommitted: (A) the Bash bootstrap tests convert genuine absolute Windows paths
+  with `cygpath -u`, handle `PATH` as a semicolon list, and unset `HOME`/`XDG_CACHE_HOME` in a
+  test-only prelude for the missing-cache cases; (B) `platform/windows_trust.py` resolves
+  `OWNER RIGHTS` (`S-1-3-4`) against the descriptor's already-validated owner while
+  `CREATOR OWNER` (`S-1-3-0`) stays distinct and fail-closed. Record:
+  [phases/V1_1_POST_CI_REMEDIATION_2.md](phases/V1_1_POST_CI_REMEDIATION_2.md). The next
+  Windows CI run must pass all six quality matrix jobs; Linux is not Windows evidence.
 - **ACL inheritance remediation complete in the working tree; ADR-0027 Amendment 1
   accepted.** GitHub Actions run `48995275868` at `ab153cf005c683334bd8fbe6134475bca89598bb`
   failed all 39 Windows tests (3.11/3.12/3.13). The harness fixes from
@@ -27,10 +38,10 @@
   publisher identity via `WinVerifyTrust`) is blocked because the expected
   subject/issuer/root/thumbprint has not been established from reliable evidence.
   `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
-  occurs. A native Windows suite (`tests/windows/test_increment1_native.py`, 37 tests since
-  the 2026-12-13 ACL cases; 29 at this increment) and a `windows-latest` CI step are prepared
-  but have not run on Windows, so Increment 1 is **partially validated**; Increment 2 is
-  **blocked** on genuine publisher evidence. Full records:
+  occurs. A native Windows suite (`tests/windows/test_increment1_native.py`, 39 tests since
+  the 2026-12-14 OWNER RIGHTS cases; 29 at the Increment 1 record) and a `windows-latest` CI
+  step are prepared but have not run on Windows, so Increment 1 is **partially validated**;
+  Increment 2 is **blocked** on genuine publisher evidence. Full records:
   [phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md](phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md)
   and [phases/V1_1_WINDOWS_TRUST_VALIDATION.md](phases/V1_1_WINDOWS_TRUST_VALIDATION.md).
 - **V1.1 post-review remediation complete in the working tree; V1.1 Phase 4 complete; V1
@@ -180,6 +191,7 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) |
 | V1.1 post-review remediation | ✅ Complete in working tree (2026-12-12, uncommitted) |
 | ADR-0027 Amendment 1 — ACL inheritance | ✅ Accepted and implemented in working tree (2026-12-13, uncommitted); Windows CI pending |
+| V1.1 post-CI remediation 2 | ✅ Implemented in working tree (2026-12-14, uncommitted); Windows CI pending |
 | V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12): Increment 1 complete; Increment 2 blocked |
 
 Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,
@@ -321,9 +333,13 @@ than adding a third description.
   A directory is rejected when an untrusted principal can create (`FILE_ADD_FILE`,
   `FILE_ADD_SUBDIRECTORY`), replace/delete (`FILE_DELETE_CHILD`, `DELETE`), re-permission
   (`WRITE_DAC`), or take ownership (`WRITE_OWNER`); an existing child with an untrusted owner
-  or dangerous effective ACE is rejected. `CREATOR OWNER`/`OWNER RIGHTS` are never trusted and
-  receive no blanket exemption. Deny precedence is not modelled and remains conservative.
-  This amends only ADR-0027 §7.2.3/§7.2.4 and test 13; all other objectives are unchanged.
+  or dangerous effective ACE is rejected. `CREATOR OWNER`/`OWNER RIGHTS` are never added to
+  the trusted SID set and receive no blanket exemption. `OWNER RIGHTS` (`S-1-3-4`) is resolved
+  contextually against the object's already-validated owner, so an effective ACE naming it
+  is redundant and can never make an untrusted owner pass; `CREATOR OWNER` (`S-1-3-0`)
+  denotes a future child's creator and remains unresolved and fail-closed. Deny precedence is
+  not modelled and remains conservative. This amends only ADR-0027 §7.2.3/§7.2.4 and test
+  13; all other objectives are unchanged.
 - **Product identity:** the public name is **Python Desktop Release Auditor** (short name
   **Release Auditor**), positioned as "Security. Dependencies. Packaging. Release
   readiness." The distribution name, CLI `doctor`, import package `release_doctor`,
@@ -415,14 +431,19 @@ Completion evidence: `docs/phases/PHASE_08.md`.
   on 2026-12-05, the skill-provisioning and engine-fix change on 2026-12-06, V1.1 Phase 1
   on 2026-12-09, V1.1 Phase 2 on 2026-12-10, V1.1 Phase 3 on 2026-12-11, V1.1 Phase 4 on
   2026-12-12, the ADR-0027 Increment 1 change on 2026-12-12, the native-validation
-  documentation on 2026-12-12, and the Windows CI failure remediation on 2026-12-13. The
+  documentation on 2026-12-12, the Windows CI failure remediation on 2026-12-13, the ACL
+  inheritance remediation on 2026-12-13, and the post-CI remediation 2 on 2026-12-14. The
   Phase 3 refresh produced 2487 nodes, 7343 edges, and 188
   communities; the ADR-0027/native-validation refresh produced 2795 nodes, 8284 edges,
   and 210 communities, with queries resolving `evaluate_acl`, `WindowsSecurityBackend`,
   `find_trusted_signtool`, `test_increment1_native.py`, and the evidence collector; the
   Windows CI failure remediation refresh produced 2821 nodes, 8375 edges, and 216
   communities, with queries resolving `_trusted_including_owner`, `_write_shell_script`,
-  `_shell_command`, and the proposed-semantics tests; the
+  `_shell_command`, and the proposed-semantics tests; the ACL inheritance remediation refresh
+  produced 2854 nodes, 8547 edges, and 216 communities; the post-CI remediation 2 refresh
+  produced 2875 nodes, 8646 edges, and 206 communities, with queries resolving
+  `_trustee_is_trusted`, `_owner_rights_ace`, `test_materialized_owner_rights_child_passes`,
+  `_to_bash_path`, and `_to_bash_path_list`. The
   Phase 4 refresh is verified with queries that resolve `target_coverage_gap`,
   `target_is_outside_validated_coverage`, `PROJ-012`, and the Phase 4 tests. `SKILL.md` is
   Markdown, so its fenced bootstrap code is not indexed as code symbols; the executable

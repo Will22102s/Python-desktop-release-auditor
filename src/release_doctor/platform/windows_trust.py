@@ -14,9 +14,17 @@ an ``INHERIT_ONLY`` ACE does not grant access to the object that stores it. It
 is evaluated where it becomes effective, on the child object, when the child is
 inspected as its own entry. A directory is rejected when an untrusted principal
 can create, replace, delete, re-permission, or take ownership of an object in
-it; a harmless inheritable ACE alone is not a rejection. ``CREATOR OWNER`` and
-``OWNER RIGHTS`` are placeholders, never trusted trustees, and there is no
-blanket exemption for them.
+it; a harmless inheritable ACE alone is not a rejection.
+
+``CREATOR OWNER`` (``S-1-3-0``) and ``OWNER RIGHTS`` (``S-1-3-4``) are security
+principals, not ordinary trustees. Neither is ever added to the trusted SID
+set and neither receives a blanket exemption. ``OWNER RIGHTS`` is resolved
+contextually: on an object it denotes that object's owner, whose identity and
+trust were already validated before any ACE was examined. A materialized
+``OWNER RIGHTS`` ACE with a trusted owner is therefore redundant with ownership
+and does not reject the object, while the same ACE over an untrusted owner
+cannot rescue it. ``CREATOR OWNER`` denotes a future child's creator and has no
+resolvable identity on the object being inspected, so it stays fail-closed.
 """
 
 from __future__ import annotations
@@ -126,6 +134,11 @@ TRUSTED_ACCOUNT_NAMES = (
     "NT SERVICE\\TrustedInstaller",
 )
 
+# Security principals whose meaning depends on the security descriptor being
+# evaluated (WinNT.h WELL_KNOWN_SID_TYPE). They are never trusted by name.
+CREATOR_OWNER_SID = "S-1-3-0"
+OWNER_RIGHTS_SID = "S-1-3-4"
+
 
 @dataclass(frozen=True, slots=True)
 class AceRecord:
@@ -221,6 +234,30 @@ def _is_inheritable(ace: AceRecord) -> bool:
     return bool(ace.ace_flags & _INHERITANCE_FLAGS)
 
 
+def _trustee_is_trusted(
+    ace: AceRecord,
+    owner_sid: str | None,
+    trusted_sids: frozenset[str],
+) -> bool:
+    """Resolve an ACE trustee without ever trusting a placeholder globally.
+
+    * ``OWNER RIGHTS`` (``S-1-3-4``) is the current object's owner. The owner is
+      checked against ``trusted_sids`` before this function is reached, so an
+      OWNER RIGHTS ACE can only be trusted when the actual owner is trusted.
+      It can never make an untrusted owner pass.
+    * ``CREATOR OWNER`` (``S-1-3-0``) is the creator of a future child. The
+      inspected object has no such identity, so it remains unresolved and is
+      not trusted here; its dangerous inheritance is handled fail-closed by the
+      caller.
+    * Any other SID is trusted only when it is in ``trusted_sids``.
+    """
+    if ace.sid == OWNER_RIGHTS_SID:
+        return owner_sid is not None and owner_sid in trusted_sids
+    if ace.sid == CREATOR_OWNER_SID:
+        return False
+    return ace.sid in trusted_sids
+
+
 def evaluate_acl(
     descriptor: SecurityDescriptorRecord | None,
     volume: VolumeRecord | None,
@@ -280,7 +317,7 @@ def evaluate_acl(
     for ace in descriptor.aces:
         if ace.ace_type != "allow" or ace.inherit_only:
             continue
-        if ace.sid in trusted_sids:
+        if _trustee_is_trusted(ace, descriptor.owner_sid, trusted_sids):
             continue
         if not _grants(ace.mask, dangerous):
             continue
@@ -303,7 +340,7 @@ def evaluate_acl(
         for ace in descriptor.aces:
             if ace.ace_type != "allow" or not ace.inherit_only:
                 continue
-            if ace.sid in trusted_sids:
+            if _trustee_is_trusted(ace, descriptor.owner_sid, trusted_sids):
                 continue
             if not _grants(ace.mask, dangerous):
                 continue

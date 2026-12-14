@@ -144,6 +144,14 @@ existing children are inspected directly. See
 Do not weaken the test or add a blanket `CREATOR OWNER` exemption; the accepted policy
 contains no such exemption.
 
+> **Follow-up (2026-12-14):** GitHub Actions run `49217682770` at `048d487` still failed the
+> native ACL tests. The cause is a materialized `OWNER RIGHTS` (`S-1-3-4`) ACE on the runner
+> path, not `CREATOR OWNER`. The evaluator now resolves `OWNER RIGHTS` against the
+> descriptor's already-validated owner and never adds it to the trusted SID set;
+> `CREATOR OWNER` stays distinct and fail-closed. See
+> [V1_1_POST_CI_REMEDIATION_2.md](V1_1_POST_CI_REMEDIATION_2.md). The tests remain real
+> assertions; Windows CI has not yet re-run.
+
 The native `test_program_files_acl_passes` and `test_system32_acl_passes` emit a sanitized
 ACL report on failure: ACE type, well-known trustee label (unknown principals are
 `OTHER-SID`), raw mask, inherit-only/inherited flags, container/object inheritance, whether

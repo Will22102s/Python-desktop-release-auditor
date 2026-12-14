@@ -282,6 +282,16 @@ also grants an untrusted principal child-creation rights; a harmless inherit-onl
 4. **`CREATOR OWNER` / `OWNER RIGHTS`.** Never added to the trusted SID set. On the parent
    they are inherit-only placeholders; on an existing child the materialized owner and DACL
    are evaluated normally, and an untrusted owner is a failure.
+
+> **Implementation clarification (2026-12-14).** `OWNER RIGHTS` (`S-1-3-4`) is resolved
+> contextually against the owner of the descriptor being evaluated. The owner's identity and
+> trust are validated before any ACE, so an effective or materialized `OWNER RIGHTS` ACE names
+> an already-trusted principal and is redundant; it is not a global trust entry and cannot
+> make an untrusted owner pass. `CREATOR OWNER` (`S-1-3-0`) denotes a future child's creator,
+> has no resolvable identity on the inspected object, and remains fail-closed. This is the
+> implementation of item 4, not a change to ADR-0027's policy or to this amendment's
+> normative rules. See
+> [V1_1_POST_CI_REMEDIATION_2](../phases/V1_1_POST_CI_REMEDIATION_2.md).
 5. **Generic rights.** `GENERIC_ALL`, `GENERIC_WRITE`, `GENERIC_READ`, and `GENERIC_EXECUTE`
    are expanded to their concrete file-right mappings before the danger test.
 6. **Unchanged fail-closed set.** NULL/missing/defaulted DACL, unsupported/conditional ACEs,

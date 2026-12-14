@@ -1,9 +1,10 @@
 # Current Status
 
-- **Verified:** 2026-12-13 (ACL inheritance remediation; ADR-0027 Amendment 1 accepted and
-  Option B implemented; Windows CI re-run pending) and 2026-12-12 (ADR-0027 accepted; SignTool
-  Increment 1 implemented; V1.1 post-review remediation; V1.1 Phase 4 target coverage and
-  policy; Phase 3, Phase 2, Phase 1, and Phase 0 records preserved below)
+- **Verified:** 2026-12-14 (post-CI remediation 2: Git Bash path harness and contextual
+  `OWNER RIGHTS`; Windows CI re-run pending) and 2026-12-13 (ACL inheritance remediation;
+  ADR-0027 Amendment 1 accepted and Option B implemented) and 2026-12-12 (ADR-0027 accepted;
+  SignTool Increment 1 implemented; V1.1 post-review remediation; V1.1 Phase 4 target coverage
+  and policy; Phase 3, Phase 2, Phase 1, and Phase 0 records preserved below)
 - **Branch:** `fix/v1.1-post-review-remediation` (from `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a`)
 - **Baseline commit:** `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a` (V1.1 review candidate);
   the post-review remediation is uncommitted working-tree change.
@@ -23,6 +24,37 @@
 
 > This page records what was verified in the repository, not what is planned. Planned work
 > lives in [[NEXT_STEPS]] and [[phases/V1_1_ROADMAP]].
+
+## Post-CI remediation 2 (2026-12-14)
+
+- **Trigger:** GitHub Actions run `49217682770` at commit
+  `048d4871badbbccebee52706174f02a90f5c6599`. Ubuntu, security, and package jobs passed;
+  Windows 3.11 reported `32 failed, 801 passed, 11 skipped`, and Windows 3.12/3.13 reported
+  `34 failed, 799 passed, 11 skipped`. Job logs return HTTP 403; only the two named native
+  ACL failures were available, plus source-level diagnosis.
+- **Workstream A — Git Bash path harness (test-only).** The bootstrap tests now convert each
+  genuine absolute Windows path with `cygpath -u` and convert a Windows `PATH` list
+  segment-by-segment from `;` to `:`. Relative negative-test values stay relative, `cwd`
+  stays native, and the missing-cache test uses a test-only shell prelude to unset
+  `HOME`/`XDG_CACHE_HOME` after Git Bash startup. Production cache validation and `SKILL.md`
+  are unchanged.
+- **Workstream B — contextual `OWNER RIGHTS`.** `platform/windows_trust.py` resolves
+  `S-1-3-4` against the descriptor's already-validated owner and never adds it to the trusted
+  SID set. `S-1-3-0` (`CREATOR OWNER`) stays distinct and fail-closed. An `OWNER RIGHTS` ACE
+  cannot rescue an untrusted owner or mask untrusted child creation; existing children are
+  still inspected on their own descriptors. This implements Amendment 1 §6.1 item 4 and is
+  not a public policy change.
+- **Tests:** the unit file runs `64 passed` with no xfail (was 55) and the native suite has
+  `39` tests (was 37). The two new native cases cover a materialized `OWNER RIGHTS` child and
+  an inherit-only `OWNER RIGHTS` ACE that does not hide untrusted creation. No test was
+  deleted, weakened, or converted to a skip.
+- **Local verification:** `811 passed, 44 skipped`; coverage `89%` (7597 statements, 799
+  missed); Ruff check/format clean (216 files); Mypy clean (71 source files); security
+  invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 44 skips are 39
+  native-Windows and 5 PowerShell (`pwsh` absent).
+- **Outstanding:** the next Windows CI run must execute all six quality matrix jobs and pass
+  on Python 3.11–3.13. Increment 1 remains **partially validated**; Linux results are not
+  Windows evidence. Record: [[phases/V1_1_POST_CI_REMEDIATION_2]].
 
 ## ACL inheritance remediation (2026-12-13)
 
@@ -86,7 +118,7 @@
   (212 files); Mypy clean (71 source files); security invariants OK;
   `doctor 1.0.0`; `git diff --check` clean.
 - **Windows-native validation:** the native suite (`tests/windows/test_increment1_native.py`,
-  37 tests since the 2026-12-13 ACL cases; 29 at this increment) is authored and a
+  39 tests since the 2026-12-14 OWNER RIGHTS cases; 29 at this increment) is authored and a
   `windows-latest` step was added to
   `.github/workflows/ci.yml`. It has **not run** on a Windows host in this environment, so
   Increment 1 is **partially validated**. Real SDK discovery, ACL/junction/mount-point

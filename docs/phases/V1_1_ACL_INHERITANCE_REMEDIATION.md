@@ -1,5 +1,13 @@
 # V1.1 ACL Inheritance Remediation — 2026-12-13
 
+> **Follow-up (2026-12-14).** The next Windows CI run (`49217682770` at `048d487`) still
+> failed the native ACL tests, this time because of a materialized `OWNER RIGHTS`
+> (`S-1-3-4`) ACE on the runner path. The evaluator now resolves `OWNER RIGHTS` against the
+> descriptor's already-validated owner; `CREATOR OWNER` remains distinct and fail-closed.
+> The unit count below (55) and the "Windows CI pending" statements are superseded by
+> [V1_1_POST_CI_REMEDIATION_2.md](V1_1_POST_CI_REMEDIATION_2.md), which records 64 unit
+> cases, 39 native tests, and the current pending status.
+
 - **Trigger:** native Windows CI failures `test_system32_acl_passes` and
   `test_program_files_acl_passes` in GitHub Actions run `48995275868` at
   `ab153cf005c683334bd8fbe6134475bca89598bb`.

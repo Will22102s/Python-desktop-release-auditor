@@ -10,6 +10,12 @@
 > policy, implementation, tests, and verification. Statements below that describe Amendment 1
 > as Proposed, the policy as unchanged, and the install-root tests as expected failures are
 > historical and superseded by that follow-up.
+>
+> **Further follow-up (2026-12-14).** Run `49217682770` at `048d487` still failed the native
+> ACL tests because of a materialized `OWNER RIGHTS` (`S-1-3-4`) ACE, and the bootstrap
+> harness needed Git Bash path conversion. See
+> [V1_1_POST_CI_REMEDIATION_2.md](V1_1_POST_CI_REMEDIATION_2.md); the harness statements in
+> this record remain true but are extended there.
 
 - **Trigger:** GitHub Actions run [`48995275868`](https://github.com/Will22102s/Python-desktop-release-auditor/actions/runs/48995275868)
 - **Commit:** `ab153cf005c683334bd8fbe6134475bca89598bb` (`fix: harden Windows trust validation for V1.1`)

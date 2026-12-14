@@ -1,8 +1,8 @@
-# Session Memory — V1.1 Post-Review Remediation Handoff
+# Session Memory — V1.1 Post-CI Remediation 2 Handoff
 
-- **Date:** 2026-12-13
-- **Phase:** V1.1 ACL inheritance remediation in the working tree (uncommitted) on top of
-  `ab153cf`; ADR-0027 Amendment 1 **accepted** (Option B) and implemented; V1.1 Phase 4
+- **Date:** 2026-12-14
+- **Phase:** V1.1 post-CI remediation 2 in the working tree (uncommitted) on top of
+  `048d487`; ADR-0027 Amendment 1 **accepted** (Option B) and implemented; V1.1 Phase 4
   complete; V1 feature-complete
 - **Next phase:** no scheduled V1.1 remediation. Windows CI must be re-run on Python
   3.11–3.13. Further feature work is V1.2 and needs a new phase decision. Phase 7 remains
@@ -10,12 +10,45 @@
   [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
 - **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
-- **Git state:** branch `fix/v1.1-post-review-remediation` at `ab153cf` (one local commit
-  ahead of `origin/main`); the ACL inheritance and harness remediation is uncommitted on top.
-  Nothing was pushed, tagged, published, or amended. The pin `d39dd98` was not updated.
+- **Git state:** branch `fix/v1.1-post-review-remediation` at `048d487` (one local commit
+  ahead of `origin/main`); the post-CI remediation 2 is uncommitted on top. Nothing was
+  pushed, tagged, published, or amended. The pin `d39dd98` was not updated.
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
+
+## V1.1 post-CI remediation 2 (2026-12-14, uncommitted)
+
+- **Evidence:** GitHub Actions run `49217682770` at
+  `048d4871badbbccebee52706174f02a90f5c6599`; Ubuntu, security, and package jobs passed.
+  Windows 3.11 reported `32 failed, 801 passed, 11 skipped`; Windows 3.12/3.13 reported
+  `34 failed, 799 passed, 11 skipped`. Logs return HTTP 403, so only the two named native
+  ACL failures (`test_system32_acl_passes`, `test_program_files_acl_passes`) and
+  source-level diagnosis were available.
+- **Workstream A (test-only):** the Bash bootstrap harness converts genuine absolute Windows
+  paths with `cygpath -u`, converts Windows `PATH` lists segment-by-segment from `;` to `:`,
+  preserves relative negative-test values, and keeps `cwd` native. The missing-cache tests
+  use a test-only `unset HOME XDG_CACHE_HOME` prelude because Git Bash synthesizes `HOME` at
+  startup. Production cache validation and `SKILL.md` are unchanged.
+- **Workstream B:** `platform/windows_trust.py` resolves `OWNER RIGHTS` (`S-1-3-4`) against
+  the descriptor's already-validated owner and never adds it to `trusted_sids`.
+  `CREATOR OWNER` (`S-1-3-0`) stays distinct, unresolved, and fail-closed. An `OWNER RIGHTS`
+  ACE cannot rescue an untrusted owner or mask untrusted child creation; existing children
+  are still inspected on their own descriptors. This implements Amendment 1 §6.1 item 4; no
+  new ADR or public policy change.
+- **Tests:** unit file `64 passed` (was 55); native suite `39 tests` (was 37). No test was
+  deleted, weakened, or converted to a skip.
+- **Local verification:** `811 passed, 44 skipped`; coverage `89%` (7597 statements, 799
+  missed); Ruff check/format clean (216 files); Mypy clean (71 source files); security
+  invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 44 skips are 39
+  Windows-native and 5 PowerShell (`pwsh` absent). Linux is not Windows evidence.
+- **GitHub-evidence limitation:** the exact 32/34 failure list was never retrievable, so the
+  harness fixes rest on the two named ACL failures plus source-level diagnosis. A new
+  Windows failure with a different cause is possible and must be reported honestly.
+- **Not done:** commit, push, tag, publish, bundle rebuild, pin update, or Windows execution.
+  Increment 1 remains partially validated until the next Windows run passes all six quality
+  matrix jobs.
+- **Full record:** [phases/V1_1_POST_CI_REMEDIATION_2.md](phases/V1_1_POST_CI_REMEDIATION_2.md).
 
 ## V1.1 ACL inheritance remediation (2026-12-13, uncommitted)
 
@@ -76,11 +109,12 @@ verified, what is still uncertain, and where the phase prompts are archived.
   (212 files); Mypy clean (71 source files); security invariants OK; `doctor 1.0.0`;
   `git diff --check` clean.
 - **Windows-native validation:** the native suite (`tests/windows/test_increment1_native.py`,
-  37 tests since the 2026-12-13 ACL cases; 29 at this increment); a `windows-latest` step was
-  added to `.github/workflows/ci.yml`. It has not run on Windows in this environment, so
-  Increment 1 is **partially validated**. Real SDK discovery, ACL/junction/mount-point
-  rejection, `WinVerifyTrust` identity, valid/invalid/unsigned/tampered artifacts, 32/64-bit
-  Python, PowerShell 5.1/7, and network-disabled verification remain outstanding.
+  39 tests since the 2026-12-14 OWNER RIGHTS cases; 29 at this increment); a `windows-latest`
+  step was added to `.github/workflows/ci.yml`. It has not run on Windows in this
+  environment, so Increment 1 is **partially validated**. Real SDK discovery,
+  ACL/junction/mount-point rejection, `WinVerifyTrust` identity, valid/invalid/unsigned/
+  tampered artifacts, 32/64-bit Python, PowerShell 5.1/7, and network-disabled verification
+  remain outstanding.
 - **Publisher evidence:** none. `scripts/collect_signtool_identity.py` is prepared to inspect
   a genuine SDK without executing SignTool; no Windows host or genuine SDK is available.
   Increment 2 is **blocked**.
@@ -935,8 +969,8 @@ the Phase 2 master prompt and closed the gaps:
 | Git-error handling | `scripts/sanitize_git_error.py`, fail-closed; raw Git output and credentials are never printed |
 | Python baseline | 3.11+ |
 | Runtime dependencies | None (stdlib only) |
-| Tests | **802 passed, 42 skipped** (37 Windows-native + 5 PowerShell) |
-| Coverage | **89%** (7589 statements, 800 missed) |
+| Tests | **811 passed, 44 skipped** (39 Windows-native + 5 PowerShell) |
+| Coverage | **89%** (7597 statements, 799 missed) |
 | Rule catalog | `2026.12.5` |
 | Ruff | Clean |
 | Mypy | Clean, 71 source files |
@@ -1101,12 +1135,13 @@ cd "<repository root>"
 .venv/bin/python scripts/check_security_invariants.py
 ```
 
-Next action: V1.1 Phase 4 is complete, so V1.1's planned remediation (Phases 0–4) is done.
-There is no scheduled V1.1 remediation left; further work is V1.2 feature work and needs a
-new phase decision with its own ADR, rule IDs, fixtures, and Windows evidence. Do not
-implement runtime execution without an explicit go/no-go decision and a superseding ADR to
-ADR-0009. Keep `SKILL.md`, `docs/CLI.md`, `docs/LIMITATIONS.md`, and `docs/RELEASING.md`
-synchronized.
+Next action: V1.1 post-CI remediation 2 is complete in the working tree. Re-run Windows CI on
+Python 3.11–3.13 and require all six quality matrix jobs to pass; Linux is not Windows
+evidence. Then continue with the remaining Windows/Authenticode evidence. Further work is
+V1.2 feature work and needs a new phase decision with its own ADR, rule IDs, fixtures, and
+Windows evidence. Do not implement runtime execution without an explicit go/no-go decision
+and a superseding ADR to ADR-0009. Keep `SKILL.md`, `docs/CLI.md`, `docs/LIMITATIONS.md`, and
+`docs/RELEASING.md` synchronized.
 
 ## 10. Prompt archive
 
@@ -1156,7 +1191,10 @@ Windows CI failure remediation refresh exited `0` and produced 2821 nodes, 8375 
 refresh (2026-12-14) exited `0` and produced **2854 nodes, 8547 edges, and 216 communities**;
 queries resolved `evaluate_acl`, `inspect_acl_chain`, the inheritance helpers,
 `_creator_owner_ace`, `_trusted_including_owner`, `_validate_directory_chain`, and the new
-unit/native test cases.
+unit/native test cases. The post-CI remediation 2 refresh (2026-12-14) exited `0` and
+produced **2875 nodes, 8646 edges, and 206 communities**; queries resolved
+`evaluate_acl`, `_trustee_is_trusted`, `_owner_rights_ace`,
+`test_materialized_owner_rights_child_passes`, `_to_bash_path`, and `_to_bash_path_list`.
 `SKILL.md` is a Markdown contract; its fenced bootstrap code is not indexed as code symbols,
 so the executable tests remain the proof.
 

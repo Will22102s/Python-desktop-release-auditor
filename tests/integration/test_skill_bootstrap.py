@@ -77,6 +77,42 @@ def _write_shell_script(path: Path, text: str) -> None:
     path.chmod(0o755)
 
 
+_WINDOWS_ABSOLUTE_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+
+
+def _to_bash_path(value: str) -> str:
+    """Return the Git Bash view of one path.
+
+    Git Bash treats a native ``C:\\...`` value as relative in the bootstrap's
+    ``/*`` checks, so an absolute Windows path is converted with ``cygpath``.
+    Relative values are deliberately preserved: the bootstrap's negative tests
+    depend on receiving them unchanged.
+    """
+    if os.name != "nt" or not _WINDOWS_ABSOLUTE_PATH.match(value):
+        return value
+    completed = subprocess.run(
+        [BASH, "-c", 'PATH="/usr/bin:$PATH" cygpath -u "$1"', "auditor-cygpath", value],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    converted = completed.stdout.strip()
+    if completed.returncode != 0 or not converted.startswith("/"):
+        raise AssertionError(
+            f"cygpath -u failed for {value!r}: rc={completed.returncode} "
+            f"stdout={completed.stdout!r} stderr={completed.stderr!r}"
+        )
+    return converted
+
+
+def _to_bash_path_list(value: str) -> str:
+    """Convert a Windows PATH list without ever splitting it on ``:``."""
+    if os.name != "nt" or not value:
+        return value
+    return ":".join(_to_bash_path(part) if part else "" for part in value.split(os.pathsep))
+
+
 def _heredoc(block: str, marker: str) -> str:
     marker_at = block.index(f"<<'{marker}'")
     start = block.index("\n", marker_at) + 1
@@ -131,7 +167,7 @@ def _python_shim(directory: Path) -> None:
     A bare symlink named ``python3`` is not reliably executable from Git Bash on
     Windows, so the bootstrap tests use a small POSIX wrapper instead.
     """
-    interpreter = Path(sys.executable).as_posix()
+    interpreter = _to_bash_path(sys.executable)
     for name in ("python3", "python"):
         shim = directory / name
         _write_shell_script(shim, f'#!/bin/sh\nexec "{interpreter}" "$@"\n')
@@ -148,27 +184,32 @@ def _run_bootstrap(
     auditor_python: str | None = None,
     env_overrides: dict[str, str | None] | None = None,
     cwd: Path | None = None,
+    prelude: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     if repo_url is not None:
         script = script.replace(FIXED_URL, repo_url)
     if revision is not None:
         script = script.replace(PIN, revision)
+    if prelude is not None:
+        # Test-only: Git Bash synthesizes HOME after launcher startup, so a test
+        # that needs both cache variables genuinely absent unsets them here.
+        script = prelude + "\n" + script
     env = {
-        "HOME": str(home),
-        "XDG_CACHE_HOME": str(home / ".cache"),
-        "PATH": path if path is not None else os.environ.get("PATH", ""),
+        "HOME": _to_bash_path(str(home)),
+        "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
+        "PATH": _to_bash_path_list(path if path is not None else os.environ.get("PATH", "")),
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_NOSYSTEM": "1",
     }
     if bundle_dir is not None:
-        env["AUDITOR_BUNDLE_DIR"] = str(bundle_dir)
+        env["AUDITOR_BUNDLE_DIR"] = _to_bash_path(str(bundle_dir))
     if auditor_python is not None:
-        env["AUDITOR_PYTHON"] = auditor_python
+        env["AUDITOR_PYTHON"] = _to_bash_path(auditor_python)
     for key, value in (env_overrides or {}).items():
         if value is None:
             env.pop(key, None)
         else:
-            env[key] = value
+            env[key] = _to_bash_path(value)
     script_path: Path | None = None
     try:
         handle, name = tempfile.mkstemp(prefix="auditor-bootstrap-", suffix=".sh")
@@ -178,7 +219,7 @@ def _run_bootstrap(
         # POSIX script into CRLF.
         script_path.write_bytes(script.encode("utf-8"))
         return subprocess.run(
-            [BASH, script_path.as_posix()],
+            [BASH, _to_bash_path(script_path.as_posix())],
             env=env,
             capture_output=True,
             text=True,
@@ -210,15 +251,15 @@ def _shell_command(script: Path) -> list[str]:
     so Windows goes through the discovered Bash. POSIX keeps direct execution.
     """
     if os.name == "nt":
-        return [BASH, script.as_posix()]
+        return [BASH, _to_bash_path(script.as_posix())]
     return [str(script)]
 
 
 def _run_runner(home: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     env = {
-        "HOME": str(home),
-        "XDG_CACHE_HOME": str(home / ".cache"),
-        "PATH": os.environ.get("PATH", ""),
+        "HOME": _to_bash_path(str(home)),
+        "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
+        "PATH": _to_bash_path_list(os.environ.get("PATH", "")),
     }
     return subprocess.run(
         [*_shell_command(_runner(home)), *arguments],
@@ -322,7 +363,10 @@ def _make_real_bundle(tmp_path: Path) -> Path:
 
 
 def _git_shim(path: Path, marker: Path) -> None:
-    _write_shell_script(path, f'#!/bin/sh\necho called >> "{marker}"\nexit 1\n')
+    _write_shell_script(
+        path,
+        f'#!/bin/sh\necho called >> "{_to_bash_path(str(marker))}"\nexit 1\n',
+    )
 
 
 def _network_git_shim(path: Path, *, credential: bool = True) -> None:
@@ -347,7 +391,7 @@ def _network_git_shim(path: Path, *, credential: bool = True) -> None:
 
 
 def _fake_python(path: Path, *, fail_sanitizer: bool) -> None:
-    real = sys.executable
+    real = _to_bash_path(sys.executable)
     fail = "exit 1" if fail_sanitizer else "exit 0"
     _write_shell_script(
         path,
@@ -492,7 +536,7 @@ def test_bootstrap_clones_the_pinned_revision(tmp_path: Path) -> None:
     repo = _cache_repo(home, sha)
     assert (repo / "scripts" / "doctor.py").is_file()
     assert _git(repo, "rev-parse", "HEAD").strip() == sha
-    assert _git(repo, "remote", "get-url", "origin").strip() == str(remote)
+    assert _git(repo, "remote", "get-url", "origin").strip() == _to_bash_path(str(remote))
     assert os.access(_runner(home), os.X_OK)
     version = _run_runner(home, "--version")
     assert version.returncode == 0, version.stderr
@@ -679,6 +723,7 @@ def test_posix_bootstrap_requires_a_cache_location(tmp_path: Path) -> None:
         home,
         env_overrides={"HOME": None, "XDG_CACHE_HOME": None},
         cwd=tmp_path,
+        prelude="unset HOME XDG_CACHE_HOME",
     )
 
     assert completed.returncode == 18
@@ -935,6 +980,7 @@ def test_preflight_reports_a_blocked_cache_without_provisioning(tmp_path: Path) 
             "AUDITOR_PREFLIGHT": "1",
         },
         cwd=project,
+        prelude="unset HOME XDG_CACHE_HOME",
     )
 
     assert completed.returncode == 0, completed.stderr
@@ -977,7 +1023,7 @@ def test_preflight_reports_a_valid_bundle_without_using_git_or_writing(
     assert payload["expected_failure_code"] is None
     assert payload["network_required"] is False
     assert payload["bundle"]["valid"] is True
-    assert str(bundle) in payload["bundle"]["path"]
+    assert _to_bash_path(str(bundle)) in payload["bundle"]["path"]
     assert payload["cache"]["checkout_valid"] is False
     assert not marker.exists(), "preflight must not call Git"
     assert not _runner(home).exists()
@@ -1037,7 +1083,7 @@ def test_git_error_classification_covers_network_failures(tmp_path: Path) -> Non
         _classification_function() + '\nfor file in "$@"; do classify_git_error "$file"; done\n'
     )
     completed = subprocess.run(
-        [BASH, "-c", snippet, "bash", *map(str, paths)],
+        [BASH, "-c", snippet, "bash", *map(_to_bash_path, map(str, paths))],
         capture_output=True,
         text=True,
         timeout=60,
@@ -1136,17 +1182,18 @@ def test_bootstrap_does_not_delete_a_preexisting_temporary_directory(
         wrapper,
         "#!/bin/sh\n"
         "set -eu\n"
-        f'repos="{repos}"\n'
+        f'repos="{_to_bash_path(str(repos))}"\n'
         f'sentinel="$repos/.tmp-{PIN}-$$"\n'
         'mkdir -p "$sentinel"\n'
         'printf "sentinel\\n" > "$sentinel/important.txt"\n'
-        f'printf "%s\\n" "$sentinel" > "{sentinel_record}"\n'
-        f'exec "{Path(BASH).as_posix()}" "{script_path.as_posix()}" "$@"\n',
+        f'printf "%s\\n" "$sentinel" > "{_to_bash_path(str(sentinel_record))}"\n'
+        f'exec "{_to_bash_path(BASH)}" '
+        f'"{_to_bash_path(script_path.as_posix())}" "$@"\n',
     )
     env = {
-        "HOME": str(home),
-        "XDG_CACHE_HOME": str(home / ".cache"),
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "HOME": _to_bash_path(str(home)),
+        "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
+        "PATH": _to_bash_path_list(f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"),
         "GIT_TERMINAL_PROMPT": "0",
     }
 
@@ -1288,7 +1335,7 @@ def test_offline_bundle_audit_writes_a_real_report(tmp_path: Path) -> None:
     output = tmp_path / "release-doctor-output"
     audit = subprocess.run(
         [
-            str(_runner(home)),
+            *_shell_command(_runner(home)),
             "audit",
             str(ROOT / "tests" / "fixtures" / "projects" / "healthy_resources"),
             "--artifact",
@@ -1301,7 +1348,10 @@ def test_offline_bundle_audit_writes_a_real_report(tmp_path: Path) -> None:
             "--output",
             str(output),
         ],
-        env={"HOME": str(home), "XDG_CACHE_HOME": str(home / ".cache")},
+        env={
+            "HOME": _to_bash_path(str(home)),
+            "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
+        },
         capture_output=True,
         text=True,
         timeout=180,

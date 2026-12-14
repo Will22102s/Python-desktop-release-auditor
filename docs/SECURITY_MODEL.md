@@ -263,8 +263,13 @@ Limits are configurable but cannot be disabled to the point of removing the safe
   inspected project, and the artifact root are never trusted and are never searched.
   ACL evaluation follows ADR-0027 Amendment 1 (Accepted 2026-12-13): an `INHERIT_ONLY` ACE is
   not effective on the object that stores it; it is evaluated on each child, which is
-  inspected as its own object with its own owner and DACL. `CREATOR OWNER`/`OWNER RIGHTS` are
-  placeholders, never trusted trustees and never a blanket exemption.
+  inspected as its own object with its own owner and DACL. `CREATOR OWNER` (`S-1-3-0`) and
+  `OWNER RIGHTS` (`S-1-3-4`) are never added to the trusted SID set and receive no blanket
+  exemption. `OWNER RIGHTS` is resolved contextually: it denotes the inspected object's owner,
+  whose identity and trust are validated before any ACE, so an effective `OWNER RIGHTS` ACE
+  with a trusted owner is redundant and cannot rescue an untrusted owner. `CREATOR OWNER`
+  denotes a future child's creator, has no resolvable identity on the inspected object, and
+  stays fail-closed.
   **Increment 1 (confinement) is implemented; Increment 2 (publisher identity via
   `WinVerifyTrust`) is blocked because the expected Microsoft publisher identity has not
   been established from reliable evidence.** Until both increments pass, `SIGNTOOL` is
@@ -394,7 +399,9 @@ Controls:
   Inherit-only ACEs are evaluated on the child where they become effective. A directory is
   rejected if an untrusted principal can create, replace, delete, re-permission, or take
   ownership of a child; an existing child with an untrusted owner or dangerous effective ACE
-  is rejected. `CREATOR OWNER`/`OWNER RIGHTS` receive no blanket exemption
+  is rejected. `CREATOR OWNER`/`OWNER RIGHTS` receive no blanket exemption. `OWNER RIGHTS` is
+  resolved against the object's already-validated owner; `CREATOR OWNER` remains unresolved
+  and fail-closed
   ([ADR-0027 Amendment 1](adr/ADR-0027-amendment-1-ace-inheritance-semantics.md)).
 - Set a minimal environment (`SystemRoot`, `windir`, `TEMP`, `TMP` only; no `PATH`, no
   `SIGNTOOL_*`, no project variables) and a neutral working directory (the ACL-verified SDK

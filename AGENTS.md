@@ -250,9 +250,9 @@ not be reported as complete, until every item is true.
   subject/issuer/root/thumbprint has not been established from reliable evidence;
   `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
   occurs. 775 passed with `pwsh` (29 skipped); 770 passed, 34 skipped without it; 89%
-  coverage. A native Windows suite (`tests/windows/test_increment1_native.py`, 37 tests since
-  the 2026-12-13 ACL cases; 29 at this increment) and a `windows-latest` CI step are prepared
-  but have not run on Windows, so Increment 1 is **partially validated**;
+  coverage. A native Windows suite (`tests/windows/test_increment1_native.py`, 39 tests since
+  the 2026-12-14 OWNER RIGHTS cases; 29 at this increment) and a `windows-latest` CI step are
+  prepared but have not run on Windows, so Increment 1 is **partially validated**;
   Increment 2 is **blocked** on genuine publisher evidence. Records:
   `docs/phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md` and
   `docs/phases/V1_1_WINDOWS_TRUST_VALIDATION.md`.
@@ -266,6 +266,16 @@ not be reported as complete, until every item is true.
   install-root tests remain real assertions. Local: 802 passed, 42 skipped (37 Windows-native
   + 5 PowerShell), 89% coverage, Ruff/Mypy/security invariants clean. Windows CI must be
   re-run on 3.11–3.13. Record: `docs/phases/V1_1_ACL_INHERITANCE_REMEDIATION.md`.
+- V1.1 post-CI remediation 2 2026-12-14: GitHub Actions run `49217682770` at `048d487`
+  still failed every Windows job. The Bash bootstrap tests now convert absolute Windows paths
+  with `cygpath -u`, convert `PATH` as a semicolon list, and unset `HOME`/`XDG_CACHE_HOME` in a
+  test-only prelude for the missing-cache cases. `platform/windows_trust.py` resolves
+  `OWNER RIGHTS` (`S-1-3-4`) against the descriptor's already-validated owner and never adds
+  it to the trusted set; `CREATOR OWNER` (`S-1-3-0`) stays distinct and fail-closed. Unit
+  cases 55 → 64; native tests 37 → 39. Local: 811 passed, 44 skipped (39 Windows-native + 5
+  PowerShell), 89% coverage (7597 statements, 799 missed), Ruff/Mypy/security invariants clean.
+  All six Windows/Linux quality jobs must pass on the next run; Linux is not Windows evidence.
+  Record: `docs/phases/V1_1_POST_CI_REMEDIATION_2.md`.
 - Python baseline: 3.11+ (ADR-0001).
 
 ## Verification

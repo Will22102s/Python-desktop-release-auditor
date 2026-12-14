@@ -1,8 +1,8 @@
 # Session Memory — V1.1 Post-CI Remediation 2 Handoff
 
 - **Date:** 2026-12-14
-- **Phase:** V1.1 post-CI remediation 2 in the working tree (uncommitted) on top of
-  `048d487`; ADR-0027 Amendment 1 **accepted** (Option B) and implemented; V1.1 Phase 4
+- **Phase:** V1.1 post-CI remediation 2 committed as `f16d2d2` on top of `048d487`;
+  ADR-0027 Amendment 1 **accepted** (Option B) and implemented; V1.1 Phase 4
   complete; V1 feature-complete
 - **Next phase:** no scheduled V1.1 remediation. Windows CI must be re-run on Python
   3.11–3.13. Further feature work is V1.2 and needs a new phase decision. Phase 7 remains
@@ -10,14 +10,14 @@
   [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
 - **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
-- **Git state:** branch `fix/v1.1-post-review-remediation` at `048d487` (one local commit
-  ahead of `origin/main`); the post-CI remediation 2 is uncommitted on top. Nothing was
-  pushed, tagged, published, or amended. The pin `d39dd98` was not updated.
+- **Git state:** branch `fix/v1.1-post-review-remediation` at `f16d2d2` (three local commits
+  ahead of `origin/main`: `ab153cf`, `048d487`, `f16d2d2`). Nothing was pushed, tagged,
+  published, or amended. The pin `d39dd98` was not updated.
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
 
-## V1.1 post-CI remediation 2 (2026-12-14, uncommitted)
+## V1.1 post-CI remediation 2 (2026-12-14, commit `f16d2d2`)
 
 - **Evidence:** GitHub Actions run `49217682770` at
   `048d4871badbbccebee52706174f02a90f5c6599`; Ubuntu, security, and package jobs passed.

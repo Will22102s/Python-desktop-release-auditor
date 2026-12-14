@@ -5,8 +5,8 @@
   on commit `048d4871badbbccebee52706174f02a90f5c6599`
   (`fix: evaluate Windows ACL inheritance safely`).
 - **Branch:** `fix/v1.1-post-review-remediation` (one local commit ahead of `origin/main`).
-- **State:** all changes are uncommitted; nothing was committed, amended, pushed, pulled,
-  merged, tagged, published, bundled, or re-pinned.
+- **State:** all changes are committed as `f16d2d2`; nothing was pushed, pulled, merged,
+  tagged, published, bundled, or re-pinned.
 - **Verdict:** `WINDOWS TEST-HARNESS AND OWNER-RIGHTS FIXES COMPLETE — LOCAL TESTS PASS, WINDOWS CI PENDING`
 
 ## 1. Scope and trigger
@@ -203,7 +203,7 @@ Native coverage in `tests/windows/test_increment1_native.py` grew from 37 to **3
 
 Both are real assertions; privilege-dependent fixtures keep their explicit skip reasons.
 
-## 8. Files changed (uncommitted)
+## 8. Files changed (commit `f16d2d2`)
 
 Production:
 

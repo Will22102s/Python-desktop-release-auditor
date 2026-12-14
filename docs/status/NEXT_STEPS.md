@@ -1,22 +1,23 @@
 # Next Steps
 
-- **Current phase:** V1.1 post-CI remediation 2 complete in the working tree (2026-12-14);
-  V1.1 post-review remediation and Phase 4 complete; V1 Phases 0–6 and 8 complete.
+- **Current phase:** V1.1 post-CI remediation 2 complete and committed as `f16d2d2`
+  (2026-12-14); V1.1 post-review remediation and Phase 4 complete; V1 Phases 0–6 and 8
+  complete.
 - **Next phase:** V1.1 is feature-complete for its planned remediation. Any further work is
   V1.2 feature work (installer signatures, Qt GUI libraries, static build-command evidence,
   additional packagers) and requires its own ADR, rule IDs, fixtures, and Windows evidence.
   Phase 7 (runtime smoke test) remains deferred and needs a superseding ADR to
   [[adr/ADR-0009-runtime-test-separation|ADR-0009]].
-- **Post-CI remediation 2 (2026-12-14, uncommitted):** run `49217682770` at `048d487` failed
-  the Windows jobs. The Git Bash bootstrap harness now converts absolute Windows paths with
-  `cygpath -u` and handles `PATH` as a semicolon list; the missing-cache tests unset
+- **Post-CI remediation 2 (2026-12-14, commit `f16d2d2`):** run `49217682770` at `048d487`
+  failed the Windows jobs. The Git Bash bootstrap harness now converts absolute Windows paths
+  with `cygpath -u` and handles `PATH` as a semicolon list; the missing-cache tests unset
   `HOME`/`XDG_CACHE_HOME` in a test-only prelude. `platform/windows_trust.py` resolves
   `OWNER RIGHTS` (`S-1-3-4`) against the descriptor's already-validated owner while
   `CREATOR OWNER` (`S-1-3-0`) stays fail-closed. Record:
   [[phases/V1_1_POST_CI_REMEDIATION_2]].
 - **Post-review remediation:** P1 (planted SignTool execution), P2 (non-Windows discovery and
   output classification), P3 (fatal artifact error semantics), and four lower-priority
-  observations are addressed in the uncommitted
+  observations are addressed and committed in `ab153cf`; see the
   [[phases/V1_1_POST_REVIEW_REMEDIATION|post-review remediation record]]. The remote CI
   `Tests` failure on run `48973202504` is still unexplained (logs return HTTP 403); do not
   close that blocker from local greenness.
@@ -26,7 +27,7 @@
   `WinVerifyTrust`) is **blocked** because the expected subject/issuer/root/thumbprint has
   not been established from reliable evidence. SignTool cannot execute until both increments
   pass. Full record: [[phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION]].
-- **Windows CI failure remediation and ACL inheritance (2026-12-13, uncommitted):** run
+- **Windows CI failure remediation and ACL inheritance (2026-12-13, commit `048d487`):** run
   `48995275868` on commit `ab153cf` failed all 39 Windows tests. The harness fixes (temporary
   Bash script, Git Bash runner invocation, short `RUNNER_TEMP` PowerShell root, trusted-owner
   fixture, LF scripts) are recorded in
@@ -53,7 +54,7 @@
 - **Release state:** the annotated `v1.0.0` tag and GitHub Release exist at
   `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (2026-12-05). That release predates the
   rebranding and the V1.1 changes; it is not a V1.1 artifact and must not be moved or
-  reused. The V1.1 working tree is unreleased and uncommitted. Remaining manual decisions
+  reused. The V1.1 branch is unreleased and not pushed. Remaining manual decisions
   are the next version number, a new commit/pin, Windows/PowerShell and Python
   3.11/3.12/3.13 CI confirmation, licensing consistency, and a new tag. See
   [[phases/V1_1_FINALIZATION_REPORT]] and [[RELEASING]] for the exact procedure.

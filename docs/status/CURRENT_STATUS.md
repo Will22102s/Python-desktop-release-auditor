@@ -7,7 +7,9 @@
   and policy; Phase 3, Phase 2, Phase 1, and Phase 0 records preserved below)
 - **Branch:** `fix/v1.1-post-review-remediation` (from `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a`)
 - **Baseline commit:** `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a` (V1.1 review candidate);
-  the post-review remediation is uncommitted working-tree change.
+  the branch now carries local commits `ab153cf` (post-review remediation and trust
+  validation), `048d487` (ACL inheritance), and `f16d2d2` (post-CI remediation 2). Nothing
+  has been pushed, tagged, or published from these commits.
 - **Phase:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1). V1 is feature-complete and
   release-prepared as `1.0.0`. The annotated `v1.0.0` tag exists at
   `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (created 2026-12-05, mirrored on `origin`, with
@@ -17,10 +19,10 @@
   Phase 1 correctness fixes, Phase 2 provisioning hardening, Phase 3 coverage-aware artifact
   inspection, and Phase 4 target coverage/policy are complete. ADR-0025 and ADR-0026 are
   accepted (2026-12-11); ADR-0027 is accepted (2026-12-12) and Increment 1 is implemented.
-  The post-review remediation and SignTool Increment 1 are complete in the working tree;
-  Increment 2 is blocked, so SignTool remains unavailable. The V1.1 release remains
+  The post-review remediation and SignTool Increment 1 are complete in local commits on the
+  branch; Increment 2 is blocked, so SignTool remains unavailable. The V1.1 release remains
   `NOT READY` (remote CI red, Windows-native and real-Authenticode evidence absent,
-  Increment 2 blocked, and no post-remediation commit/pin).
+  Increment 2 blocked, and no post-remediation pin or release).
 
 > This page records what was verified in the repository, not what is planned. Planned work
 > lives in [[NEXT_STEPS]] and [[phases/V1_1_ROADMAP]].
@@ -66,7 +68,7 @@
   **Option B** on 2026-12-13. Amendment 1 amends ADR-0027 §7.2.3/§7.2.4 and acceptance test 13
   only; every ADR-0027 objective and other fail-closed condition is unchanged. There is **no**
   blanket `CREATOR OWNER`/`OWNER RIGHTS` exemption.
-- **Evaluator change (uncommitted):** `platform/windows_trust.py` now evaluates the current
+- **Evaluator change (committed as `048d487`):** `platform/windows_trust.py` now evaluates the current
   object (non-inherit-only ACEs) separately from child propagation. An `INHERIT_ONLY` ACE is
   not effective on the storing object; it is evaluated on the child, which
   `inspect_acl_chain` already inspects as its own object. A directory is rejected if an
@@ -133,7 +135,7 @@
 
 ## V1.1 post-review remediation (2026-12-12)
 
-- **Status:** complete in the uncommitted working tree on
+- **Status:** complete in local commit `ab153cf` on
   `fix/v1.1-post-review-remediation`; review candidate `61dae3d`. Full record:
   [[phases/V1_1_POST_REVIEW_REMEDIATION]].
 - **P1 arbitrary execution fixed.** SignTool discovery now uses OS-known Program Files

@@ -3,8 +3,8 @@
 > Durable V1.1 Phase 4 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
 
 - **Snapshot date:** 2026-12-14
-- **Current phase:** V1.1 post-CI remediation 2 uncommitted on top of `048d487`; ADR-0027
-  Amendment 1 accepted (Option B) and implemented; V1.1 Phase 4 complete; V1
+- **Current phase:** V1.1 post-CI remediation 2 committed as `f16d2d2` on top of `048d487`;
+  ADR-0027 Amendment 1 accepted (Option B) and implemented; V1.1 Phase 4 complete; V1
   feature-complete and release-prepared at `1.0.0`.
 - **Post-CI remediation 2:** run `49217682770` at `048d487` failed every Windows job. The
   Bash bootstrap harness now converts absolute Windows paths with `cygpath -u`, handles
@@ -40,8 +40,9 @@
   [phases/V1_1_FINALIZATION_REPORT.md](phases/V1_1_FINALIZATION_REPORT.md).
 - **Repository:** local checkout (absolute path intentionally omitted)
 - **Branch:** `fix/v1.1-post-review-remediation`
-- **Commit:** `048d487` (Windows ACL inheritance fix); the post-CI remediation 2 is
-  uncommitted working-tree change on top of it. Do not push or amend as part of this record.
+- **Commit:** `f16d2d2` (post-CI remediation 2), preceded by `048d487` (Windows ACL
+  inheritance) and `ab153cf` (trust validation); nothing was pushed, tagged, or published.
+  Do not amend or rewrite these local commits without owner approval.
 
 ## One-paragraph state
 

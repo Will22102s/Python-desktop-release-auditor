@@ -5,18 +5,18 @@
 
 ## 0. Resume snapshot (2026-12-14)
 
-- **Post-CI remediation 2 complete in the working tree; Windows CI pending.** GitHub Actions
-  run `49217682770` at `048d4871badbbccebee52706174f02a90f5c6599` passed Ubuntu, security,
-  and package jobs but failed every Windows job at `Tests` (32/34 failures; logs return HTTP
-  403, so only the two named ACL failures and source-level diagnosis were available). Two
-  fixes are uncommitted: (A) the Bash bootstrap tests convert genuine absolute Windows paths
-  with `cygpath -u`, handle `PATH` as a semicolon list, and unset `HOME`/`XDG_CACHE_HOME` in a
-  test-only prelude for the missing-cache cases; (B) `platform/windows_trust.py` resolves
-  `OWNER RIGHTS` (`S-1-3-4`) against the descriptor's already-validated owner while
-  `CREATOR OWNER` (`S-1-3-0`) stays distinct and fail-closed. Record:
-  [phases/V1_1_POST_CI_REMEDIATION_2.md](phases/V1_1_POST_CI_REMEDIATION_2.md). The next
-  Windows CI run must pass all six quality matrix jobs; Linux is not Windows evidence.
-- **ACL inheritance remediation complete in the working tree; ADR-0027 Amendment 1
+- **Post-CI remediation 2 complete and committed as `f16d2d2`; Windows CI pending.** GitHub
+  Actions run `49217682770` at `048d4871badbbccebee52706174f02a90f5c6599` passed Ubuntu,
+  security, and package jobs but failed every Windows job at `Tests` (32/34 failures; logs
+  return HTTP 403, so only the two named ACL failures and source-level diagnosis were
+  available). Two fixes are committed (not pushed): (A) the Bash bootstrap tests convert
+  genuine absolute Windows paths with `cygpath -u`, handle `PATH` as a semicolon list, and
+  unset `HOME`/`XDG_CACHE_HOME` in a test-only prelude for the missing-cache cases; (B)
+  `platform/windows_trust.py` resolves `OWNER RIGHTS` (`S-1-3-4`) against the descriptor's
+  already-validated owner while `CREATOR OWNER` (`S-1-3-0`) stays distinct and fail-closed.
+  Record: [phases/V1_1_POST_CI_REMEDIATION_2.md](phases/V1_1_POST_CI_REMEDIATION_2.md). The
+  next Windows CI run must pass all six quality matrix jobs; Linux is not Windows evidence.
+- **ACL inheritance remediation complete and committed as `048d487`; ADR-0027 Amendment 1
   accepted.** GitHub Actions run `48995275868` at `ab153cf005c683334bd8fbe6134475bca89598bb`
   failed all 39 Windows tests (3.11/3.12/3.13). The harness fixes from
   [phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md](phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md)
@@ -44,13 +44,13 @@
   Increment 2 is **blocked** on genuine publisher evidence. Full records:
   [phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md](phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md)
   and [phases/V1_1_WINDOWS_TRUST_VALIDATION.md](phases/V1_1_WINDOWS_TRUST_VALIDATION.md).
-- **V1.1 post-review remediation complete in the working tree; V1.1 Phase 4 complete; V1
-  feature-complete and release-prepared at `1.0.0`; Phase 7 deferred to V1.1.** The
+- **V1.1 post-review remediation complete in local commit `ab153cf`; V1.1 Phase 4 complete;
+  V1 feature-complete and release-prepared at `1.0.0`; Phase 7 deferred to V1.1.** The
   remediation branch is `fix/v1.1-post-review-remediation` from review candidate
   `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a`. P1 (planted SignTool execution), P2
   (non-Windows discovery and output classification), P3 (fatal artifact error semantics),
-  and four lower-priority observations are addressed; changes are uncommitted. The full
-  record is [phases/V1_1_POST_REVIEW_REMEDIATION.md](phases/V1_1_POST_REVIEW_REMEDIATION.md).
+  and four lower-priority observations are addressed; changes are committed in `ab153cf`.
+  The full record is [phases/V1_1_POST_REVIEW_REMEDIATION.md](phases/V1_1_POST_REVIEW_REMEDIATION.md).
   Remote CI run `48973202504` still fails all six quality jobs at `Tests`; logs return HTTP
   403 and the cause is not established. The V1.1 release remains `NOT READY`.
 - **V1.1 Phase 4 target coverage and policy complete.** ADR-0026 is accepted (owner
@@ -189,9 +189,9 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | V1.1 Phase 2 — Provisioning hardening | ✅ Complete (2026-12-10) |
 | V1.1 Phase 3 — Coverage-aware artifact inspection | ✅ Complete (2026-12-11) |
 | V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) |
-| V1.1 post-review remediation | ✅ Complete in working tree (2026-12-12, uncommitted) |
-| ADR-0027 Amendment 1 — ACL inheritance | ✅ Accepted and implemented in working tree (2026-12-13, uncommitted); Windows CI pending |
-| V1.1 post-CI remediation 2 | ✅ Implemented in working tree (2026-12-14, uncommitted); Windows CI pending |
+| V1.1 post-review remediation | ✅ Complete (2026-12-12; commit `ab153cf`) |
+| ADR-0027 Amendment 1 — ACL inheritance | ✅ Accepted and implemented (2026-12-13; commit `048d487`); Windows CI pending |
+| V1.1 post-CI remediation 2 | ✅ Implemented (2026-12-14; commit `f16d2d2`); Windows CI pending |
 | V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12): Increment 1 complete; Increment 2 blocked |
 
 Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,

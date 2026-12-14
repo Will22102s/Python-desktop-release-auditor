@@ -1,8 +1,9 @@
 # Current Status
 
-- **Verified:** 2026-12-12 (ADR-0027 accepted; SignTool Increment 1 implemented; V1.1
-  post-review remediation; V1.1 Phase 4 target coverage and policy; Phase 3, Phase 2,
-  Phase 1, and Phase 0 records preserved below)
+- **Verified:** 2026-12-13 (ACL inheritance remediation; ADR-0027 Amendment 1 accepted and
+  Option B implemented; Windows CI re-run pending) and 2026-12-12 (ADR-0027 accepted; SignTool
+  Increment 1 implemented; V1.1 post-review remediation; V1.1 Phase 4 target coverage and
+  policy; Phase 3, Phase 2, Phase 1, and Phase 0 records preserved below)
 - **Branch:** `fix/v1.1-post-review-remediation` (from `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a`)
 - **Baseline commit:** `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a` (V1.1 review candidate);
   the post-review remediation is uncommitted working-tree change.
@@ -22,6 +23,47 @@
 
 > This page records what was verified in the repository, not what is planned. Planned work
 > lives in [[NEXT_STEPS]] and [[phases/V1_1_ROADMAP]].
+
+## ACL inheritance remediation (2026-12-13)
+
+- **Trigger:** GitHub Actions run `48995275868` at commit `ab153cf005c683334bd8fbe6134475bca89598bb`.
+  Every Windows Python job (3.11, 3.12, 3.13) reported `39 failed, 754 passed, 11 skipped`;
+  Ubuntu, security gates, and the clean-install package job passed.
+- **Decision:** the owner accepted
+  [ADR-0027 Amendment 1](../adr/ADR-0027-amendment-1-ace-inheritance-semantics.md) with
+  **Option B** on 2026-12-13. Amendment 1 amends ADR-0027 §7.2.3/§7.2.4 and acceptance test 13
+  only; every ADR-0027 objective and other fail-closed condition is unchanged. There is **no**
+  blanket `CREATOR OWNER`/`OWNER RIGHTS` exemption.
+- **Evaluator change (uncommitted):** `platform/windows_trust.py` now evaluates the current
+  object (non-inherit-only ACEs) separately from child propagation. An `INHERIT_ONLY` ACE is
+  not effective on the storing object; it is evaluated on the child, which
+  `inspect_acl_chain` already inspects as its own object. A directory is rejected if an
+  untrusted principal can create, replace, delete, re-permission, or take ownership of a
+  child. Generic rights are expanded; a dangerous inherit-only ACE with no inheritance flag
+  fails closed. `parsing/authenticode.py` already inspects every path component and the
+  executable, so it needed no change.
+- **Tests:** the three former strict `xfail` cases are now normal passing tests; the unit file
+  runs `55 passed` with no xfail. Native install-root assertions and new child/inheritance
+  cases remain real assertions. No test was deleted, weakened, or converted to a skip.
+- **Harness fixes retained:** temporary `.sh` bootstrap (WinError 206), Git Bash for POSIX
+  runners (WinError 193), short `RUNNER_TEMP` PowerShell cache root, LF UTF-8 scripts, and the
+  trusted-owner fixture.
+- **Policy and invariants:** `PUBLISHER_IDENTITY_VERIFIED` remains false, `SIGNTOOL` remains
+  unavailable, no SignTool process runs, and the planted-executable test is retained.
+- **Local verification:** `802 passed, 42 skipped`; coverage `89%` (7589 statements, 800
+  missed); Ruff check/format clean (215 files); Mypy clean (71 source files); security
+  invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 42 skips are 37 native-Windows
+  and 5 PowerShell (`pwsh` absent).
+- **Outstanding:** re-run Windows CI on 3.11–3.13. Native execution has not been re-verified,
+  so Increment 1 remains **partially validated**. Record:
+  [[phases/V1_1_ACL_INHERITANCE_REMEDIATION]]. Prior harness record:
+  [[phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION]].
+
+## Prior Windows CI failure remediation (2026-12-13, harness only)
+
+- Harness fixes (temporary `.sh` bootstrap, Git Bash runner invocation, short PowerShell cache
+  root, LF scripts, trusted-owner fixture) were recorded before the ACL decision. See
+  [[phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION]] and the section above.
 
 ## V1.1 SignTool trust implementation (2026-12-12)
 
@@ -43,8 +85,9 @@
   3.12.16 with `pwsh`; coverage `89%` (7547 statements, 801 missed); Ruff check/format clean
   (212 files); Mypy clean (71 source files); security invariants OK;
   `doctor 1.0.0`; `git diff --check` clean.
-- **Windows-native validation:** a 29-test suite is authored at
-  `tests/windows/test_increment1_native.py` and a `windows-latest` step was added to
+- **Windows-native validation:** the native suite (`tests/windows/test_increment1_native.py`,
+  37 tests since the 2026-12-13 ACL cases; 29 at this increment) is authored and a
+  `windows-latest` step was added to
   `.github/workflows/ci.yml`. It has **not run** on a Windows host in this environment, so
   Increment 1 is **partially validated**. Real SDK discovery, ACL/junction/mount-point
   rejection, `WinVerifyTrust` identity, valid/invalid/unsigned/tampered artifacts,

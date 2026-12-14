@@ -4,13 +4,25 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from release_doctor.platform.windows_trust import (
+    CONTAINER_INHERIT_ACE,
     DELETE,
     DRIVE_FIXED,
+    FILE_APPEND_DATA,
     FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_DELETE_CHILD,
     FILE_PERSISTENT_ACLS,
     FILE_WRITE_DATA,
+    GENERIC_ALL,
+    GENERIC_EXECUTE,
+    GENERIC_READ,
+    GENERIC_WRITE,
+    INHERIT_ONLY_ACE,
+    INHERITED_ACE,
+    NO_PROPAGATE_INHERIT_ACE,
+    OBJECT_INHERIT_ACE,
     WRITE_DAC,
     WRITE_OWNER,
     AceRecord,
@@ -68,13 +80,21 @@ def _file(*, link_count: int = 1, attributes: int = 0) -> FileRecord:
     )
 
 
-def _allow(mask: int, sid: str, *, inherit_only: bool = False) -> AceRecord:
+def _allow(
+    mask: int,
+    sid: str,
+    *,
+    inherit_only: bool = False,
+    inherited: bool = False,
+    ace_flags: int = 0,
+) -> AceRecord:
     return AceRecord(
         ace_type="allow",
         mask=mask,
         sid=sid,
         inherit_only=inherit_only,
-        inherited=False,
+        inherited=inherited,
+        ace_flags=ace_flags,
     )
 
 
@@ -226,7 +246,7 @@ def test_unsupported_ace_fails() -> None:
     assert not decision.ok
 
 
-def test_inherit_only_dangerous_ace_fails_for_a_directory() -> None:
+def test_inherit_only_ace_without_inheritance_flags_fails_closed() -> None:
     decision = evaluate_acl(
         _descriptor(aces=(_allow(FILE_WRITE_DATA, _EVERYONE, inherit_only=True),)),
         _volume(),
@@ -235,6 +255,7 @@ def test_inherit_only_dangerous_ace_fails_for_a_directory() -> None:
         directory=True,
     )
     assert not decision.ok
+    assert "inheritance flags" in decision.reason
 
 
 def test_inherit_only_dangerous_ace_is_ignored_for_a_file() -> None:
@@ -246,6 +267,422 @@ def test_inherit_only_dangerous_ace_is_ignored_for_a_file() -> None:
         directory=False,
     )
     assert decision.ok
+
+
+# --- Inheritance and CREATOR OWNER semantics (ADR-0027 Amendment 1) ---------
+#
+# Accepted 2026-12-13. An INHERIT_ONLY ACE does not control access to the
+# object that stores it; it is evaluated where it becomes effective, on the
+# child. A directory is still rejected when an untrusted principal can create,
+# replace, delete, re-permission, or take ownership of an object in it.
+
+_CREATOR_OWNER = "S-1-3-0"
+_OWNER_RIGHTS = "S-1-3-4"
+_AUTHENTICATED_USERS = "S-1-5-11"
+_ANONYMOUS_LOGON = "S-1-5-7"
+_FILE_ALL_ACCESS = 0x001F01FF
+_INSTALL_ROOT_ACE_FLAGS = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE
+
+
+def _creator_owner_ace(
+    mask: int = _FILE_ALL_ACCESS,
+    *,
+    ace_flags: int = _INSTALL_ROOT_ACE_FLAGS,
+) -> AceRecord:
+    """The ``CREATOR OWNER:(OI)(CI)(IO)(F)`` ACE of a default install root."""
+    return AceRecord(
+        ace_type="allow",
+        mask=mask,
+        sid=_CREATOR_OWNER,
+        inherit_only=bool(ace_flags & INHERIT_ONLY_ACE),
+        inherited=False,
+        ace_flags=ace_flags,
+    )
+
+
+def _standard_install_root_descriptor() -> SecurityDescriptorRecord:
+    return _descriptor(
+        aces=(
+            _allow(GENERIC_ALL, "S-1-5-18"),  # SYSTEM
+            _allow(GENERIC_ALL, "S-1-5-32-544"),  # Administrators
+            _allow(0x00000001, "S-1-5-32-545"),  # Users: read/execute
+            _creator_owner_ace(),
+        ),
+        owner_sid="S-1-5-32-544",
+    )
+
+
+@pytest.mark.parametrize("root", ["Program Files", "System32"])
+def test_standard_install_root_acl_is_accepted(root: str) -> None:
+    decision = evaluate_acl(
+        _standard_install_root_descriptor(),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert decision.ok, root
+
+
+def test_inherit_only_creator_owner_without_child_creation_rights_passes() -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_creator_owner_ace(),)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert decision.ok
+
+
+def test_owner_rights_inherit_only_without_child_creation_rights_passes() -> None:
+    decision = evaluate_acl(
+        _descriptor(
+            aces=(
+                AceRecord(
+                    ace_type="allow",
+                    mask=_FILE_ALL_ACCESS,
+                    sid=_OWNER_RIGHTS,
+                    inherit_only=True,
+                    inherited=False,
+                    ace_flags=_INSTALL_ROOT_ACE_FLAGS,
+                ),
+            )
+        ),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert decision.ok
+
+
+def test_creator_owner_with_untrusted_file_creation_rights_fails() -> None:
+    decision = evaluate_acl(
+        _descriptor(
+            aces=(
+                _creator_owner_ace(),
+                _allow(FILE_WRITE_DATA, _EVERYONE),  # FILE_ADD_FILE
+            )
+        ),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+def test_creator_owner_with_untrusted_directory_creation_rights_fails() -> None:
+    decision = evaluate_acl(
+        _descriptor(
+            aces=(
+                _creator_owner_ace(),
+                _allow(FILE_APPEND_DATA, _EVERYONE),  # FILE_ADD_SUBDIRECTORY
+            )
+        ),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+def test_untrusted_directory_creation_rights_fail() -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_allow(FILE_APPEND_DATA, _EVERYONE),)),  # FILE_ADD_SUBDIRECTORY
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+def test_direct_everyone_write_on_a_directory_fails() -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_allow(FILE_WRITE_DATA, _EVERYONE),)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        OBJECT_INHERIT_ACE | INHERIT_ONLY_ACE,
+        CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE,
+    ],
+)
+def test_inheritable_dangerous_ace_without_creation_rights_passes(flags: int) -> None:
+    decision = evaluate_acl(
+        _descriptor(
+            aces=(
+                AceRecord(
+                    ace_type="allow",
+                    mask=_FILE_ALL_ACCESS,
+                    sid=_CREATOR_OWNER,
+                    inherit_only=True,
+                    inherited=False,
+                    ace_flags=flags,
+                ),
+            )
+        ),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert decision.ok
+
+
+def test_no_propagate_inherit_ace_on_parent_passes_without_creation_rights() -> None:
+    ace = AceRecord(
+        ace_type="allow",
+        mask=_FILE_ALL_ACCESS,
+        sid=_CREATOR_OWNER,
+        inherit_only=True,
+        inherited=False,
+        ace_flags=CONTAINER_INHERIT_ACE | NO_PROPAGATE_INHERIT_ACE | INHERIT_ONLY_ACE,
+    )
+    decision = evaluate_acl(
+        _descriptor(aces=(ace,)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert decision.ok
+
+
+def test_no_propagate_inherit_ace_on_a_child_is_effective() -> None:
+    # On the immediate child the ACE is no longer inherit-only; a dangerous ACE
+    # for an untrusted principal is rejected there.
+    inherited = AceRecord(
+        ace_type="allow",
+        mask=_FILE_ALL_ACCESS,
+        sid=_EVERYONE,
+        inherit_only=False,
+        inherited=True,
+        ace_flags=INHERITED_ACE,
+    )
+    decision = evaluate_acl(
+        _descriptor(aces=(inherited,)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+@pytest.mark.parametrize("inherited", [False, True])
+def test_dangerous_allow_ace_is_evaluated_whether_explicit_or_inherited(
+    inherited: bool,
+) -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_allow(FILE_WRITE_DATA, _EVERYONE, inherited=inherited),)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=False,
+    )
+    assert not decision.ok
+
+
+def test_deny_ace_does_not_mask_a_dangerous_allow_ace() -> None:
+    deny = AceRecord(
+        ace_type="deny",
+        mask=FILE_WRITE_DATA,
+        sid=_EVERYONE,
+        inherit_only=False,
+        inherited=False,
+        ace_flags=0,
+    )
+    allow = _allow(FILE_WRITE_DATA, _EVERYONE)
+    decision = evaluate_acl(
+        _descriptor(aces=(deny, allow)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=False,
+    )
+    assert not decision.ok
+
+
+@pytest.mark.parametrize("mask", [GENERIC_ALL, GENERIC_WRITE])
+def test_generic_write_rights_are_dangerous(mask: int) -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_allow(mask, _EVERYONE),)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=False,
+    )
+    assert not decision.ok
+
+
+@pytest.mark.parametrize("mask", [GENERIC_READ, GENERIC_EXECUTE])
+def test_generic_read_and_execute_are_not_dangerous(mask: int) -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_allow(mask, _EVERYONE),)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=False,
+    )
+    assert decision.ok
+
+
+def test_generic_all_on_a_directory_includes_child_creation() -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_allow(GENERIC_ALL, _EVERYONE),)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert not decision.ok
+    assert "child" in decision.reason
+
+
+@pytest.mark.parametrize("sid", [_EVERYONE, _USERS, _AUTHENTICATED_USERS, _ANONYMOUS_LOGON])
+def test_broad_untrusted_principals_fail(sid: str) -> None:
+    decision = evaluate_acl(
+        _descriptor(aces=(_allow(FILE_WRITE_DATA, sid),)),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=False,
+    )
+    assert not decision.ok
+    assert sid in decision.reason
+
+
+def test_unsupported_security_descriptor_structure_fails_closed() -> None:
+    decision = evaluate_acl(
+        _descriptor(unsupported_ace=True),
+        _volume(),
+        _file(),
+        trusted_sids=_TRUSTED,
+        directory=True,
+    )
+    assert not decision.ok
+    assert "unsupported" in decision.reason
+
+
+def test_existing_child_with_a_trusted_owner_passes(tmp_path: Path) -> None:
+    backend = _Backend(
+        descriptor=_descriptor(),
+        volume=_volume(),
+        file=_file(),
+    )
+    decision = inspect_acl_chain(
+        [(tmp_path / "tool.exe", False)],
+        backend,
+        trusted_sids=_TRUSTED,
+    )
+    assert decision.ok
+
+
+def test_existing_child_with_dangerous_effective_permissions_fails(tmp_path: Path) -> None:
+    backend = _Backend(
+        descriptor=_descriptor(aces=(_allow(FILE_WRITE_DATA, _EVERYONE),)),
+        volume=_volume(),
+        file=_file(),
+    )
+    decision = inspect_acl_chain(
+        [(tmp_path / "tool.exe", False)],
+        backend,
+        trusted_sids=_TRUSTED,
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+def test_existing_child_with_inherited_dangerous_ace_fails(tmp_path: Path) -> None:
+    backend = _Backend(
+        descriptor=_descriptor(aces=(_allow(FILE_WRITE_DATA, _EVERYONE, inherited=True),)),
+        volume=_volume(),
+        file=_file(),
+    )
+    decision = inspect_acl_chain(
+        [(tmp_path / "tool.exe", False)],
+        backend,
+        trusted_sids=_TRUSTED,
+    )
+    assert not decision.ok
+
+
+def test_existing_child_whose_acl_cannot_be_read_fails_closed(tmp_path: Path) -> None:
+    backend = _Backend(
+        descriptor=None,
+        volume=_volume(),
+        file=_file(),
+    )
+    decision = inspect_acl_chain(
+        [(tmp_path / "tool.exe", False)],
+        backend,
+        trusted_sids=_TRUSTED,
+    )
+    assert not decision.ok
+    assert "security descriptor" in decision.reason
+
+
+def test_inspect_acl_chain_rejects_a_dangerous_child_after_a_clean_parent(
+    tmp_path: Path,
+) -> None:
+    clean = _descriptor()
+    dangerous = _descriptor(aces=(_allow(FILE_WRITE_DATA, _EVERYONE),))
+
+    class _PerPathBackend(_Backend):
+        def security_descriptor(self, path: Path) -> SecurityDescriptorRecord | None:
+            return clean if path.name == "Windows" else dangerous
+
+    backend = _PerPathBackend(volume=_volume(), file=_file())
+    decision = inspect_acl_chain(
+        [(tmp_path / "Windows", True), (tmp_path / "tool.exe", False)],
+        backend,
+        trusted_sids=_TRUSTED,
+    )
+    assert not decision.ok
+    assert "tool.exe" in decision.reason
+
+
+def test_existing_child_with_an_untrusted_owner_fails(tmp_path: Path) -> None:
+    backend = _Backend(
+        descriptor=_descriptor(owner_sid=_EVERYONE),
+        volume=_volume(),
+        file=_file(),
+    )
+    decision = inspect_acl_chain(
+        [(tmp_path / "child.exe", False)],
+        backend,
+        trusted_sids=_TRUSTED,
+    )
+    assert not decision.ok
+    assert "owner" in decision.reason
+
+
+def test_unresolved_trusted_principals_fail_closed_for_a_directory() -> None:
+    decision = evaluate_acl(
+        _descriptor(),
+        _volume(),
+        _file(),
+        trusted_sids=frozenset(),
+        directory=True,
+    )
+    assert not decision.ok
+    assert "trusted SIDs" in decision.reason
 
 
 def test_non_fixed_volume_fails() -> None:

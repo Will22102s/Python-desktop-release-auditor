@@ -21,6 +21,8 @@
 | V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) | [[V1_1_ROADMAP]] |
 | V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12; Increment 1 complete, Increment 2 blocked) | [[V1_1_SIGNTOOL_TRUST_IMPLEMENTATION]] |
 | V1.1 Windows trust validation | 🟡 Partially validated (2026-12-12; native Windows suite prepared, not executed) | [[V1_1_WINDOWS_TRUST_VALIDATION]] |
+| V1.1 Windows CI failure remediation | 🟡 Harness fixed, uncommitted (2026-12-13); ACL policy superseded by Amendment 1 | [[V1_1_WINDOWS_CI_FAILURE_REMEDIATION]] |
+| V1.1 ACL inheritance remediation | ✅ Implemented, uncommitted (2026-12-13); Windows CI pending | [[V1_1_ACL_INHERITANCE_REMEDIATION]] |
 | V1.1 finalization assessment | ❌ Not ready (2026-12-12) | [[V1_1_FINALIZATION_REPORT]] |
 
 ## Conventions

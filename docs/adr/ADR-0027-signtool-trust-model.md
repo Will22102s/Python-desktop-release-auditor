@@ -18,6 +18,13 @@
 > implementation of Increment 1 and Increment 2; it does not authorize a release, a schema
 > change, a rule change, a version change, or an interim execution mode.
 >
+> **Accepted amendment (2026-12-13).** Native Windows CI showed that the strict
+> inherit-only ACE rule rejects a stock `C:\Program Files` and `C:\System32` ACL
+> (`CREATOR OWNER:(OI)(CI)(IO)(F)`). [Amendment 1](ADR-0027-amendment-1-ace-inheritance-semantics.md)
+> is **Accepted** (Option B: inheritance-aware evaluation with child inspection). The
+> inheritance rule in §7.2.3, the inherit-only condition in §7.2.4, and acceptance test 13
+> are amended accordingly; every other objective and fail-closed condition is unchanged.
+>
 > **Acceptance record.** The owner accepted ADR-0027 on 2026-12-12. **Interim SignTool
 > execution is not permitted in V1.1.** No SignTool executable may be launched in the
 > default, development, test, or release configuration until both Increment 1 and Increment 2
@@ -696,7 +703,8 @@ executable, that:
    (`DRIVE_FIXED`). FAT/exFAT, removable media, and network shares cannot satisfy O3.
 8. **Inherited ACEs are considered.** The DACL returned by `GetNamedSecurityInfo` includes
    inherited ACEs. `INHERIT_ONLY_ACE` entries do not control the object itself but can control
-   its children; for a directory, treat dangerous inherit-only ACEs as dangerous.
+   its children; evaluate them on the child where they become effective
+   ([Amendment 1](ADR-0027-amendment-1-ace-inheritance-semantics.md)).
 9. **The executable is not a hard link to an unprotected file.** A link count greater than
    one is a residual risk; fail closed unless the other link can be proven protected.
 
@@ -745,11 +753,20 @@ executable):
   SIDs required by the installation. Any other allow ACE that grants a dangerous mask to a
   principal that an untrusted standard user could be a member of (Everyone, Users,
   Authenticated Users, INTERACTIVE, ANONYMOUS LOGON, RESTRICTED, and similar broad groups)
-  is a failure. Treat `CREATOR OWNER` and `OWNER RIGHTS` as untrusted for dangerous masks,
-  because they can grant rights to whoever creates or owns a child object.
-- **Inheritance:** for directories, a dangerous `INHERIT_ONLY_ACE` for an untrusted principal
-  is a failure because it can propagate to children. For files, ignore inherit-only ACEs for
-  access to the file itself but still evaluate the parent chain.
+  is a failure. Treat `CREATOR OWNER` and `OWNER RIGHTS` as untrusted for dangerous masks:
+  they are placeholders that can grant rights to whoever creates or owns a child object, and
+  they are never added to the trusted set
+  ([Amendment 1](ADR-0027-amendment-1-ace-inheritance-semantics.md)).
+- **Inheritance (amended by [Amendment 1](ADR-0027-amendment-1-ace-inheritance-semantics.md)):**
+  evaluate each object against its own effective DACL. An `INHERIT_ONLY_ACE` does not control
+  access to the object that stores it; it is evaluated where it becomes effective, on the
+  child. For a directory, reject an allow ACE that grants an untrusted principal
+  `FILE_ADD_FILE`, `FILE_ADD_SUBDIRECTORY`, `FILE_DELETE_CHILD`, `DELETE`, `WRITE_DAC`,
+  `WRITE_OWNER`, or another write-equivalent right. Every existing child on the trusted path
+  is inspected as its own object, and a child with an untrusted owner or dangerous effective
+  ACE fails. A harmless inherit-only `CREATOR OWNER`/`OWNER RIGHTS` ACE with no untrusted
+  child-creation rights does not reject the parent. There is no blanket `CREATOR OWNER`
+  exemption.
 - **Hard links:** `GetFileInformationByHandle` reports `nNumberOfLinks`; a value greater than
   one is a residual risk. Fail closed unless the implementation can prove the other links are
   protected.
@@ -765,8 +782,11 @@ The tool is untrusted if any of the following occurs:
 - the DACL is NULL, missing, or defaulted;
 - the owner is not in the trusted set;
 - any ACE type is unsupported, callback-based, object-specific, or conditional;
-- any dangerous allow ACE is granted to an untrusted principal;
-- a dangerous inherit-only ACE can propagate to the executable;
+- any dangerous allow ACE is granted to an untrusted principal where that ACE is effective on
+  the object;
+- an existing child on the trusted path has an untrusted owner or a dangerous effective ACE
+  ([Amendment 1](ADR-0027-amendment-1-ace-inheritance-semantics.md));
+- inheritance or effective-access semantics cannot be determined;
 - the executable has more than one hard link and the other links cannot be proven protected;
 - any API call fails, returns an unexpected error, or the descriptor changes during
   inspection.
@@ -1346,7 +1366,10 @@ tests use injected root, ACL, reparse, and identity providers so they can run on
 11. An untrusted owner fails.
 12. `WRITE_DAC`, `WRITE_OWNER`, `DELETE`, `FILE_DELETE_CHILD`, and write-equivalent masks are
     treated as dangerous.
-13. A dangerous inherit-only ACE on a directory fails.
+13. A dangerous inherit-only ACE on a directory is rejected when it also grants an untrusted
+    principal child-creation rights; a harmless inherit-only `CREATOR OWNER` ACE with no
+    untrusted child-creation rights does not reject the directory
+    ([Amendment 1](ADR-0027-amendment-1-ace-inheritance-semantics.md)).
 14. An unsupported, callback, object-specific, or conditional ACE fails closed.
 15. A non-fixed or non-NTFS volume fails.
 16. A hard link count greater than one fails unless the other link is proven protected.

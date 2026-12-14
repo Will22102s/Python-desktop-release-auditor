@@ -1,9 +1,11 @@
 # Test Strategy — Python Desktop Release Auditor
 
 - **Status:** Phase 8 implemented (authoritative for testing); V1.1 Phase 3 partial-inventory
-  cases and ADR-0027 SignTool trust cases added
-- **Version:** 0.6
-- **Date:** 2026-12-05 (ADR-0027 Increment 1 cases added 2026-12-12)
+  cases, ADR-0027 SignTool trust cases, and the accepted ADR-0027 Amendment 1 ACL inheritance
+  cases added
+- **Version:** 0.7
+- **Date:** 2026-12-05 (ADR-0027 Increment 1 cases added 2026-12-12; Amendment 1 ACL
+  inheritance cases added 2026-12-13)
 - **Related:** [ARCHITECTURE.md](ARCHITECTURE.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [SECURITY_MODEL.md](SECURITY_MODEL.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md)
 
 > This document defines how the product proves that its findings are correct, deterministic, and safe.
@@ -510,22 +512,27 @@ Increment 1 (confinement) is implemented and host-independently tested:
   arguments, minimal child environment, neutral working directory, and the Increment 2
   execution gate.
 - `tests/unit/platform/test_windows_trust.py`: DACL presence/NULL/defaulted, owner, allow and
-  inherit-only ACEs, dangerous masks, unsupported ACEs, fixed/NTFS volumes, hard links, and
-  reparse attributes.
+  inherit-only ACEs, dangerous masks, generic-right expansion, unsupported ACEs, fixed/NTFS
+  volumes, hard links, reparse attributes, and the accepted Amendment 1 matrix: stock
+  `CREATOR OWNER:(OI)(CI)(IO)(F)` acceptance, harmless inherit-only ACEs, untrusted
+  child-creation/`FILE_DELETE_CHILD` rejection, `NO_PROPAGATE_INHERIT`, explicit vs inherited
+  ACEs, and existing-child owner/DACL rejection (55 passing cases, no xfail).
 - `tests/unit/platform/test_capabilities.py`: `SIGNTOOL` is false for a confinement-only
   tool and while Increment 2 is blocked.
 - `tests/unit/platform/test_known_folders.py`: non-Windows behavior, documented GUIDs, and
   WOW64 duplicate-name handling.
 
 Increment 2 (publisher identity) is blocked. A dedicated native suite is committed at
-`tests/windows/test_increment1_native.py` (29 tests). It calls the real known-folder,
+`tests/windows/test_increment1_native.py` (37 tests). It calls the real known-folder,
 volume, ACL, reparse, hard-link, file-identity, and process APIs and is skipped on
-non-Windows hosts. `.github/workflows/ci.yml` runs it on `windows-latest` with
+non-Windows hosts. It asserts the stock install roots pass and covers harmless inherit-only
+ACEs, untrusted child creation, existing-child owner/DACL failures, and NULL DACLs.
+`.github/workflows/ci.yml` runs it on `windows-latest` with
 `python -m pytest tests/windows -q -rs`. Privilege-dependent tests skip with the exact
 requirement (Developer Mode / `SeCreateSymbolicLinkPrivilege`, administrator rights, or a
-native fixture). The suite has **not run** in the Linux validation environment; native
-results must be recorded before Increment 1 is treated as fully validated. Linux mocks do
-not establish native Windows security.
+native fixture). Windows CI has **not** been re-run since the ACL change; native results must
+be recorded before Increment 1 is treated as fully validated. Linux mocks do not establish
+native Windows security.
 
 CI matrix (Phase 1 onward):
 

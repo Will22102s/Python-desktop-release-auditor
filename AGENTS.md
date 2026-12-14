@@ -250,12 +250,22 @@ not be reported as complete, until every item is true.
   subject/issuer/root/thumbprint has not been established from reliable evidence;
   `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
   occurs. 775 passed with `pwsh` (29 skipped); 770 passed, 34 skipped without it; 89%
-  coverage. A 29-test native Windows suite (`tests/windows/test_increment1_native.py`) and a
-  `windows-latest` CI step are prepared but have not run on Windows, so Increment 1 is
-  **partially validated**;
+  coverage. A native Windows suite (`tests/windows/test_increment1_native.py`, 37 tests since
+  the 2026-12-13 ACL cases; 29 at this increment) and a `windows-latest` CI step are prepared
+  but have not run on Windows, so Increment 1 is **partially validated**;
   Increment 2 is **blocked** on genuine publisher evidence. Records:
   `docs/phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md` and
   `docs/phases/V1_1_WINDOWS_TRUST_VALIDATION.md`.
+- V1.1 ACL inheritance remediation 2026-12-13: the owner accepted ADR-0027 Amendment 1
+  (**Option B**) and the inheritance-aware evaluator is implemented. `INHERIT_ONLY` ACEs are
+  evaluated on the child where they become effective, not on the parent; a directory is
+  rejected when an untrusted principal can create, replace, delete, re-permission, or take
+  ownership of a child; every existing path component and the executable is inspected on its
+  own owner and effective DACL; `CREATOR OWNER`/`OWNER RIGHTS` are never trusted and receive
+  no blanket exemption. The three former strict `xfail` unit cases now pass; the native
+  install-root tests remain real assertions. Local: 802 passed, 42 skipped (37 Windows-native
+  + 5 PowerShell), 89% coverage, Ruff/Mypy/security invariants clean. Windows CI must be
+  re-run on 3.11–3.13. Record: `docs/phases/V1_1_ACL_INHERITANCE_REMEDIATION.md`.
 - Python baseline: 3.11+ (ADR-0001).
 
 ## Verification

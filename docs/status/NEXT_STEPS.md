@@ -19,13 +19,24 @@
   `WinVerifyTrust`) is **blocked** because the expected subject/issuer/root/thumbprint has
   not been established from reliable evidence. SignTool cannot execute until both increments
   pass. Full record: [[phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION]].
-- **Immediate next steps:** run `tests/windows/test_increment1_native.py` on a real Windows
-  host / `windows-latest` and record the results; obtain publisher-identity evidence from a
-  genuine Windows SDK installation with `scripts/collect_signtool_identity.py`; implement
-  `WinVerifyTrust` + signer matching only after that evidence exists; run Windows-native ACL,
-  junction/mount-point, identity, 32/64-bit Python, PowerShell 5.1/7, and network-disabled
-  validation; obtain the remote CI `Tests` output. Do not enable SignTool or claim publisher
-  trust before those steps pass. See [[phases/V1_1_WINDOWS_TRUST_VALIDATION]].
+- **Windows CI failure remediation and ACL inheritance (2026-12-13, uncommitted):** run
+  `48995275868` on commit `ab153cf` failed all 39 Windows tests. The harness fixes (temporary
+  Bash script, Git Bash runner invocation, short `RUNNER_TEMP` PowerShell root, trusted-owner
+  fixture, LF scripts) are recorded in
+  [[phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION]]. The owner accepted
+  [[adr/ADR-0027-amendment-1-ace-inheritance-semantics|ADR-0027 Amendment 1]] with
+  **Option B**, and the inheritance-aware evaluator is implemented: inherit-only ACEs are
+  evaluated on children, untrusted child creation/replacement/deletion and DACL/owner rights
+  stay denied, and existing children are inspected directly, with no blanket `CREATOR OWNER`
+  exemption. Record: [[phases/V1_1_ACL_INHERITANCE_REMEDIATION]].
+- **Immediate next steps:** re-run Windows CI on Python 3.11–3.13 and record the results of
+  `tests/windows/test_increment1_native.py` on a real Windows host / `windows-latest`; obtain
+  publisher-identity evidence from a genuine Windows SDK installation with
+  `scripts/collect_signtool_identity.py`; implement `WinVerifyTrust` + signer matching only
+  after that evidence exists; run Windows-native ACL, junction/mount-point, identity, 32/64-bit
+  Python, PowerShell 5.1/7, and network-disabled validation; obtain the remote CI `Tests`
+  output. Do not enable SignTool or claim publisher trust before those steps pass, and do not
+  claim Windows validation from Linux. See [[phases/V1_1_WINDOWS_TRUST_VALIDATION]].
 - **Canonical specification:** [[PHASE_ROADMAP]] → “Phase 7 — Runtime Smoke Testing
   (Optional, V1.1)” and [[PHASE_ROADMAP]] → “Phase 8 — Testing, Documentation & SKILL.md”.
   The V1.1 remediation plan and the Phase 1/Phase 2/Phase 3/Phase 4 completion records are in

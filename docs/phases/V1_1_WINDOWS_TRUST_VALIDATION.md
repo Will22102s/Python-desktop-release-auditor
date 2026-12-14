@@ -125,21 +125,24 @@ runs it and the results are recorded.
 - `Path.resolve()` is used only after reparse checks; it is not a trust decision.
 - The ACL check is point-in-time; a concurrent descriptor change is not prevented.
 
-### Predicted native ACL defect (not yet confirmed)
+### Predicted native ACL defect — CONFIRMED on Windows CI (2026-12-13)
 
 The default `C:\Program Files` DACL commonly contains
 `CREATOR OWNER:(OI)(CI)(IO)(F)`. The accepted policy treats `CREATOR OWNER` and
 `OWNER RIGHTS` as untrusted for dangerous inherit-only ACEs, so
 `test_program_files_acl_passes` may fail on a default Windows installation. This is a
-policy-level risk, not a mocked-test failure. If the native test fails, Increment 1 is not
-satisfied on a default host and the owner must decide whether to:
+policy-level risk, not a mocked-test failure.
 
-- treat `CREATOR OWNER`/`OWNER RIGHTS` inherit-only ACEs as non-dangerous when no untrusted
-  principal has create-child rights; or
-- accept a narrower anchor (for example, the SDK subtree after the installer creates it with
-  a protected DACL).
+**Confirmed.** GitHub Actions run `48995275868` at `ab153cf` failed both
+`test_program_files_acl_passes` and `test_system32_acl_passes` with `S-1-3-0`. The owner
+accepted [ADR-0027 Amendment 1](../adr/ADR-0027-amendment-1-ace-inheritance-semantics.md)
+with **Option B** on 2026-12-13. Inherit-only ACEs are now evaluated on children, while
+untrusted child creation/replacement/deletion and DACL/owner rights remain denied and
+existing children are inspected directly. See
+[V1_1_ACL_INHERITANCE_REMEDIATION.md](V1_1_ACL_INHERITANCE_REMEDIATION.md).
 
-Do not weaken the test or silently exempt `CREATOR OWNER` without an owner decision.
+Do not weaken the test or add a blanket `CREATOR OWNER` exemption; the accepted policy
+contains no such exemption.
 
 The native `test_program_files_acl_passes` and `test_system32_acl_passes` emit a sanitized
 ACL report on failure: ACE type, well-known trustee label (unknown principals are
@@ -282,7 +285,14 @@ desired) catalog lookup have a demonstrated equivalent.
 `graphify update .` exited 0 after the native suite and documentation changes: **2795
 nodes, 8284 edges, 210 communities**. A follow-up query resolved
 `tests/windows/test_increment1_native.py`, the native test cases, and the evidence collector.
-The graph is a map, not proof; native execution remains the evidence.
+The 2026-12-13 analysis added
+[ADR-0027 Amendment 1](../adr/ADR-0027-amendment-1-ace-inheritance-semantics.md), confirming
+the predicted native defect; the re-refresh produced **2821 nodes, 8375 edges, 216
+communities**, resolving the proposed-semantics tests and the corrected harness helpers. The
+owner then accepted Amendment 1 (Option B); the follow-up implementation and Graphify refresh
+are recorded in
+[V1_1_ACL_INHERITANCE_REMEDIATION.md](V1_1_ACL_INHERITANCE_REMEDIATION.md). The graph is a
+map, not proof; native execution remains the evidence.
 
 ## 13. Unverified behavior
 

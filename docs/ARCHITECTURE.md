@@ -1,10 +1,12 @@
 # Architecture — Python Desktop Release Auditor
 
 - **Status:** Phase 8 implemented (authoritative for technical structure); V1.1 Phase 1,
-  Phase 3, and ADR-0027 Increment 1 refinements applied; Increment 2 blocked
-- **Version:** 0.6
+  Phase 3, and ADR-0027 Increment 1 refinements applied; ADR-0027 Amendment 1 ACL inheritance
+  accepted; Increment 2 blocked
+- **Version:** 0.7
 - **Date:** 2026-12-05 (V1.1 Phase 1 note added 2026-12-09; V1.1 Phase 3 note added
-  2026-12-11; ADR-0027 Increment 1 added 2026-12-12)
+  2026-12-11; ADR-0027 Increment 1 added 2026-12-12; ADR-0027 Amendment 1 accepted
+  2026-12-13)
 - **Related:** [PRODUCT_SPEC.md](PRODUCT_SPEC.md), [DIAGNOSTIC_RULES.md](DIAGNOSTIC_RULES.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [SECURITY_MODEL.md](SECURITY_MODEL.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md)
 
 > Public identity: **Python Desktop Release Auditor**. The `doctor` CLI, `release_doctor`
@@ -281,7 +283,11 @@ A missing installer input makes the installer module `NOT_APPLICABLE`, not a cov
 gap. A detected NSIS/WiX/MSI input or a missing signature verifier is a coverage gap. The
 security module never runs an inspected file. Under ADR-0027, SignTool discovery validates
 the OS-known Program Files anchor, the ACL/volume, every path component's reparse status,
-containment, and the PE/architecture facts. **Increment 1 is implemented; Increment 2
+containment, and the PE/architecture facts. ACL evaluation is inheritance-aware per ADR-0027
+Amendment 1: each object (anchor, `Windows Kits`, SDK major, `bin`, version, architecture,
+executable) is checked on its own owner and effective DACL; an inherit-only ACE is evaluated
+on the child where it becomes effective; `CREATOR OWNER`/`OWNER RIGHTS` are never trusted or
+blanket-exempt. **Increment 1 is implemented; Increment 2
 (publisher identity) is blocked because the expected Microsoft publisher identity has not
 been established from reliable evidence.** Until both increments pass, `SIGNTOOL` is false,
 the audit never launches SignTool, and `SEC-006`–`SEC-010` remain

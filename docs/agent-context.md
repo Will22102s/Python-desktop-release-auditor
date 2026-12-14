@@ -3,8 +3,21 @@
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
 
-## 0. Resume snapshot (2026-12-12)
+## 0. Resume snapshot (2026-12-13)
 
+- **ACL inheritance remediation complete in the working tree; ADR-0027 Amendment 1
+  accepted.** GitHub Actions run `48995275868` at `ab153cf005c683334bd8fbe6134475bca89598bb`
+  failed all 39 Windows tests (3.11/3.12/3.13). The harness fixes from
+  [phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md](phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md)
+  remain in force. The owner accepted
+  [ADR-0027 Amendment 1](adr/ADR-0027-amendment-1-ace-inheritance-semantics.md) with
+  **Option B** on 2026-12-13: `evaluate_acl` now treats an inherit-only ACE as ineffective on
+  the storing object and evaluates it on the child; untrusted child creation/replacement/
+  deletion and DACL/owner rights remain denied; existing path components and the executable
+  are inspected directly; there is no blanket `CREATOR OWNER`/`OWNER RIGHTS` exemption.
+  Former strict xfails are now normal passing tests. Record:
+  [phases/V1_1_ACL_INHERITANCE_REMEDIATION.md](phases/V1_1_ACL_INHERITANCE_REMEDIATION.md).
+  Windows CI must be re-run on Python 3.11–3.13; Linux is not Windows evidence.
 - **ADR-0027 accepted; SignTool Increment 1 implemented; Increment 2 blocked.** The owner
   accepted ADR-0027 on 2026-12-12 and did **not** authorize interim execution. Increment 1
   (OS-known Program Files anchors, fixed-volume/NTFS and ACL validation, reparse rejection,
@@ -14,10 +27,10 @@
   publisher identity via `WinVerifyTrust`) is blocked because the expected
   subject/issuer/root/thumbprint has not been established from reliable evidence.
   `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
-  occurs. A 29-test native Windows suite (`tests/windows/test_increment1_native.py`) and a
-  `windows-latest` CI step are prepared but have not run on Windows, so Increment 1 is
-  **partially validated**; Increment 2 is **blocked** on genuine publisher evidence. Full
-  records:
+  occurs. A native Windows suite (`tests/windows/test_increment1_native.py`, 37 tests since
+  the 2026-12-13 ACL cases; 29 at this increment) and a `windows-latest` CI step are prepared
+  but have not run on Windows, so Increment 1 is **partially validated**; Increment 2 is
+  **blocked** on genuine publisher evidence. Full records:
   [phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md](phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md)
   and [phases/V1_1_WINDOWS_TRUST_VALIDATION.md](phases/V1_1_WINDOWS_TRUST_VALIDATION.md).
 - **V1.1 post-review remediation complete in the working tree; V1.1 Phase 4 complete; V1
@@ -166,6 +179,7 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | V1.1 Phase 3 — Coverage-aware artifact inspection | ✅ Complete (2026-12-11) |
 | V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) |
 | V1.1 post-review remediation | ✅ Complete in working tree (2026-12-12, uncommitted) |
+| ADR-0027 Amendment 1 — ACL inheritance | ✅ Accepted and implemented in working tree (2026-12-13, uncommitted); Windows CI pending |
 | V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12): Increment 1 complete; Increment 2 blocked |
 
 Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,
@@ -301,6 +315,15 @@ than adding a third description.
   `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
   occurs. `SEC-006`–`SEC-010` remain `SKIPPED`/`CAPABILITY_UNAVAILABLE` for a present
   signature. Report schema `1.0`, rule IDs, package `1.0.0`, and exit codes are unchanged.
+- **V1.1 ACL inheritance (ADR-0027 Amendment 1, accepted 2026-12-13):** each object on the
+  trusted path is evaluated on its own owner and effective DACL. An `INHERIT_ONLY` ACE does
+  not control the storing object; it is evaluated on the child where it becomes effective.
+  A directory is rejected when an untrusted principal can create (`FILE_ADD_FILE`,
+  `FILE_ADD_SUBDIRECTORY`), replace/delete (`FILE_DELETE_CHILD`, `DELETE`), re-permission
+  (`WRITE_DAC`), or take ownership (`WRITE_OWNER`); an existing child with an untrusted owner
+  or dangerous effective ACE is rejected. `CREATOR OWNER`/`OWNER RIGHTS` are never trusted and
+  receive no blanket exemption. Deny precedence is not modelled and remains conservative.
+  This amends only ADR-0027 §7.2.3/§7.2.4 and test 13; all other objectives are unchanged.
 - **Product identity:** the public name is **Python Desktop Release Auditor** (short name
   **Release Auditor**), positioned as "Security. Dependencies. Packaging. Release
   readiness." The distribution name, CLI `doctor`, import package `release_doctor`,
@@ -391,11 +414,15 @@ Completion evidence: `docs/phases/PHASE_08.md`.
   Phase 8 structural change, the V1 release-preparation change, the V1 blocker remediation
   on 2026-12-05, the skill-provisioning and engine-fix change on 2026-12-06, V1.1 Phase 1
   on 2026-12-09, V1.1 Phase 2 on 2026-12-10, V1.1 Phase 3 on 2026-12-11, V1.1 Phase 4 on
-  2026-12-12, the ADR-0027 Increment 1 change on 2026-12-12, and the native-validation
-  documentation on 2026-12-12. The Phase 3 refresh produced 2487 nodes, 7343 edges, and 188
-  communities; the latest ADR-0027/native-validation refresh produced 2795 nodes, 8284 edges,
+  2026-12-12, the ADR-0027 Increment 1 change on 2026-12-12, the native-validation
+  documentation on 2026-12-12, and the Windows CI failure remediation on 2026-12-13. The
+  Phase 3 refresh produced 2487 nodes, 7343 edges, and 188
+  communities; the ADR-0027/native-validation refresh produced 2795 nodes, 8284 edges,
   and 210 communities, with queries resolving `evaluate_acl`, `WindowsSecurityBackend`,
   `find_trusted_signtool`, `test_increment1_native.py`, and the evidence collector; the
+  Windows CI failure remediation refresh produced 2821 nodes, 8375 edges, and 216
+  communities, with queries resolving `_trusted_including_owner`, `_write_shell_script`,
+  `_shell_command`, and the proposed-semantics tests; the
   Phase 4 refresh is verified with queries that resolve `target_coverage_gap`,
   `target_is_outside_validated_coverage`, `PROJ-012`, and the Phase 4 tests. `SKILL.md` is
   Markdown, so its fenced bootstrap code is not indexed as code symbols; the executable

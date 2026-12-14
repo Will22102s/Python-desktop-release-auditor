@@ -1,19 +1,59 @@
 # Session Memory — V1.1 Post-Review Remediation Handoff
 
-- **Date:** 2026-12-12
-- **Phase:** V1.1 post-review remediation complete in the working tree (uncommitted); V1.1
-  Phase 4 complete; V1 feature-complete
-- **Next phase:** none scheduled for V1.1. Further work is V1.2 feature work and needs a new
-  phase decision. Phase 7 (runtime smoke test) remains deferred and needs a superseding ADR
-  to [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
+- **Date:** 2026-12-13
+- **Phase:** V1.1 ACL inheritance remediation in the working tree (uncommitted) on top of
+  `ab153cf`; ADR-0027 Amendment 1 **accepted** (Option B) and implemented; V1.1 Phase 4
+  complete; V1 feature-complete
+- **Next phase:** no scheduled V1.1 remediation. Windows CI must be re-run on Python
+  3.11–3.13. Further feature work is V1.2 and needs a new phase decision. Phase 7 remains
+  deferred and needs a superseding ADR to
+  [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
 - **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
-- **Git state:** review candidate `61dae3d` on `main`/`origin/main`; the remediation branch
-  `fix/v1.1-post-review-remediation` was created from it and every remediation change is
-  uncommitted. `main` and `origin/main` were not changed. The pin `d39dd98` was not updated.
+- **Git state:** branch `fix/v1.1-post-review-remediation` at `ab153cf` (one local commit
+  ahead of `origin/main`); the ACL inheritance and harness remediation is uncommitted on top.
+  Nothing was pushed, tagged, published, or amended. The pin `d39dd98` was not updated.
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
+
+## V1.1 ACL inheritance remediation (2026-12-13, uncommitted)
+
+- **Evidence:** GitHub Actions run `48995275868` at
+  `ab153cf005c683334bd8fbe6134475bca89598bb`; all three Windows Python jobs reported
+  `39 failed, 754 passed, 11 skipped`; Ubuntu/security/package jobs passed.
+- **Decision:** the owner accepted
+  [ADR-0027 Amendment 1](adr/ADR-0027-amendment-1-ace-inheritance-semantics.md) with
+  **Option B** on 2026-12-13. The amendment changes ADR-0027 §7.2.3/§7.2.4 and acceptance
+  test 13 only; all other objectives and fail-closed conditions are unchanged. There is no
+  blanket `CREATOR OWNER`/`OWNER RIGHTS` exemption.
+- **Evaluator change:** `src/release_doctor/platform/windows_trust.py` separates the
+  current-object claim from child propagation. An `INHERIT_ONLY` ACE is ineffective on the
+  storing object and is evaluated on the child; a directory is rejected if an untrusted
+  principal can create, replace, delete, re-permission, or take ownership of a child. Generic
+  rights are expanded; a dangerous inherit-only ACE with no inheritance flag fails closed.
+  `parsing/authenticode.py` already inspects every path component and the executable, so no
+  change was required there.
+- **Tests:** the three former strict-xfail cases are now normal passing tests
+  (`tests/unit/platform/test_windows_trust.py` → `55 passed`, no xfail). New native cases in
+  `tests/windows/test_increment1_native.py` (37 tests) cover the stock CREATOR OWNER ACE,
+  harmless inherit-only grants, untrusted child creation, existing-child owner/DACL failures,
+  and NULL DACLs. No test was deleted, weakened, or converted to a skip.
+- **Harness fixes retained:** temporary `.sh` bootstrap (WinError 206), Git Bash runner
+  invocation (WinError 193), short `RUNNER_TEMP` PowerShell cache root, LF UTF-8 scripts, and
+  the trusted-owner fixture.
+- **Invariants:** `PUBLISHER_IDENTITY_VERIFIED` false, `SIGNTOOL` unavailable,
+  `SigntoolVerifier.from_host()` cannot return an executable verifier, no interim mode or
+  environment bypass, no SignTool process, planted-executable test retained. Report schema
+  `1.0`, package `1.0.0`, rule catalog `2026.12.5`, and skill pin unchanged.
+- **Local verification:** `802 passed, 42 skipped`; coverage `89%` (7589 statements, 800
+  missed); Ruff check/format clean (215 files); Mypy clean (71 source files); security
+  invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 42 skips are 37 native-Windows
+  and 5 PowerShell (`pwsh` absent). Linux is not Windows evidence.
+- **Outstanding:** re-run Windows CI on 3.11–3.13.
+- **Full record:** [phases/V1_1_ACL_INHERITANCE_REMEDIATION.md](phases/V1_1_ACL_INHERITANCE_REMEDIATION.md).
+- **Prior harness record:** [phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md](phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md).
+
 
 ## V1.1 SignTool trust implementation (2026-12-12, uncommitted)
 
@@ -35,12 +75,12 @@ verified, what is still uncertain, and where the phase prompts are archived.
   3.12.16 with `pwsh`; coverage `89%` (7547 statements, 801 missed); Ruff check/format clean
   (212 files); Mypy clean (71 source files); security invariants OK; `doctor 1.0.0`;
   `git diff --check` clean.
-- **Windows-native validation:** a 29-test suite is authored at
-  `tests/windows/test_increment1_native.py`; a `windows-latest` step was added to
-  `.github/workflows/ci.yml`. It has not run on Windows in this environment, so Increment 1
-  is **partially validated**. Real SDK discovery, ACL/junction/mount-point rejection,
-  `WinVerifyTrust` identity, valid/invalid/unsigned/tampered artifacts, 32/64-bit Python,
-  PowerShell 5.1/7, and network-disabled verification remain outstanding.
+- **Windows-native validation:** the native suite (`tests/windows/test_increment1_native.py`,
+  37 tests since the 2026-12-13 ACL cases; 29 at this increment); a `windows-latest` step was
+  added to `.github/workflows/ci.yml`. It has not run on Windows in this environment, so
+  Increment 1 is **partially validated**. Real SDK discovery, ACL/junction/mount-point
+  rejection, `WinVerifyTrust` identity, valid/invalid/unsigned/tampered artifacts, 32/64-bit
+  Python, PowerShell 5.1/7, and network-disabled verification remain outstanding.
 - **Publisher evidence:** none. `scripts/collect_signtool_identity.py` is prepared to inspect
   a genuine SDK without executing SignTool; no Windows host or genuine SDK is available.
   Increment 2 is **blocked**.
@@ -888,14 +928,15 @@ the Phase 2 master prompt and closed the gaps:
 | Release workflow | Tag-triggered sdist/wheel build, `twine check`, wheel verification, GitHub release |
 | Runtime execution | None (V1.1; ADR-0009) |
 | SignTool trust | ADR-0027 accepted; Increment 1 implemented; Increment 2 blocked; `SIGNTOOL` false; no SignTool execution |
+| ACL inheritance | ADR-0027 Amendment 1 accepted (Option B); inherit-only ACEs evaluated on children; children inspected directly; no blanket `CREATOR OWNER` exemption |
 | `SKILL.md` | Canonical; pins full SHA `d39dd988efdc314234e1d329e03ffc9346fadc8a`; Bash 3.2+ and PowerShell 5.1+; bundle is byte-identical (ADR-0019, ADR-0024) |
 | Bundle layout | `python-desktop-release-auditor/` containing `SKILL.md` + `src/` + `scripts/` + `schemas/` + `engine-manifest.json` + public docs; built by `scripts/build_agensi_bundle.py` (ADR-0020, ADR-0022) |
 | Bundle integrity | `engine-manifest.json` (`manifest_version` 1) + `scripts/verify_engine.py`; embedded byte-for-byte in both bootstraps; integrity record, not a signature |
 | Git-error handling | `scripts/sanitize_git_error.py`, fail-closed; raw Git output and credentials are never printed |
 | Python baseline | 3.11+ |
 | Runtime dependencies | None (stdlib only) |
-| Tests | **770 passed, 34 skipped** (775 passed, 29 skipped with `pwsh`) |
-| Coverage | **89%** (7547 statements, 801 missed) |
+| Tests | **802 passed, 42 skipped** (37 Windows-native + 5 PowerShell) |
+| Coverage | **89%** (7589 statements, 800 missed) |
 | Rule catalog | `2026.12.5` |
 | Ruff | Clean |
 | Mypy | Clean, 71 source files |
@@ -1108,7 +1149,14 @@ follow-up queries resolved `target_coverage_gap`,
 `test_phase4_target_policy.py` cases, confirming the changed area is in the graph. The
 latest ADR-0027/native-validation refresh exited `0` and produced 2795 nodes, 8284 edges,
 and 210 communities; queries resolved `evaluate_acl`, `WindowsSecurityBackend`,
-`find_trusted_signtool`, `test_increment1_native.py`, and the evidence collector.
+`find_trusted_signtool`, `test_increment1_native.py`, and the evidence collector. The
+Windows CI failure remediation refresh exited `0` and produced 2821 nodes, 8375 edges, and
+216 communities; queries resolved `_trusted_including_owner`, `_write_shell_script`,
+`_shell_command`, and the proposed-semantics test cases. The ACL inheritance remediation
+refresh (2026-12-14) exited `0` and produced **2854 nodes, 8547 edges, and 216 communities**;
+queries resolved `evaluate_acl`, `inspect_acl_chain`, the inheritance helpers,
+`_creator_owner_ace`, `_trusted_including_owner`, `_validate_directory_chain`, and the new
+unit/native test cases.
 `SKILL.md` is a Markdown contract; its fenced bootstrap code is not indexed as code symbols,
 so the executable tests remain the proof.
 

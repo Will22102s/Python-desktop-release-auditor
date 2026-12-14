@@ -35,8 +35,13 @@ test. This page lists the limits that must be stated in reports and marketing.
 7. **ACL point-in-time.** The Windows ACL check inspects the current DACL, owner, volume,
    and file identity. A parent ACL change after the check, a concurrent security-descriptor
    change, or an administrator-level attacker can invalidate the result. This is a
-   point-in-time control, not a formal proof.
-6. **Cross-platform runtime behavior.** Inspecting a Windows artifact on Linux does not
+   point-in-time control, not a formal proof. Since ADR-0027 Amendment 1 (accepted
+   2026-12-13), an inherit-only ACE is evaluated on the child where it becomes effective, and
+   every existing component on the trusted path is inspected on its own descriptor. The
+   evaluator does not model deny-ACE precedence; a dangerous allow ACE is rejected
+   conservatively. It does not use `AccessCheck`/`AuthzAccessCheck`, because no representative
+   untrusted token exists.
+8. **Cross-platform runtime behavior.** Inspecting a Windows artifact on Linux does not
    prove it runs on Windows. Windows-only checks are `SKIPPED` on other hosts.
 
 ## Detection limits

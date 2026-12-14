@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +65,16 @@ def _bootstrap_script() -> str:
 
 def _powershell_bootstrap() -> str:
     return _section("### Windows (PowerShell)", "powershell")
+
+
+def _write_shell_script(path: Path, text: str) -> None:
+    """Write a POSIX shell script with LF endings on every host.
+
+    ``Path.write_text`` translates ``\\n`` to CRLF on Windows; a CRLF POSIX
+    script can fail in Git Bash with ``$'\\r': command not found``.
+    """
+    path.write_bytes(text.encode("utf-8"))
+    path.chmod(0o755)
 
 
 def _heredoc(block: str, marker: str) -> str:
@@ -123,8 +134,7 @@ def _python_shim(directory: Path) -> None:
     interpreter = Path(sys.executable).as_posix()
     for name in ("python3", "python"):
         shim = directory / name
-        shim.write_text(f'#!/bin/sh\nexec "{interpreter}" "$@"\n', encoding="utf-8")
-        shim.chmod(0o755)
+        _write_shell_script(shim, f'#!/bin/sh\nexec "{interpreter}" "$@"\n')
 
 
 def _run_bootstrap(
@@ -159,14 +169,26 @@ def _run_bootstrap(
             env.pop(key, None)
         else:
             env[key] = value
-    return subprocess.run(
-        [BASH, "-c", script],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=None if cwd is None else str(cwd),
-    )
+    script_path: Path | None = None
+    try:
+        handle, name = tempfile.mkstemp(prefix="auditor-bootstrap-", suffix=".sh")
+        os.close(handle)
+        script_path = Path(name)
+        # Write bytes so Windows text-mode newline translation cannot turn the
+        # POSIX script into CRLF.
+        script_path.write_bytes(script.encode("utf-8"))
+        return subprocess.run(
+            [BASH, script_path.as_posix()],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=None if cwd is None else str(cwd),
+            shell=False,
+        )
+    finally:
+        if script_path is not None:
+            script_path.unlink(missing_ok=True)
 
 
 def _auditor_home(home: Path) -> Path:
@@ -181,6 +203,17 @@ def _runner(home: Path) -> Path:
     return _auditor_home(home) / "run-doctor"
 
 
+def _shell_command(script: Path) -> list[str]:
+    """Invoke a POSIX shell script on the current host.
+
+    Git Bash on Windows cannot execute a POSIX script directly (WinError 193),
+    so Windows goes through the discovered Bash. POSIX keeps direct execution.
+    """
+    if os.name == "nt":
+        return [BASH, script.as_posix()]
+    return [str(script)]
+
+
 def _run_runner(home: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     env = {
         "HOME": str(home),
@@ -188,11 +221,12 @@ def _run_runner(home: Path, *arguments: str) -> subprocess.CompletedProcess[str]
         "PATH": os.environ.get("PATH", ""),
     }
     return subprocess.run(
-        [str(_runner(home)), *arguments],
+        [*_shell_command(_runner(home)), *arguments],
         env=env,
         capture_output=True,
         text=True,
         timeout=120,
+        shell=False,
     )
 
 
@@ -288,8 +322,7 @@ def _make_real_bundle(tmp_path: Path) -> Path:
 
 
 def _git_shim(path: Path, marker: Path) -> None:
-    path.write_text(f'#!/bin/sh\necho called >> "{marker}"\nexit 1\n', encoding="utf-8")
-    path.chmod(0o755)
+    _write_shell_script(path, f'#!/bin/sh\necho called >> "{marker}"\nexit 1\n')
 
 
 def _network_git_shim(path: Path, *, credential: bool = True) -> None:
@@ -301,7 +334,8 @@ def _network_git_shim(path: Path, *, credential: bool = True) -> None:
         )
     else:
         message = "fatal: unable to access 'https://example.com/repo.git/': Could not resolve host"
-    path.write_text(
+    _write_shell_script(
+        path,
         "#!/bin/sh\n"
         'case "$*" in\n'
         '  *" init "*) exit 0 ;;\n'
@@ -309,15 +343,14 @@ def _network_git_shim(path: Path, *, credential: bool = True) -> None:
         '  *" fetch "*) printf "%s\\n" "' + message + '" >&2; exit 128 ;;\n'
         "esac\n"
         "exit 1\n",
-        encoding="utf-8",
     )
-    path.chmod(0o755)
 
 
 def _fake_python(path: Path, *, fail_sanitizer: bool) -> None:
     real = sys.executable
     fail = "exit 1" if fail_sanitizer else "exit 0"
-    path.write_text(
+    _write_shell_script(
+        path,
         "#!/bin/sh\n"
         'if [ "${1:-}" = "-" ]; then\n'
         f"  {fail}\n"
@@ -332,9 +365,7 @@ def _fake_python(path: Path, *, fail_sanitizer: bool) -> None:
         "  esac\n"
         "fi\n"
         f'exec "{real}" "$@"\n',
-        encoding="utf-8",
     )
-    path.chmod(0o755)
 
 
 def _runner_script() -> str:
@@ -860,7 +891,8 @@ def test_posix_bootstrap_reports_an_unsupported_auditor_python(tmp_path: Path) -
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake = bin_dir / "python39"
-    fake.write_text(
+    _write_shell_script(
+        fake,
         "#!/bin/sh\n"
         'if [ "${1:-}" = "-c" ]; then\n'
         '  case "${2:-}" in\n'
@@ -872,9 +904,7 @@ def test_posix_bootstrap_reports_an_unsupported_auditor_python(tmp_path: Path) -
         "  esac\n"
         "fi\n"
         "exit 1\n",
-        encoding="utf-8",
     )
-    fake.chmod(0o755)
 
     completed = _run_bootstrap(
         _bootstrap_script(),
@@ -1097,12 +1127,13 @@ def test_bootstrap_does_not_delete_a_preexisting_temporary_directory(
     bin_dir.mkdir()
     _network_git_shim(bin_dir / "git")
     script_path = tmp_path / "bootstrap.sh"
-    script_path.write_text(_bootstrap_script(), encoding="utf-8")
+    _write_shell_script(script_path, _bootstrap_script())
     repos = _auditor_home(home) / "repos"
     repos.mkdir(parents=True)
     sentinel_record = tmp_path / "sentinel-path.txt"
     wrapper = tmp_path / "collision.sh"
-    wrapper.write_text(
+    _write_shell_script(
+        wrapper,
         "#!/bin/sh\n"
         "set -eu\n"
         f'repos="{repos}"\n'
@@ -1110,10 +1141,8 @@ def test_bootstrap_does_not_delete_a_preexisting_temporary_directory(
         'mkdir -p "$sentinel"\n'
         'printf "sentinel\\n" > "$sentinel/important.txt"\n'
         f'printf "%s\\n" "$sentinel" > "{sentinel_record}"\n'
-        f'exec "{BASH}" "{script_path}" "$@"\n',
-        encoding="utf-8",
+        f'exec "{Path(BASH).as_posix()}" "{script_path.as_posix()}" "$@"\n',
     )
-    wrapper.chmod(0o755)
     env = {
         "HOME": str(home),
         "XDG_CACHE_HOME": str(home / ".cache"),
@@ -1121,7 +1150,14 @@ def test_bootstrap_does_not_delete_a_preexisting_temporary_directory(
         "GIT_TERMINAL_PROMPT": "0",
     }
 
-    completed = subprocess.run([str(wrapper)], env=env, capture_output=True, text=True, timeout=120)
+    completed = subprocess.run(
+        _shell_command(wrapper),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        shell=False,
+    )
 
     assert completed.returncode == 13
     sentinel_dir = Path(sentinel_record.read_text(encoding="utf-8").strip())
@@ -1318,8 +1354,7 @@ def test_published_runner_refuses_without_provisioning(tmp_path: Path) -> None:
     auditor_home = _auditor_home(home)
     auditor_home.mkdir(parents=True)
     runner = _runner(home)
-    runner.write_text(_runner_script(), encoding="utf-8")
-    runner.chmod(0o755)
+    _write_shell_script(runner, _runner_script())
 
     completed = _run_runner(home, "--version")
     assert completed.returncode == 20
@@ -1470,27 +1505,57 @@ def test_repository_launcher_writes_a_json_report(tmp_path: Path) -> None:
 def test_powershell_bootstrap_clones_a_pinned_revision(tmp_path: Path) -> None:
     remote = _make_remote(tmp_path)
     sha = _remote_sha(remote)
-    home = tmp_path / "home"
-    home.mkdir()
-    script = _powershell_bootstrap()
-    script = script.replace(FIXED_URL, str(remote)).replace(PIN, sha)
-    script_path = tmp_path / "bootstrap.ps1"
-    script_path.write_text(script, encoding="utf-8")
-    env = dict(os.environ)
-    env["LOCALAPPDATA"] = str(home / "localappdata")
-    env["AUDITOR_PYTHON"] = sys.executable
-    env["GIT_TERMINAL_PROMPT"] = "0"
-
-    completed = subprocess.run(
-        [PWSH, "-NoProfile", "-File", str(script_path)],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=180,
+    cache_root = Path(
+        tempfile.mkdtemp(
+            prefix="rd-pwsh-",
+            dir=os.environ.get("RUNNER_TEMP") or tempfile.gettempdir(),
+        )
     )
+    try:
+        script = _powershell_bootstrap()
+        script = script.replace(FIXED_URL, str(remote)).replace(PIN, sha)
+        script_path = tmp_path / "bootstrap.ps1"
+        script_path.write_text(script, encoding="utf-8")
+        env = dict(os.environ)
+        env["LOCALAPPDATA"] = str(cache_root)
+        env["AUDITOR_PYTHON"] = sys.executable
+        env["GIT_TERMINAL_PROMPT"] = "0"
 
-    assert completed.returncode == 0, completed.stderr
-    assert "ENGINE_READY (cloned)" in completed.stdout
+        completed = subprocess.run(
+            [PWSH, "-NoProfile", "-File", str(script_path)],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+
+        assert completed.returncode == 0, completed.stderr
+        assert "ENGINE_READY (cloned)" in completed.stdout
+
+        auditor_home = cache_root / "python-desktop-release-auditor"
+        repo = auditor_home / "repos" / sha
+        assert repo.is_dir()
+        head = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert head == sha
+
+        runner = auditor_home / "run-doctor.ps1"
+        assert runner.is_file()
+        runner_result = subprocess.run(
+            [PWSH, "-NoProfile", "-File", str(runner), "--version"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert runner_result.returncode == 0, runner_result.stderr
+        assert f"doctor {__version__}" in runner_result.stdout
+    finally:
+        shutil.rmtree(cache_root, ignore_errors=True)
 
 
 @pytest.mark.skipif(PWSH is None, reason="pwsh is required for the Windows bootstrap test")

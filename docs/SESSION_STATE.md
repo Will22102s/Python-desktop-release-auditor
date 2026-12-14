@@ -2,13 +2,23 @@
 
 > Durable V1.1 Phase 4 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
 
-- **Snapshot date:** 2026-12-12
-- **Current phase:** V1.1 Phase 4 target coverage and policy complete; ADR-0027 accepted and
-  SignTool Increment 1 implemented; Increment 2 blocked; V1 feature-complete and
-  release-prepared at `1.0.0`. V1.1's planned remediation (Phases 0–4) is complete.
+- **Snapshot date:** 2026-12-13
+- **Current phase:** V1.1 ACL inheritance remediation uncommitted on top of `ab153cf`;
+  ADR-0027 Amendment 1 accepted (Option B) and implemented; V1.1 Phase 4 complete; V1
+  feature-complete and release-prepared at `1.0.0`.
+- **ACL inheritance remediation:** run `48995275868` at `ab153cf` failed 39 Windows tests. The
+  harness fixes (temporary Bash script, Git Bash runner invocation, short PowerShell cache
+  root, trusted-owner fixture, LF scripts) remain in the working tree. The owner accepted
+  [ADR-0027 Amendment 1](adr/ADR-0027-amendment-1-ace-inheritance-semantics.md) with Option B;
+  the evaluator now ignores inherit-only ACEs on the storing object, evaluates them on the
+  child, keeps untrusted child creation/replacement/deletion and DACL/owner rights denied,
+  inspects existing children directly, and has no blanket `CREATOR OWNER` exemption. Record:
+  [phases/V1_1_ACL_INHERITANCE_REMEDIATION.md](phases/V1_1_ACL_INHERITANCE_REMEDIATION.md).
+- **Owner decision:** Amendment 1 is **Accepted** (2026-12-13). Windows CI must be re-run on
+  Python 3.11–3.13; Linux results are not Windows evidence.
 - **SignTool trust:** ADR-0027 accepted 2026-12-12. Increment 1 (OS-known-folder anchoring,
   ACL/volume validation, reparse rejection, containment, process isolation) is implemented
-  and locally verified. A 29-test native Windows suite and CI step are prepared but have not
+  and locally verified. A 37-test native Windows suite and CI step are prepared but have not
   run on Windows, so Increment 1 is **partially validated**. Increment 2 (Microsoft publisher
   identity) is **blocked** on genuine publisher evidence; `SIGNTOOL` is false and no SignTool
   execution occurs. Records:
@@ -22,11 +32,10 @@
   working tree is unreleased; do not reuse the tag. See [RELEASING.md](RELEASING.md) and
   [phases/V1_1_FINALIZATION_REPORT.md](phases/V1_1_FINALIZATION_REPORT.md).
 - **Repository:** local checkout (absolute path intentionally omitted)
-- **Branch:** `main`
-- **Commit:** `e5f902c` (provisioning hardening); the product rebranding and engine regression
-  fixes are the preceding commits. Phase 0 documentation, Phase 1 correctness fixes,
-  Phase 2 provisioning changes, Phase 3 artifact changes, and Phase 4 target-coverage changes
-  are uncommitted working-tree changes.
+- **Branch:** `fix/v1.1-post-review-remediation`
+- **Commit:** `ab153cf` (Windows trust validation hardening); the ACL inheritance and harness
+  remediation is uncommitted working-tree change on top of it. Do not push or amend as part
+  of this record.
 
 ## One-paragraph state
 

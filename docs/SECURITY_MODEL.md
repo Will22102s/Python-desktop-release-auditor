@@ -261,6 +261,10 @@ Limits are configurable but cannot be disabled to the point of removing the safe
   containment checks and the candidate is a real console PE whose architecture matches its
   SDK directory. `PATH`, the current working directory, relative `PATH` entries, the
   inspected project, and the artifact root are never trusted and are never searched.
+  ACL evaluation follows ADR-0027 Amendment 1 (Accepted 2026-12-13): an `INHERIT_ONLY` ACE is
+  not effective on the object that stores it; it is evaluated on each child, which is
+  inspected as its own object with its own owner and DACL. `CREATOR OWNER`/`OWNER RIGHTS` are
+  placeholders, never trusted trustees and never a blanket exemption.
   **Increment 1 (confinement) is implemented; Increment 2 (publisher identity via
   `WinVerifyTrust`) is blocked because the expected Microsoft publisher identity has not
   been established from reliable evidence.** Until both increments pass, `SIGNTOOL` is
@@ -385,6 +389,13 @@ Controls:
   and Increment 2 (`WinVerifyTrust` publisher identity) both pass. In this implementation
   Increment 2 is blocked, so the capability is false and the verifier is never constructed
   from the host.
+- **Inheritance-aware ACL check.** Every object on the trusted path (anchor, `Windows Kits`,
+  SDK major, `bin`, version, architecture, executable) is checked on its own effective DACL.
+  Inherit-only ACEs are evaluated on the child where they become effective. A directory is
+  rejected if an untrusted principal can create, replace, delete, re-permission, or take
+  ownership of a child; an existing child with an untrusted owner or dangerous effective ACE
+  is rejected. `CREATOR OWNER`/`OWNER RIGHTS` receive no blanket exemption
+  ([ADR-0027 Amendment 1](adr/ADR-0027-amendment-1-ace-inheritance-semantics.md)).
 - Set a minimal environment (`SystemRoot`, `windir`, `TEMP`, `TMP` only; no `PATH`, no
   `SIGNTOOL_*`, no project variables) and a neutral working directory (the ACL-verified SDK
   directory, not the project or artifact).

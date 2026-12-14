@@ -75,6 +75,25 @@ def _icacls(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _trusted_including_owner(backend: WindowsSecurityBackend, path: Path) -> frozenset[str]:
+    """Trusted principals plus the test directory's real owner.
+
+    The fixture must establish a trusted owner so an ``Everyone`` write ACE is
+    the reason for rejection. GitHub Actions runs elevated, so a temporary
+    directory can be owned by ``Administrators`` rather than the current user.
+    A broad group (for example ``Everyone``) is never promoted to trusted.
+    """
+    trusted = set(resolve_trusted_sids(backend))
+    user_sid = _current_user_sid(backend)
+    if user_sid is not None:
+        trusted.add(user_sid)
+    descriptor = backend.security_descriptor(path)
+    owner = descriptor.owner_sid if descriptor is not None else None
+    if owner and owner not in trusted:
+        pytest.skip("the test directory owner is neither the current user nor a trusted principal")
+    return frozenset(trusted)
+
+
 def _grant(path: Path, grant: str) -> None:
     result = _icacls(path, "/grant", grant)
     if result.returncode != 0:
@@ -296,37 +315,137 @@ def test_program_files_acl_passes() -> None:
         )
 
 
+def test_install_root_creator_owner_ace_is_inherit_only() -> None:
+    """The stock CREATOR OWNER ACE is a placeholder for children only."""
+    backend = _backend()
+    descriptor = backend.security_descriptor(known_folder_paths()["ProgramFiles"])
+    assert descriptor is not None
+    creator_owner = [ace for ace in descriptor.aces if ace.sid == "S-1-3-0"]
+    if not creator_owner:
+        pytest.skip("this installation root does not carry a CREATOR OWNER ACE")
+    for ace in creator_owner:
+        assert ace.inherit_only
+        assert ace.ace_flags & (_CONTAINER_INHERIT_ACE | _OBJECT_INHERIT_ACE)
+
+
+def test_inherit_only_untrusted_write_does_not_reject_the_parent(tmp_path: Path) -> None:
+    backend = _backend()
+    directory = tmp_path / "inherit-only"
+    directory.mkdir()
+    _grant(directory, "*S-1-1-0:(OI)(CI)(IO)(W)")
+    decision = inspect_acl_chain(
+        [(directory, True)],
+        backend,
+        trusted_sids=_trusted_including_owner(backend, directory),
+    )
+    assert decision.ok, decision.reason
+
+
+def test_untrusted_child_creation_with_a_creator_owner_ace_fails(tmp_path: Path) -> None:
+    backend = _backend()
+    directory = tmp_path / "child-creation"
+    directory.mkdir()
+    _grant(directory, "*S-1-1-0:(OI)(CI)(W)")
+    decision = inspect_acl_chain(
+        [(directory, True)],
+        backend,
+        trusted_sids=_trusted_including_owner(backend, directory),
+    )
+    assert not decision.ok
+    assert "S-1-1-0" in decision.reason
+
+
+def test_existing_child_with_a_trusted_owner_passes(tmp_path: Path) -> None:
+    backend = _backend()
+    child = tmp_path / "clean.exe"
+    child.write_bytes(b"MZ")
+    decision = inspect_acl_chain(
+        [(child, False)],
+        backend,
+        trusted_sids=_trusted_including_owner(backend, child),
+    )
+    assert decision.ok, decision.reason
+
+
+def test_existing_child_with_dangerous_effective_permissions_fails(tmp_path: Path) -> None:
+    backend = _backend()
+    child = tmp_path / "dangerous.exe"
+    child.write_bytes(b"MZ")
+    _grant(child, "*S-1-1-0:(W)")
+    decision = inspect_acl_chain(
+        [(child, False)],
+        backend,
+        trusted_sids=_trusted_including_owner(backend, child),
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+def test_existing_child_with_inherited_aces_fails(tmp_path: Path) -> None:
+    backend = _backend()
+    parent = tmp_path / "inherit-parent"
+    parent.mkdir()
+    _grant(parent, "*S-1-1-0:(OI)(CI)(W)")
+    child = parent / "tool.exe"
+    child.write_bytes(b"MZ")
+    decision = inspect_acl_chain(
+        [(child, False)],
+        backend,
+        trusted_sids=_trusted_including_owner(backend, child),
+    )
+    assert not decision.ok
+    assert "untrusted principal" in decision.reason
+
+
+def test_existing_child_with_null_dacl_fails(tmp_path: Path) -> None:
+    backend = _backend()
+    child = tmp_path / "null-dacl.exe"
+    child.write_bytes(b"MZ")
+    _set_null_dacl(child)
+    decision = inspect_acl_chain(
+        [(child, False)],
+        backend,
+        trusted_sids=_trusted_including_owner(backend, child),
+    )
+    assert not decision.ok
+    assert "NULL" in decision.reason
+
+
+def test_existing_executable_with_unavailable_acl_fails_closed(tmp_path: Path) -> None:
+    decision = inspect_acl_chain(
+        [(tmp_path / "missing-signtool.exe", False)],
+        _backend(),
+    )
+    assert not decision.ok
+
+
 def test_dangerous_writable_directory_fails(tmp_path: Path) -> None:
     backend = _backend()
-    user_sid = _current_user_sid(backend)
-    if user_sid is None:
-        pytest.skip("could not resolve the current user SID")
     directory = tmp_path / "writable"
     directory.mkdir()
     _grant(directory, "*S-1-1-0:(OI)(CI)W")
     decision = inspect_acl_chain(
         [(directory, True)],
         backend,
-        trusted_sids=frozenset({user_sid}),
+        trusted_sids=_trusted_including_owner(backend, directory),
     )
     assert not decision.ok
     assert "untrusted principal" in decision.reason
+    assert "S-1-1-0" in decision.reason
 
 
 def test_file_delete_child_fails(tmp_path: Path) -> None:
     backend = _backend()
-    user_sid = _current_user_sid(backend)
-    if user_sid is None:
-        pytest.skip("could not resolve the current user SID")
     directory = tmp_path / "delete-child"
     directory.mkdir()
     _grant(directory, "*S-1-1-0:(OI)(CI)(DC)")
     decision = inspect_acl_chain(
         [(directory, True)],
         backend,
-        trusted_sids=frozenset({user_sid}),
+        trusted_sids=_trusted_including_owner(backend, directory),
     )
     assert not decision.ok
+    assert "untrusted principal" in decision.reason
 
 
 def test_null_dacl_fails(tmp_path: Path) -> None:

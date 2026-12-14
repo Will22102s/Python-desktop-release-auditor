@@ -8,6 +8,15 @@ The evaluator is intentionally conservative. It rejects a NULL or defaulted
 DACL, an untrusted owner, unsupported ACE forms, dangerous access for an
 untrusted principal, non-fixed or non-ACL volumes, and files with multiple hard
 links. Over-rejection is acceptable; a false pass is not (ADR-0027 §7.2).
+
+Inheritance follows the Windows effective-access model (ADR-0027 Amendment 1):
+an ``INHERIT_ONLY`` ACE does not grant access to the object that stores it. It
+is evaluated where it becomes effective, on the child object, when the child is
+inspected as its own entry. A directory is rejected when an untrusted principal
+can create, replace, delete, re-permission, or take ownership of an object in
+it; a harmless inheritable ACE alone is not a rejection. ``CREATOR OWNER`` and
+``OWNER RIGHTS`` are placeholders, never trusted trustees, and there is no
+blanket exemption for them.
 """
 
 from __future__ import annotations
@@ -21,16 +30,24 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 # File access rights (WinNT.h). Values are stable ABI constants.
+FILE_READ_DATA = 0x00000001
 FILE_WRITE_DATA = 0x00000002
 FILE_APPEND_DATA = 0x00000004
+FILE_READ_EA = 0x00000008
 FILE_WRITE_EA = 0x00000010
+FILE_EXECUTE = 0x00000020
 FILE_DELETE_CHILD = 0x00000040
+FILE_READ_ATTRIBUTES = 0x00000080
 FILE_WRITE_ATTRIBUTES = 0x00000100
 DELETE = 0x00010000
+READ_CONTROL = 0x00020000
 WRITE_DAC = 0x00040000
 WRITE_OWNER = 0x00080000
+SYNCHRONIZE = 0x00100000
 GENERIC_ALL = 0x10000000
+GENERIC_EXECUTE = 0x20000000
 GENERIC_WRITE = 0x40000000
+GENERIC_READ = 0x80000000
 
 DANGEROUS_MASK = (
     FILE_WRITE_DATA
@@ -45,16 +62,43 @@ DANGEROUS_MASK = (
 )
 DIRECTORY_DANGEROUS_MASK = DANGEROUS_MASK | FILE_DELETE_CHILD
 
+# Rights that let an untrusted principal create, delete, or replace a child of
+# a directory. ``FILE_WRITE_DATA`` is ``FILE_ADD_FILE`` and ``FILE_APPEND_DATA``
+# is ``FILE_ADD_SUBDIRECTORY`` for a directory; ``FILE_DELETE_CHILD`` permits
+# deleting or replacing an existing child.
+CHILD_CREATION_MASK = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_DELETE_CHILD
+
+# Generic rights map to the concrete file rights an object actually receives.
+# The mapping is access-check-time state, not stored in the ACE, so the
+# evaluator expands it before deciding whether a mask is dangerous.
+_FILE_GENERIC_READ = (
+    FILE_READ_DATA | FILE_READ_EA | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE
+)
+_FILE_GENERIC_WRITE = (
+    FILE_WRITE_DATA
+    | FILE_APPEND_DATA
+    | FILE_WRITE_EA
+    | FILE_WRITE_ATTRIBUTES
+    | READ_CONTROL
+    | SYNCHRONIZE
+)
+_FILE_GENERIC_EXECUTE = FILE_EXECUTE | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE
+_FILE_ALL_ACCESS = 0x001F01FF
+
 # File attributes and volume information.
 FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
 FILE_PERSISTENT_ACLS = 0x00000008
 DRIVE_FIXED = 3
 
-# ACE types and flags.
+# ACE types and inheritance flags (WinNT.h ACE_HEADER.AceFlags).
 ACCESS_ALLOWED_ACE_TYPE = 0
 ACCESS_DENIED_ACE_TYPE = 1
+OBJECT_INHERIT_ACE = 0x01
+CONTAINER_INHERIT_ACE = 0x02
+NO_PROPAGATE_INHERIT_ACE = 0x04
 INHERIT_ONLY_ACE = 0x08
 INHERITED_ACE = 0x10
+_INHERITANCE_FLAGS = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
 
 # Security descriptor control flags.
 SE_DACL_PRESENT = 0x0004
@@ -87,9 +131,10 @@ TRUSTED_ACCOUNT_NAMES = (
 class AceRecord:
     """A normalized discretionary ACE.
 
-    ``ace_flags`` preserves the raw inheritance flags so native diagnostics can
-    distinguish an ACE that applies to the object from one that applies only to
-    children. It does not change the evaluator's policy.
+    ``ace_flags`` preserves the raw inheritance flags. ``inherit_only`` is the
+    evaluator's view of ``INHERIT_ONLY_ACE``: the ACE is not effective on the
+    object that stores it, but it can be inherited by a child. The object/ and
+    container-inherit bits decide whether the ACE can reach a child at all.
     """
 
     ace_type: str  # "allow" | "deny" | "unsupported"
@@ -152,6 +197,30 @@ class SecurityBackend(Protocol):
     def resolve_account_sid(self, name: str) -> str | None: ...
 
 
+def _expand_generic_rights(mask: int) -> int:
+    """Expand generic access bits to the concrete file rights they map to."""
+    expanded = mask
+    if mask & GENERIC_ALL:
+        expanded |= _FILE_ALL_ACCESS
+    if mask & GENERIC_WRITE:
+        expanded |= _FILE_GENERIC_WRITE
+    if mask & GENERIC_READ:
+        expanded |= _FILE_GENERIC_READ
+    if mask & GENERIC_EXECUTE:
+        expanded |= _FILE_GENERIC_EXECUTE
+    return expanded
+
+
+def _grants(mask: int, dangerous: int) -> bool:
+    """Return whether ``mask`` grants any right in ``dangerous``."""
+    return bool(_expand_generic_rights(mask) & dangerous)
+
+
+def _is_inheritable(ace: AceRecord) -> bool:
+    """Return whether an ACE can be inherited by a child object."""
+    return bool(ace.ace_flags & _INHERITANCE_FLAGS)
+
+
 def evaluate_acl(
     descriptor: SecurityDescriptorRecord | None,
     volume: VolumeRecord | None,
@@ -161,6 +230,16 @@ def evaluate_acl(
     directory: bool,
 ) -> AclDecision:
     """Evaluate one object's ACL against the accepted trust policy.
+
+    The object claim and the propagation claim are separate:
+
+    * an ACE that applies to the object (not ``INHERIT_ONLY``) is evaluated
+      here; a dangerous allow ACE for an untrusted principal is a failure;
+    * an ``INHERIT_ONLY`` ACE grants nothing on this object. It matters only if
+      an untrusted principal can create or replace a child here, which is
+      already a failure through :data:`CHILD_CREATION_MASK`. An existing child
+      is inspected as its own object by :func:`inspect_acl_chain`, where the
+      inherited ACE is no longer ``INHERIT_ONLY``.
 
     The evaluator does not attempt to resolve deny-ACE precedence. A dangerous
     allow ACE for an untrusted principal is a failure even if a deny ACE might
@@ -194,16 +273,45 @@ def evaluate_acl(
         return AclDecision(False, "file has multiple hard links")
 
     dangerous = DIRECTORY_DANGEROUS_MASK if directory else DANGEROUS_MASK
+
+    # 1. Access granted to this object. An inherit-only ACE is not an effective
+    #    ACE here, so it cannot reject the object merely because its mask is
+    #    dangerous (ADR-0027 Amendment 1 §6).
     for ace in descriptor.aces:
-        if ace.ace_type != "allow":
-            continue
-        if ace.inherit_only and not directory:
-            continue
-        if not (ace.mask & dangerous):
+        if ace.ace_type != "allow" or ace.inherit_only:
             continue
         if ace.sid in trusted_sids:
             continue
+        if not _grants(ace.mask, dangerous):
+            continue
+        if directory and _grants(ace.mask, CHILD_CREATION_MASK):
+            return AclDecision(
+                False,
+                f"untrusted principal can create or replace child objects: {ace.sid}",
+            )
         return AclDecision(False, f"untrusted principal has write-equivalent access: {ace.sid}")
+
+    # 2. Inherited permissions for future children. A dangerous inheritable ACE
+    #    is only reachable when an untrusted principal can create or replace a
+    #    child of this directory, and that condition is the object claim above.
+    #    If execution reaches here, no untrusted principal has creation or
+    #    replacement rights. The ACE is still evaluated on each existing child
+    #    by ``inspect_acl_chain``. An inherit-only ACE with no inheritance flag
+    #    cannot be inherited at all; its semantics are unresolved, so a
+    #    dangerous one fails closed instead of being silently ignored.
+    if directory:
+        for ace in descriptor.aces:
+            if ace.ace_type != "allow" or not ace.inherit_only:
+                continue
+            if ace.sid in trusted_sids:
+                continue
+            if not _grants(ace.mask, dangerous):
+                continue
+            if not _is_inheritable(ace):
+                return AclDecision(
+                    False,
+                    "inherit-only ACE has no inheritance flags",
+                )
 
     return AclDecision(True, "acl-ok")
 
@@ -223,7 +331,14 @@ def inspect_acl_chain(
     *,
     trusted_sids: frozenset[str] | None = None,
 ) -> AclDecision:
-    """Inspect every ``(path, is_directory)`` entry in order."""
+    """Inspect every ``(path, is_directory)`` entry in order.
+
+    Each entry is evaluated as its own object with its own owner, DACL, volume,
+    and file identity. Inheritance is therefore resolved from the actual child
+    security descriptor, never inferred from the parent's ACE list. The caller
+    is responsible for supplying every component of the trusted path, including
+    the executable, in order.
+    """
     resolved_sids = trusted_sids if trusted_sids is not None else resolve_trusted_sids(backend)
     for path, is_directory in entries:
         decision = evaluate_acl(

@@ -3,8 +3,20 @@
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
 
-## 0. Resume snapshot (2026-12-14)
+## 0. Resume snapshot (2026-12-15)
 
+- **Post-CI remediation 3 implemented and uncommitted; Windows CI pending.** GitHub Actions
+  run `49286276576` at `08928de88678423cd1cc6894f8c879758dfb51ef` passed Ubuntu, security,
+  and package jobs but failed every Windows job at `Tests`; logs return HTTP 403 and
+  annotations expose only the step exit code. Four test-only corrections are in the working
+  tree: (A) the temporary Bash bootstrap script is created under the native `home` directory
+  and passed to Bash as a converted native path; (B) the sentinel test records only the
+  basename and reconstructs it below `repos`; (C)
+  `test_find_trusted_signtool_requires_an_acl_backend` monkeypatches
+  `authenticode.default_backend` to `None`; (5) the clone-origin assertion compares canonical
+  native paths via `cygpath -w`. Local: `813 passed, 44 skipped`. Record:
+  [phases/V1_1_POST_CI_REMEDIATION_3.md](phases/V1_1_POST_CI_REMEDIATION_3.md). A new Windows
+  CI run must pass all six quality matrix jobs; Linux is not Windows evidence.
 - **Post-CI remediation 2 complete and committed as `f16d2d2`; Windows CI pending.** GitHub
   Actions run `49217682770` at `048d4871badbbccebee52706174f02a90f5c6599` passed Ubuntu,
   security, and package jobs but failed every Windows job at `Tests` (32/34 failures; logs
@@ -192,6 +204,7 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | V1.1 post-review remediation | ✅ Complete (2026-12-12; commit `ab153cf`) |
 | ADR-0027 Amendment 1 — ACL inheritance | ✅ Accepted and implemented (2026-12-13; commit `048d487`); Windows CI pending |
 | V1.1 post-CI remediation 2 | ✅ Implemented (2026-12-14; commit `f16d2d2`); Windows CI pending |
+| V1.1 post-CI remediation 3 | ✅ Implemented (2026-12-15; uncommitted); Windows CI pending |
 | V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12): Increment 1 complete; Increment 2 blocked |
 
 Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,

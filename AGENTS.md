@@ -276,6 +276,16 @@ not be reported as complete, until every item is true.
   PowerShell), 89% coverage (7597 statements, 799 missed), Ruff/Mypy/security invariants clean.
   All six Windows/Linux quality jobs must pass on the next run; Linux is not Windows evidence.
   Record: `docs/phases/V1_1_POST_CI_REMEDIATION_2.md`.
+- V1.1 post-CI remediation 3 2026-12-15: GitHub Actions run `49286276576` at `08928de`
+  failed every Windows quality job; logs return HTTP 403 and annotations expose only the step
+  exit code. Test-only corrections are uncommitted: the temporary Bash bootstrap script is
+  created under the native `home` directory and passed to Bash as a converted native path;
+  the sentinel test records only the basename and reconstructs it below `repos`; the
+  ACL-backend test monkeypatches `authenticode.default_backend` to `None`; the clone-origin
+  assertion compares canonical native paths via `cygpath -w`. Local: `813 passed, 44 skipped`
+  (39 Windows-native + 5 PowerShell), 89% coverage (7597 statements, 799 missed),
+  Ruff/Mypy/security invariants clean. A new Windows CI run is required; Linux is not Windows
+  evidence. Record: `docs/phases/V1_1_POST_CI_REMEDIATION_3.md`.
 - Python baseline: 3.11+ (ADR-0001).
 
 ## Verification

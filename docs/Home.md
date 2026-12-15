@@ -25,6 +25,7 @@ Dependencies. Packaging. Release readiness.**
 - [[phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION|V1.1 Windows CI failure remediation]] — all 39 Windows failures, harness fixes, and the original CREATOR OWNER findings
 - [[phases/V1_1_ACL_INHERITANCE_REMEDIATION|V1.1 ACL inheritance remediation]] — accepted Amendment 1 (Option B), inheritance-aware evaluator, regression matrix, and verification
 - [[phases/V1_1_POST_CI_REMEDIATION_2|V1.1 post-CI remediation 2]] — Git Bash path harness, contextual OWNER RIGHTS, regression matrix, and Windows CI status
+- [[phases/V1_1_POST_CI_REMEDIATION_3|V1.1 post-CI remediation 3]] — bootstrap script placement, native sentinel reconstruction, host-independent ACL-backend test, and clone-origin normalization
 - [[phases/README|Phase records]] — completion records and short specifications
 - [[phases/PHASE_08|Phase 8 record]] — SKILL.md, CI, docs, and release completion
 - [[phases/PHASE_06|Phase 6 record]] — reporting and CI/CD completion

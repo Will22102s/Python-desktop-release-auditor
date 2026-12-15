@@ -2,10 +2,17 @@
 
 > Durable V1.1 Phase 4 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
 
-- **Snapshot date:** 2026-12-14
-- **Current phase:** V1.1 post-CI remediation 2 committed as `f16d2d2` on top of `048d487`;
+- **Snapshot date:** 2026-12-15
+- **Current phase:** V1.1 post-CI remediation 3 is implemented and **uncommitted** on top of
+  `08928de`; V1.1 post-CI remediation 2 is committed as `f16d2d2` on top of `048d487`;
   ADR-0027 Amendment 1 accepted (Option B) and implemented; V1.1 Phase 4 complete; V1
   feature-complete and release-prepared at `1.0.0`.
+- **Post-CI remediation 3 (uncommitted):** run `49286276576` at `08928de` failed all three
+  Windows jobs. The bootstrap script is now created under the native `home` directory, the
+  sentinel directory is reconstructed below `repos` instead of passing a `/c/...` path to
+  Windows `Path()`, the ACL-backend test monkeypatches `default_backend` to `None`, and the
+  clone-origin assertion compares canonical native paths. Local: `813 passed, 44 skipped`.
+  Record: [phases/V1_1_POST_CI_REMEDIATION_3.md](phases/V1_1_POST_CI_REMEDIATION_3.md).
 - **Post-CI remediation 2:** run `49217682770` at `048d487` failed every Windows job. The
   Bash bootstrap harness now converts absolute Windows paths with `cygpath -u`, handles
   `PATH` as a semicolon list, and unsets `HOME`/`XDG_CACHE_HOME` in a test-only prelude for
@@ -40,9 +47,10 @@
   [phases/V1_1_FINALIZATION_REPORT.md](phases/V1_1_FINALIZATION_REPORT.md).
 - **Repository:** local checkout (absolute path intentionally omitted)
 - **Branch:** `fix/v1.1-post-review-remediation`
-- **Commit:** `f16d2d2` (post-CI remediation 2), preceded by `048d487` (Windows ACL
-  inheritance) and `ab153cf` (trust validation); nothing was pushed, tagged, or published.
-  Do not amend or rewrite these local commits without owner approval.
+- **Commit:** `08928de` (status/handoff record) after `f16d2d2` (post-CI remediation 2),
+  `048d487` (Windows ACL inheritance), and `ab153cf` (trust validation); the post-CI
+  remediation 3 changes are uncommitted. Nothing was pushed, tagged, or published.
+- **Do not amend or rewrite these local commits without owner approval.**
 
 ## One-paragraph state
 
@@ -69,6 +77,37 @@ and a benign symlink no longer raises `SYS-003`. V1.1 Phase 4 made target covera
 the audit claim: an unknown or non-Windows target is `PARTIAL`/`REVIEW_REQUIRED` with the
 default policy failing; `PROJ-012` reports a known non-Windows target; Windows behavior and
 rule-level `NOT_APPLICABLE` are unchanged. Rule catalog `2026.12.5`.
+
+## V1.1 post-CI remediation 3 (2026-12-15, uncommitted)
+
+- **Trigger:** GitHub Actions run `49286276576` at
+  `08928de88678423cd1cc6894f8c879758dfb51ef`. Ubuntu, security, and package jobs passed;
+  every Windows quality job failed at `Tests`. Job logs return HTTP 403 and annotations
+  expose only the step exit code, so the exact failure list was unavailable.
+- **Issue A (test-only):** `_write_bootstrap_script` creates the temporary `.sh` with
+  `tempfile.mkstemp(..., dir=home)`, resolves the native path, writes LF bytes, and
+  `_run_bootstrap` passes `_to_bash_path(str(script_path))` to Bash. Regression:
+  `test_bootstrap_script_is_readable_from_bash`.
+- **Issue B (test-only):** the collision wrapper records the sentinel basename;
+  `_recorded_sentinel_path` validates the name and joins it to the native `repos` directory.
+  The collision and contents assertions are unchanged. Regression:
+  `test_recorded_sentinel_path_is_reconstructed_inside_repos`.
+- **Issue C (test-only):** `test_find_trusted_signtool_requires_an_acl_backend` monkeypatches
+  `release_doctor.parsing.authenticode.default_backend` to return `None`. Production backend
+  selection is unchanged. The 3.12/3.13-versus-3.11 split is not established; logs were
+  unavailable and the test was host-dependent on every Windows version.
+- **Issue 5 (test-only):** `_from_bash_path()` (`cygpath -w`) normalizes the cloned origin
+  and the temporary remote before comparison; the bootstrap’s own origin check is unchanged.
+- **Verification:** `813 passed, 44 skipped`; coverage `89%` (7597 statements, 799 missed);
+  Ruff check/format clean (217 files); Mypy clean (71 source files); security invariants OK;
+  `doctor 1.0.0`; `git diff --check` clean.
+- **Graphify:** `graphify update .` exited `0` with 2883 nodes, 8666 edges, 220 communities;
+  queries resolve `_write_bootstrap_script`, `_from_bash_path`, `_recorded_sentinel_path`,
+  and the new regression tests.
+- **Not done:** commit, push, tag, publish, bundle rebuild, pin update, or Windows execution.
+  The next Windows CI run must pass all six quality matrix jobs before Increment 1 is called
+  validated.
+- **Full record:** [phases/V1_1_POST_CI_REMEDIATION_3.md](phases/V1_1_POST_CI_REMEDIATION_3.md).
 
 ## V1.1 post-CI remediation 2 (2026-12-14)
 
@@ -315,7 +354,7 @@ rule-level `NOT_APPLICABLE` are unchanged. Rule catalog `2026.12.5`.
 
 ```text
 .venv/bin/python -m pytest -q
-811 passed, 44 skipped (39 Windows-native + 5 PowerShell; neither runs on this host)
+813 passed, 44 skipped (39 Windows-native + 5 PowerShell; neither runs on this host)
 
 .venv/bin/python -m pytest --cov=release_doctor --cov-report=term
 TOTAL 7597 statements, 799 missed, 89%
@@ -324,7 +363,7 @@ TOTAL 7597 statements, 799 missed, 89%
 All checks passed!
 
 .venv/bin/ruff format --check .
-216 files already formatted
+217 files already formatted
 
 .venv/bin/mypy src
 Success: no issues found in 71 source files
@@ -414,7 +453,7 @@ been run locally; they remain a CI matrix item.
   wheel verification, and tag-triggered GitHub release artifacts.
 - User documentation: `docs/CLI.md`, `docs/TROUBLESHOOTING.md`, `docs/LIMITATIONS.md`,
   `docs/RELEASING.md`, and `docs/security/PHASE_8_SECURITY_REVIEW.md`.
-- 811 tests, 89% coverage, Ruff and Mypy clean; 44 skips are 39 Windows-native and 5
+- 813 tests, 89% coverage, Ruff and Mypy clean; 44 skips are 39 Windows-native and 5
   PowerShell tests on Linux.
 - No runtime third-party dependencies.
 
@@ -489,9 +528,9 @@ cd "<repository root>"
 .venv/bin/python scripts/check_security_invariants.py
 ```
 
-Next action: V1.1 post-CI remediation 2 is complete in the working tree and V1.1's planned
-remediation is done. Re-run Windows CI on Python 3.11–3.13 and require all six quality matrix
-jobs to pass; Linux is not Windows evidence. Further work is V1.2 feature work and needs a
-new phase decision with its own ADR, rule IDs, fixtures, and Windows evidence. Do not
-implement runtime execution without an explicit go/no-go decision and a superseding ADR to
-ADR-0009. Keep [[SKILL]], [[CLI]], [[LIMITATIONS]], and [[RELEASING]] synchronized.
+Next action: V1.1 post-CI remediation 3 is implemented and uncommitted. Re-run Windows CI on
+Python 3.11–3.13 and require all six quality matrix jobs to pass; Linux is not Windows
+evidence. Further work is V1.2 feature work and needs a new phase decision with its own ADR,
+rule IDs, fixtures, and Windows evidence. Do not implement runtime execution without an
+explicit go/no-go decision and a superseding ADR to ADR-0009. Keep [[SKILL]], [[CLI]],
+[[LIMITATIONS]], and [[RELEASING]] synchronized.

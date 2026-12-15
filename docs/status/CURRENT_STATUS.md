@@ -1,15 +1,19 @@
 # Current Status
 
-- **Verified:** 2026-12-14 (post-CI remediation 2: Git Bash path harness and contextual
-  `OWNER RIGHTS`; Windows CI re-run pending) and 2026-12-13 (ACL inheritance remediation;
-  ADR-0027 Amendment 1 accepted and Option B implemented) and 2026-12-12 (ADR-0027 accepted;
-  SignTool Increment 1 implemented; V1.1 post-review remediation; V1.1 Phase 4 target coverage
-  and policy; Phase 3, Phase 2, Phase 1, and Phase 0 records preserved below)
+- **Verified:** 2026-12-15 (post-CI remediation 3: bootstrap script placement, native
+  sentinel reconstruction, host-independent ACL-backend test, and clone-origin normalization;
+  Windows CI re-run pending) and 2026-12-14 (post-CI remediation 2: Git Bash path harness and
+  contextual `OWNER RIGHTS`; Windows CI re-run pending) and 2026-12-13 (ACL inheritance
+  remediation; ADR-0027 Amendment 1 accepted and Option B implemented) and 2026-12-12
+  (ADR-0027 accepted; SignTool Increment 1 implemented; V1.1 post-review remediation; V1.1
+  Phase 4 target coverage and policy; Phase 3, Phase 2, Phase 1, and Phase 0 records
+  preserved below)
 - **Branch:** `fix/v1.1-post-review-remediation` (from `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a`)
 - **Baseline commit:** `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a` (V1.1 review candidate);
   the branch now carries local commits `ab153cf` (post-review remediation and trust
-  validation), `048d487` (ACL inheritance), and `f16d2d2` (post-CI remediation 2). Nothing
-  has been pushed, tagged, or published from these commits.
+  validation), `048d487` (ACL inheritance), `f16d2d2` (post-CI remediation 2), and `08928de`
+  (status/handoff record). The post-CI remediation 3 changes are uncommitted. Nothing has been
+  pushed, tagged, or published from these commits.
 - **Phase:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1). V1 is feature-complete and
   release-prepared as `1.0.0`. The annotated `v1.0.0` tag exists at
   `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (created 2026-12-05, mirrored on `origin`, with
@@ -26,6 +30,42 @@
 
 > This page records what was verified in the repository, not what is planned. Planned work
 > lives in [[NEXT_STEPS]] and [[phases/V1_1_ROADMAP]].
+
+## Post-CI remediation 3 (2026-12-15)
+
+- **Trigger:** GitHub Actions run `49286276576` at commit
+  `08928de88678423cd1cc6894f8c879758dfb51ef`. Ubuntu, security, and package jobs passed;
+  all three Windows quality jobs failed at `Tests`. Job logs return HTTP 403 and annotations
+  expose only the step exit code, so the exact failure list was unavailable.
+- **Issue A — bootstrap script placement (test-only).** `_run_bootstrap()` now creates the
+  temporary `.sh` file with `tempfile.mkstemp(..., dir=home)` in the native `home` directory,
+  resolves it, converts the native path with `_to_bash_path`, and writes LF bytes. Git Bash
+  can open the same file Windows created even when `TMP`/`TEMP` contain POSIX paths.
+  Regression: `test_bootstrap_script_is_readable_from_bash`.
+- **Issue B — sentinel reconstruction (test-only).** The collision wrapper records only the
+  sentinel basename; `_recorded_sentinel_path` validates it and joins it to the native
+  `repos` directory instead of passing a `/c/...` value to Windows `Path()`. The original
+  “do not delete” assertion and the contents check are unchanged. Regression:
+  `test_recorded_sentinel_path_is_reconstructed_inside_repos`.
+- **Issue C — host-independent ACL-backend test.** The test now monkeypatches
+  `release_doctor.parsing.authenticode.default_backend` to return `None`, so it tests the
+  missing-backend path on every host. Production backend selection is unchanged. The reported
+  3.12/3.13-versus-3.11 split is **not explained**: logs were unavailable, the test is
+  host-dependent on every Windows version, and the only version-sensitive branch found is
+  `os.path.isjunction` (3.12+), which is not proven to change this result.
+- **Issue 5 — local-clone origin assertion.** Added `_from_bash_path()` (`cygpath -w`) and
+  compare the cloned origin and the temporary remote in one canonical native form. The
+  bootstrap’s own origin check is unchanged; the assertion still requires the same remote.
+- **Tests:** `tests/integration/test_skill_bootstrap.py` → `54 passed, 5 skipped` (was 52
+  passed, 5 skipped); `tests/unit/parsing/test_authenticode.py` → `44 passed`. No test was
+  deleted, weakened, or converted to a skip.
+- **Local verification:** `813 passed, 44 skipped`; coverage `89%` (7597 statements, 799
+  missed); Ruff check/format clean (217 files); Mypy clean (71 source files); security
+  invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 44 skips are 39
+  native-Windows and 5 PowerShell (`pwsh` absent).
+- **Outstanding:** a new Windows CI run is justified and must pass all six quality matrix
+  jobs on Python 3.11–3.13. Increment 1 remains **partially validated**; Linux results are
+  not Windows evidence. Record: [[phases/V1_1_POST_CI_REMEDIATION_3]].
 
 ## Post-CI remediation 2 (2026-12-14)
 

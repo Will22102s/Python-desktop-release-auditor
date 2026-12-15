@@ -332,9 +332,17 @@ def test_environment_program_files_is_ignored(
     assert found is None
 
 
-def test_find_trusted_signtool_requires_an_acl_backend(tmp_path: Path) -> None:
+def test_find_trusted_signtool_requires_an_acl_backend(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     base = tmp_path / "program-files"
     _install_sdk_tool(base)
+    # ``acl_backend=None`` means "use the host backend". On Windows that backend
+    # exists and can validate this synthetic tree, which made the test depend on
+    # the host; disable discovery explicitly so the missing-backend path is tested
+    # on every platform.
+    monkeypatch.setattr(authenticode, "default_backend", lambda: None)
     assert (
         find_trusted_signtool(
             HostOS.WINDOWS,

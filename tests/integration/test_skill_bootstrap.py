@@ -113,6 +113,32 @@ def _to_bash_path_list(value: str) -> str:
     return ":".join(_to_bash_path(part) if part else "" for part in value.split(os.pathsep))
 
 
+def _from_bash_path(value: str) -> str:
+    """Return one canonical native form of a Git-reported path.
+
+    ``git remote get-url`` reports the value that was passed to ``git clone``,
+    which may be a native ``C:\\...`` path, while ``_to_bash_path`` renders the
+    same path as ``/c/...``. ``cygpath -w`` accepts either spelling and returns
+    the native form, so path comparisons do not depend on which one Git kept.
+    """
+    if os.name != "nt" or not value:
+        return value
+    completed = subprocess.run(
+        [BASH, "-c", 'PATH="/usr/bin:$PATH" cygpath -w "$1"', "auditor-cygpath", value],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    converted = completed.stdout.strip()
+    if completed.returncode != 0 or not converted:
+        raise AssertionError(
+            f"cygpath -w failed for {value!r}: rc={completed.returncode} "
+            f"stdout={completed.stdout!r} stderr={completed.stderr!r}"
+        )
+    return converted
+
+
 def _heredoc(block: str, marker: str) -> str:
     marker_at = block.index(f"<<'{marker}'")
     start = block.index("\n", marker_at) + 1
@@ -173,6 +199,29 @@ def _python_shim(directory: Path) -> None:
         _write_shell_script(shim, f'#!/bin/sh\nexec "{interpreter}" "$@"\n')
 
 
+def _write_bootstrap_script(script: str, home: Path) -> Path:
+    """Create the temporary bootstrap script inside the native ``home`` directory.
+
+    ``tempfile.mkstemp()`` without ``dir`` follows ``TMP``/``TEMP``. When the tests run
+    under Git Bash those variables can hold POSIX paths such as ``/tmp``; Windows resolves
+    that root-relative to the current drive, while Bash resolves it to the MSYS mount, so
+    Bash cannot find the file. Creating the script under the already-native home directory
+    and converting the resolved native path keeps the argument and the file identical.
+    """
+    home.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(prefix="auditor-bootstrap-", suffix=".sh", dir=home)
+    try:
+        os.close(handle)
+        script_path = Path(name).resolve()
+        # Write bytes so Windows text-mode newline translation cannot turn the
+        # POSIX script into CRLF.
+        script_path.write_bytes(script.encode("utf-8"))
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+    return script_path
+
+
 def _run_bootstrap(
     script: str,
     home: Path,
@@ -212,14 +261,9 @@ def _run_bootstrap(
             env[key] = _to_bash_path(value)
     script_path: Path | None = None
     try:
-        handle, name = tempfile.mkstemp(prefix="auditor-bootstrap-", suffix=".sh")
-        os.close(handle)
-        script_path = Path(name)
-        # Write bytes so Windows text-mode newline translation cannot turn the
-        # POSIX script into CRLF.
-        script_path.write_bytes(script.encode("utf-8"))
+        script_path = _write_bootstrap_script(script, home)
         return subprocess.run(
-            [BASH, _to_bash_path(script_path.as_posix())],
+            [BASH, _to_bash_path(str(script_path))],
             env=env,
             capture_output=True,
             text=True,
@@ -242,6 +286,24 @@ def _cache_repo(home: Path, revision: str) -> Path:
 
 def _runner(home: Path) -> Path:
     return _auditor_home(home) / "run-doctor"
+
+
+def _recorded_sentinel_path(repos: Path, recorded: str) -> Path:
+    """Return the native sentinel directory recorded by the Bash wrapper.
+
+    Git Bash reports POSIX paths such as ``/c/...``; passing that string to ``Path``
+    on Windows resolves it relative to the current drive. The wrapper records only the
+    final component, which is validated and joined to the known native ``repos``
+    directory instead of being reinterpreted as a host path.
+    """
+    name = recorded.strip()
+    assert name, "the sentinel record is empty"
+    assert name not in {".", ".."}, f"unexpected sentinel name: {name!r}"
+    assert "/" not in name and "\\" not in name, f"unexpected sentinel path: {name!r}"
+    # A drive-relative name such as ``C:foo`` would replace the drive when joined
+    # on Windows, so it must be rejected even though it has no separator.
+    assert not re.match(r"^[A-Za-z]:", name), f"unexpected sentinel path: {name!r}"
+    return repos / name
 
 
 def _shell_command(script: Path) -> list[str]:
@@ -536,7 +598,8 @@ def test_bootstrap_clones_the_pinned_revision(tmp_path: Path) -> None:
     repo = _cache_repo(home, sha)
     assert (repo / "scripts" / "doctor.py").is_file()
     assert _git(repo, "rev-parse", "HEAD").strip() == sha
-    assert _git(repo, "remote", "get-url", "origin").strip() == _to_bash_path(str(remote))
+    origin = _git(repo, "remote", "get-url", "origin").strip()
+    assert _from_bash_path(origin) == _from_bash_path(str(remote))
     assert os.access(_runner(home), os.X_OK)
     version = _run_runner(home, "--version")
     assert version.returncode == 0, version.stderr
@@ -1186,7 +1249,7 @@ def test_bootstrap_does_not_delete_a_preexisting_temporary_directory(
         f'sentinel="$repos/.tmp-{PIN}-$$"\n'
         'mkdir -p "$sentinel"\n'
         'printf "sentinel\\n" > "$sentinel/important.txt"\n'
-        f'printf "%s\\n" "$sentinel" > "{_to_bash_path(str(sentinel_record))}"\n'
+        f'printf "%s\\n" "${{sentinel##*/}}" > "{_to_bash_path(str(sentinel_record))}"\n'
         f'exec "{_to_bash_path(BASH)}" '
         f'"{_to_bash_path(script_path.as_posix())}" "$@"\n',
     )
@@ -1207,11 +1270,47 @@ def test_bootstrap_does_not_delete_a_preexisting_temporary_directory(
     )
 
     assert completed.returncode == 13
-    sentinel_dir = Path(sentinel_record.read_text(encoding="utf-8").strip())
+    sentinel_dir = _recorded_sentinel_path(repos, sentinel_record.read_text(encoding="utf-8"))
+    assert sentinel_dir.parent == repos
     assert sentinel_dir.is_dir()
     assert (sentinel_dir / "important.txt").read_text(encoding="utf-8") == "sentinel\n"
     remaining = sorted(path.name for path in repos.iterdir())
     assert remaining == [sentinel_dir.name]
+
+
+def test_recorded_sentinel_path_is_reconstructed_inside_repos(tmp_path: Path) -> None:
+    repos = tmp_path / "repos"
+    repos.mkdir()
+    assert _recorded_sentinel_path(repos, ".tmp-deadbeef-123\n") == (repos / ".tmp-deadbeef-123")
+    with pytest.raises(AssertionError):
+        # A Git Bash path must never be reinterpreted as a host path.
+        _recorded_sentinel_path(repos, "/c/example/repos/.tmp-deadbeef-123")
+    with pytest.raises(AssertionError):
+        _recorded_sentinel_path(repos, "..")
+    with pytest.raises(AssertionError):
+        _recorded_sentinel_path(repos, "C:example")
+
+
+def test_bootstrap_script_is_readable_from_bash(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    script = "#!/bin/sh\nprintf 'bootstrap-script-ok\\n'\n"
+
+    path = _write_bootstrap_script(script, home)
+    try:
+        assert path.parent == home.resolve()
+        assert path.read_bytes() == script.encode("utf-8")
+        completed = subprocess.run(
+            [BASH, _to_bash_path(str(path))],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            shell=False,
+        )
+        assert completed.returncode == 0, completed.stderr
+        assert completed.stdout == "bootstrap-script-ok\n"
+    finally:
+        path.unlink(missing_ok=True)
+    assert not path.exists()
 
 
 def test_bootstrap_uses_a_bundle_without_git(tmp_path: Path) -> None:

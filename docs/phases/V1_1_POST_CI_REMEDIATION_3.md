@@ -5,9 +5,12 @@
   on commit `08928de88678423cd1cc6894f8c879758dfb51ef`
   (`docs: record commit f16d2d2 in status and handoff notes`).
 - **Branch:** `fix/v1.1-post-review-remediation`.
-- **State:** all changes are uncommitted in the working tree; nothing was committed, amended,
-  pushed, merged, tagged, published, bundled, or re-pinned.
-- **Verdict:** `WINDOWS TEST-HARNESS CORRECTIONS COMPLETE — LOCAL TESTS PASS, WINDOWS CI PENDING`
+- **State:** the harness change is committed as
+  `98f9b9d00869eb85bce7a0adff15ff1311e675c7` on
+  `fix/v1.1-post-review-remediation`. This note records the final pre-CI review; the notes
+  update is committed in a follow-up docs commit. Nothing was pushed, merged, tagged,
+  published, bundled, or re-pinned.
+- **Verdict:** `FINAL PRE-CI REVIEW PASSED — COMMITTED AS 98f9b9d; WINDOWS CI PENDING`
 
 ## 1. Scope and trigger
 
@@ -36,9 +39,9 @@ codes, or the CI matrix.
 
 | Item | Value |
 |---|---|
-| HEAD | `08928de88678423cd1cc6894f8c879758dfb51ef` |
+| HEAD | `98f9b9d00869eb85bce7a0adff15ff1311e675c7` |
 | Branch | `fix/v1.1-post-review-remediation` |
-| Local commits ahead of `origin/main` | `ab153cf`, `048d487`, `f16d2d2` (plus `08928de`) |
+| Local commits ahead of `origin/main` | `ab153cf`, `048d487`, `f16d2d2`, `08928de`, `98f9b9d` |
 | Report schema | `1.0` |
 | Package / CLI | `1.0.0` |
 | Rule catalog | `2026.12.5` |
@@ -46,7 +49,7 @@ codes, or the CI matrix.
 | `v1.0.0` tag | `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (untouched) |
 
 The three pre-existing `.obsidian/*` newline modifications were present before this phase and
-were not edited.
+were not edited. They were excluded from the commit.
 
 ## 3. Diagnosis and corrections
 
@@ -141,7 +144,7 @@ same remote; the assertion is not weakened. The test passes independently on Lin
 normalization was not observed directly; the correction is based on Git's local-clone storage
 behavior and the bootstrap's existing origin check.
 
-## 4. Files changed (uncommitted)
+## 4. Files changed (commit `98f9b9d`; docs follow-up)
 
 Tests:
 
@@ -240,10 +243,11 @@ with no skipped quality job and no weakened assertion. Until then:
   failure with a different cause is possible and must be reported honestly;
 - Increment 1 remains **partially validated**.
 
-**Graphify.** `graphify update .` was run after the test changes; it exited `0` and produced
-**2883 nodes, 8666 edges, and 220 communities**. Follow-up queries resolved
-`_write_bootstrap_script`, `_from_bash_path`, `_recorded_sentinel_path`,
-`test_bootstrap_script_is_readable_from_bash`, and
+**Graphify.** `graphify update .` was run after the test changes and again after the docs
+sync; both exited `0`. The test-only refresh produced **2883 nodes, 8666 edges, and 220
+communities**; the post-docs refresh produced **2883 nodes, 8667 edges, and 212 communities**.
+Follow-up queries resolved `_write_bootstrap_script`, `_from_bash_path`,
+`_recorded_sentinel_path`, `test_bootstrap_script_is_readable_from_bash`, and
 `test_bootstrap_does_not_delete_a_preexisting_temporary_directory`. The graph is a map, not
 proof.
 

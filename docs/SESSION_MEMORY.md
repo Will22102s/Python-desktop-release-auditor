@@ -1,23 +1,24 @@
 # Session Memory — V1.1 Post-CI Remediation 3 Handoff
 
 - **Date:** 2026-12-15
-- **Phase:** V1.1 post-CI remediation 3 implemented and **uncommitted** on top of `08928de`;
-  post-CI remediation 2 committed as `f16d2d2` on top of `048d487`; ADR-0027 Amendment 1
-  **accepted** (Option B) and implemented; V1.1 Phase 4 complete; V1 feature-complete
+- **Phase:** V1.1 post-CI remediation 3 implemented and committed as `98f9b9d` on top of
+  `08928de`; post-CI remediation 2 committed as `f16d2d2` on top of `048d487`; ADR-0027
+  Amendment 1 **accepted** (Option B) and implemented; V1.1 Phase 4 complete; V1
+  feature-complete
 - **Next phase:** a Windows CI re-run is required on Python 3.11–3.13. Further feature work
   is V1.2 and needs a new phase decision. Phase 7 remains deferred and needs a superseding
   ADR to [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
 - **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
-- **Git state:** branch `fix/v1.1-post-review-remediation` at `08928de` (four local commits
-  ahead of `origin/main`: `ab153cf`, `048d487`, `f16d2d2`, `08928de`). The post-CI
-  remediation 3 changes are uncommitted. Nothing was pushed, tagged, published, or amended.
-  The pin `d39dd98` was not updated.
+- **Git state:** branch `fix/v1.1-post-review-remediation` at `98f9b9d` (five local commits
+  ahead of `origin/main`: `ab153cf`, `048d487`, `f16d2d2`, `08928de`, `98f9b9d`), plus a
+  follow-up docs commit recording this handoff. Nothing was pushed, tagged, or published, and
+  no earlier commit was rewritten. The pin `d39dd98` was not updated.
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
 
-## V1.1 post-CI remediation 3 (2026-12-15, uncommitted)
+## V1.1 post-CI remediation 3 (2026-12-15, commit `98f9b9d`)
 
 - **Evidence:** GitHub Actions run `49286276576` at
   `08928de88678423cd1cc6894f8c879758dfb51ef`. Ubuntu, security, and package jobs passed;
@@ -43,14 +44,17 @@ verified, what is still uncertain, and where the phase prompts are archived.
 - **Tests:** `tests/integration/test_skill_bootstrap.py` → `54 passed, 5 skipped` (was 52
   passed, 5 skipped); `tests/unit/parsing/test_authenticode.py` → `44 passed`. No test was
   deleted, weakened, or converted to a skip.
-- **Graphify:** `graphify update .` exited `0` with 2883 nodes, 8666 edges, and 220
-  communities; queries resolve `_write_bootstrap_script`, `_from_bash_path`,
+- **Graphify:** `graphify update .` exited `0` with 2883 nodes, 8667 edges, and 212
+  communities after the docs sync (the test-only refresh produced 2883 nodes, 8666 edges,
+  and 220 communities); queries resolve `_write_bootstrap_script`, `_from_bash_path`,
   `_recorded_sentinel_path`, and the new regression tests.
 - **Local verification:** `813 passed, 44 skipped`; coverage `89%` (7597 statements, 799
   missed); Ruff check/format clean (217 files); Mypy clean (71 source files); security
   invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 44 skips are 39
   Windows-native and 5 PowerShell (`pwsh` absent). Linux is not Windows evidence.
-- **Not done:** commit, push, tag, publish, bundle rebuild, pin update, or Windows execution.
+- **Commit:** `98f9b9d` (`test: harden Windows bootstrap integration harness`; 11 files, 575
+  insertions, 52 deletions; `.obsidian/*` newline-only changes excluded).
+- **Not done:** push, tag, publish, bundle rebuild, pin update, or Windows execution.
   Increment 1 remains partially validated until the next Windows run passes all six quality
   matrix jobs.
 - **Full record:** [phases/V1_1_POST_CI_REMEDIATION_3.md](phases/V1_1_POST_CI_REMEDIATION_3.md).
@@ -88,7 +92,7 @@ verified, what is still uncertain, and where the phase prompts are archived.
   matrix jobs.
 - **Full record:** [phases/V1_1_POST_CI_REMEDIATION_2.md](phases/V1_1_POST_CI_REMEDIATION_2.md).
 
-## V1.1 ACL inheritance remediation (2026-12-13, uncommitted)
+## V1.1 ACL inheritance remediation (2026-12-13, commit `048d487`)
 
 - **Evidence:** GitHub Actions run `48995275868` at
   `ab153cf005c683334bd8fbe6134475bca89598bb`; all three Windows Python jobs reported
@@ -126,7 +130,7 @@ verified, what is still uncertain, and where the phase prompts are archived.
 - **Prior harness record:** [phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md](phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md).
 
 
-## V1.1 SignTool trust implementation (2026-12-12, uncommitted)
+## V1.1 SignTool trust implementation (2026-12-12, commit `ab153cf`)
 
 - ADR-0027 accepted by the owner on 2026-12-12. Interim SignTool execution is **not**
   permitted in V1.1.
@@ -161,7 +165,7 @@ verified, what is still uncertain, and where the phase prompts are archived.
   and [phases/V1_1_WINDOWS_TRUST_VALIDATION.md](phases/V1_1_WINDOWS_TRUST_VALIDATION.md).
 - No commit, push, tag, publication, or bundle build occurred.
 
-## V1.1 post-review remediation (2026-12-12, uncommitted)
+## V1.1 post-review remediation (2026-12-12, commit `ab153cf`)
 
 - Full record: [phases/V1_1_POST_REVIEW_REMEDIATION.md](phases/V1_1_POST_REVIEW_REMEDIATION.md).
 - P1: `parsing/authenticode.py` discovers SignTool only on a Windows host, only below an
@@ -1173,7 +1177,7 @@ cd "<repository root>"
 .venv/bin/python scripts/check_security_invariants.py
 ```
 
-Next action: V1.1 post-CI remediation 3 is implemented and uncommitted. Re-run Windows CI on
+Next action: V1.1 post-CI remediation 3 is committed as `98f9b9d`. Re-run Windows CI on
 Python 3.11–3.13 and require all six quality matrix jobs to pass; Linux is not Windows
 evidence. Then continue with the remaining Windows/Authenticode evidence. Further work is
 V1.2 feature work and needs a new phase decision with its own ADR, rule IDs, fixtures, and
@@ -1234,7 +1238,8 @@ produced **2875 nodes, 8646 edges, and 206 communities**; queries resolved
 `evaluate_acl`, `_trustee_is_trusted`, `_owner_rights_ace`,
 `test_materialized_owner_rights_child_passes`, `_to_bash_path`, and `_to_bash_path_list`.
 The post-CI remediation 3 refresh (2026-12-15) exited `0` and produced **2883 nodes, 8666
-edges, and 220 communities**; queries resolved `_write_bootstrap_script`,
+edges, and 220 communities**; a second refresh after the docs sync produced **2883 nodes,
+8667 edges, and 212 communities**. Queries resolved `_write_bootstrap_script`,
 `_from_bash_path`, `_recorded_sentinel_path`,
 `test_bootstrap_script_is_readable_from_bash`, and
 `test_bootstrap_does_not_delete_a_preexisting_temporary_directory`.

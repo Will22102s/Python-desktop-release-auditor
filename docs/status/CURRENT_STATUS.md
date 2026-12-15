@@ -11,9 +11,10 @@
 - **Branch:** `fix/v1.1-post-review-remediation` (from `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a`)
 - **Baseline commit:** `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a` (V1.1 review candidate);
   the branch now carries local commits `ab153cf` (post-review remediation and trust
-  validation), `048d487` (ACL inheritance), `f16d2d2` (post-CI remediation 2), and `08928de`
-  (status/handoff record). The post-CI remediation 3 changes are uncommitted. Nothing has been
-  pushed, tagged, or published from these commits.
+  validation), `048d487` (ACL inheritance), `f16d2d2` (post-CI remediation 2), `08928de`
+  (status/handoff record), and `98f9b9d` (post-CI remediation 3), plus a follow-up docs
+  commit recording this status/handoff sync. Nothing has been pushed, tagged, or published
+  from these commits.
 - **Phase:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1). V1 is feature-complete and
   release-prepared as `1.0.0`. The annotated `v1.0.0` tag exists at
   `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (created 2026-12-05, mirrored on `origin`, with
@@ -59,6 +60,8 @@
 - **Tests:** `tests/integration/test_skill_bootstrap.py` → `54 passed, 5 skipped` (was 52
   passed, 5 skipped); `tests/unit/parsing/test_authenticode.py` → `44 passed`. No test was
   deleted, weakened, or converted to a skip.
+- **Commit:** `98f9b9d` (`test: harden Windows bootstrap integration harness`; 11 files, 575
+  insertions, 52 deletions; the unrelated `.obsidian/*` newline-only changes were excluded).
 - **Local verification:** `813 passed, 44 skipped`; coverage `89%` (7597 statements, 799
   missed); Ruff check/format clean (217 files); Mypy clean (71 source files); security
   invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 44 skips are 39

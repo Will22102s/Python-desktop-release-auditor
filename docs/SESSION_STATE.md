@@ -3,11 +3,11 @@
 > Durable V1.1 Phase 4 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
 
 - **Snapshot date:** 2026-12-15
-- **Current phase:** V1.1 post-CI remediation 3 is implemented and **uncommitted** on top of
-  `08928de`; V1.1 post-CI remediation 2 is committed as `f16d2d2` on top of `048d487`;
+- **Current phase:** V1.1 post-CI remediation 3 is implemented and committed as `98f9b9d` on
+  top of `08928de`; V1.1 post-CI remediation 2 is committed as `f16d2d2` on top of `048d487`;
   ADR-0027 Amendment 1 accepted (Option B) and implemented; V1.1 Phase 4 complete; V1
   feature-complete and release-prepared at `1.0.0`.
-- **Post-CI remediation 3 (uncommitted):** run `49286276576` at `08928de` failed all three
+- **Post-CI remediation 3 (commit `98f9b9d`):** run `49286276576` at `08928de` failed all three
   Windows jobs. The bootstrap script is now created under the native `home` directory, the
   sentinel directory is reconstructed below `repos` instead of passing a `/c/...` path to
   Windows `Path()`, the ACL-backend test monkeypatches `default_backend` to `None`, and the
@@ -47,9 +47,10 @@
   [phases/V1_1_FINALIZATION_REPORT.md](phases/V1_1_FINALIZATION_REPORT.md).
 - **Repository:** local checkout (absolute path intentionally omitted)
 - **Branch:** `fix/v1.1-post-review-remediation`
-- **Commit:** `08928de` (status/handoff record) after `f16d2d2` (post-CI remediation 2),
-  `048d487` (Windows ACL inheritance), and `ab153cf` (trust validation); the post-CI
-  remediation 3 changes are uncommitted. Nothing was pushed, tagged, or published.
+- **Commit:** `98f9b9d` (post-CI remediation 3) after `08928de` (status/handoff record),
+  `f16d2d2` (post-CI remediation 2), `048d487` (Windows ACL inheritance), and `ab153cf`
+  (trust validation); a follow-up docs commit records this sync on top. Nothing was pushed,
+  tagged, or published.
 - **Do not amend or rewrite these local commits without owner approval.**
 
 ## One-paragraph state
@@ -78,7 +79,7 @@ the audit claim: an unknown or non-Windows target is `PARTIAL`/`REVIEW_REQUIRED`
 default policy failing; `PROJ-012` reports a known non-Windows target; Windows behavior and
 rule-level `NOT_APPLICABLE` are unchanged. Rule catalog `2026.12.5`.
 
-## V1.1 post-CI remediation 3 (2026-12-15, uncommitted)
+## V1.1 post-CI remediation 3 (2026-12-15, commit `98f9b9d`)
 
 - **Trigger:** GitHub Actions run `49286276576` at
   `08928de88678423cd1cc6894f8c879758dfb51ef`. Ubuntu, security, and package jobs passed;
@@ -101,12 +102,14 @@ rule-level `NOT_APPLICABLE` are unchanged. Rule catalog `2026.12.5`.
 - **Verification:** `813 passed, 44 skipped`; coverage `89%` (7597 statements, 799 missed);
   Ruff check/format clean (217 files); Mypy clean (71 source files); security invariants OK;
   `doctor 1.0.0`; `git diff --check` clean.
-- **Graphify:** `graphify update .` exited `0` with 2883 nodes, 8666 edges, 220 communities;
-  queries resolve `_write_bootstrap_script`, `_from_bash_path`, `_recorded_sentinel_path`,
-  and the new regression tests.
-- **Not done:** commit, push, tag, publish, bundle rebuild, pin update, or Windows execution.
-  The next Windows CI run must pass all six quality matrix jobs before Increment 1 is called
-  validated.
+- **Graphify:** `graphify update .` exited `0` with 2883 nodes, 8667 edges, 212 communities
+  after the docs sync (the test-only refresh produced 2883 nodes, 8666 edges, 220
+  communities); queries resolve `_write_bootstrap_script`, `_from_bash_path`,
+  `_recorded_sentinel_path`, and the new regression tests.
+- **Commit:** `98f9b9d` (`test: harden Windows bootstrap integration harness`; 11 files, 575
+  insertions, 52 deletions; `.obsidian/*` newline-only changes excluded).
+- **Not done:** push, tag, publish, bundle rebuild, pin update, or Windows execution. The next
+  Windows CI run must pass all six quality matrix jobs before Increment 1 is called validated.
 - **Full record:** [phases/V1_1_POST_CI_REMEDIATION_3.md](phases/V1_1_POST_CI_REMEDIATION_3.md).
 
 ## V1.1 post-CI remediation 2 (2026-12-14)
@@ -375,9 +378,9 @@ doctor 1.0.0
 security invariants: OK (71 source files; subprocess allowlist: parsing/authenticode.py)
 ```
 
-The Phase 3 changes are uncommitted working-tree changes; the verification bundle was
-rebuilt from the combined tree and now contains 126 files and 1,265,979 bytes, recording
-`source_tree: "modified"`. The canonical `SKILL.md` is byte-identical, no
+The Phase 3 changes were uncommitted working-tree changes at that time; the verification
+bundle was rebuilt from the combined tree and then contained 126 files and 1,265,979 bytes,
+recording `source_tree: "modified"`. The canonical `SKILL.md` is byte-identical, no
 `__pycache__`/`.pyc` files are present, and the extracted bundle passed
 `scripts/verify_engine.py`. The offline acceptance suite covers valid
 bundle, valid cache reuse, DNS failure, tampered file, missing manifest, invalid cache,
@@ -528,7 +531,7 @@ cd "<repository root>"
 .venv/bin/python scripts/check_security_invariants.py
 ```
 
-Next action: V1.1 post-CI remediation 3 is implemented and uncommitted. Re-run Windows CI on
+Next action: V1.1 post-CI remediation 3 is committed as `98f9b9d`. Re-run Windows CI on
 Python 3.11–3.13 and require all six quality matrix jobs to pass; Linux is not Windows
 evidence. Further work is V1.2 feature work and needs a new phase decision with its own ADR,
 rule IDs, fixtures, and Windows evidence. Do not implement runtime execution without an

@@ -1,18 +1,18 @@
 # Next Steps
 
-- **Current phase:** V1.1 post-CI remediation 3 implemented and **uncommitted** on top of
-  `08928de` (2026-12-15); post-CI remediation 2 committed as `f16d2d2`; V1.1 post-review
+- **Current phase:** V1.1 post-CI remediation 3 implemented and committed as `98f9b9d` on top
+  of `08928de` (2026-12-15); post-CI remediation 2 committed as `f16d2d2`; V1.1 post-review
   remediation and Phase 4 complete; V1 Phases 0–6 and 8 complete.
 - **Next phase:** V1.1 is feature-complete for its planned remediation. Any further work is
   V1.2 feature work (installer signatures, Qt GUI libraries, static build-command evidence,
   additional packagers) and requires its own ADR, rule IDs, fixtures, and Windows evidence.
   Phase 7 (runtime smoke test) remains deferred and needs a superseding ADR to
   [[adr/ADR-0009-runtime-test-separation|ADR-0009]].
-- **Post-CI remediation 3 (2026-12-15, uncommitted):** run `49286276576` at `08928de` failed
-  every Windows job. The temporary Bash bootstrap script is now created under the native
-  `home` directory, the sentinel test reconstructs its directory below `repos` instead of
-  passing a Git Bash path to Windows `Path()`, the ACL-backend test disables the host backend
-  explicitly, and the clone-origin assertion compares canonical native paths. Record:
+- **Post-CI remediation 3 (2026-12-15, commit `98f9b9d`):** run `49286276576` at `08928de`
+  failed every Windows job. The temporary Bash bootstrap script is now created under the
+  native `home` directory, the sentinel test reconstructs its directory below `repos` instead
+  of passing a Git Bash path to Windows `Path()`, the ACL-backend test disables the host
+  backend explicitly, and the clone-origin assertion compares canonical native paths. Record:
   [[phases/V1_1_POST_CI_REMEDIATION_3]]. The next Windows CI run is required.
 - **Post-CI remediation 2 (2026-12-14, commit `f16d2d2`):** run `49217682770` at `048d487`
   failed the Windows jobs. The Git Bash bootstrap harness now converts absolute Windows paths

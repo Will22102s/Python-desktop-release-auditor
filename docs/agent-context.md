@@ -5,19 +5,29 @@
 
 ## 0. Resume snapshot (2026-12-17)
 
-- **Post-CI remediation 4 implemented and uncommitted; Windows CI pending. V1.1 remains NOT
-  READY.** Tested base commit `98f9b9d00869eb85bce7a0adff15ff1311e675c7`; GitHub Actions run
-  `49514199972` passed Ubuntu, security, and package jobs but failed all three Windows jobs
-  at `Tests` with six `test_skill_bootstrap.py` failures (840 passed, 11 skipped). On
-  Windows `bash` is Git for Windows' launcher, which prepends its directories to PATH and
-  normalizes HOME; the harness now sets effective PATH/HOME from inside Bash
-  (`effective_path=`, prelude), proves the fake `git` ran via a marker, and enables
-  `core.longpaths=true` for Windows test subprocesses via `GIT_CONFIG_*`. Test-only; four
-  new regression tests (three `_POSIX_ONLY`, intentionally skipped on Windows). Linux
-  verification: `815 passed, 46 skipped` as root (`817 passed, 44 skipped` as non-root in
-  the integration run). Record:
-  [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md). Native
-  Windows validation is pending; Linux is not Windows evidence.
+- **Post-CI remediation 4 Windows follow-up implemented and uncommitted; Windows CI pending.
+  V1.1 remains NOT READY.** Tested commit `c012e8259110e7a00cb9ca3c00da3f3ea86d12f9`; GitHub
+  Actions run `50001339083` passed Ubuntu (`822 passed, 39 skipped`), security, and package
+  jobs but failed all three Windows jobs with `846 passed, 14 skipped, 1 failed`. The six
+  failures from run `49514199972` are resolved; the remaining failure is
+  `test_bootstrap_never_prints_raw_git_output`. The restricted test environment omitted
+  `USERPROFILE`/`HOMEDRIVE`/`HOMEPATH`, so native Windows Python's `Path.home()` raised
+  inside the embedded sanitizer, which failed closed and emitted no `[redacted]` detail. The
+  harness now preserves those native values while keeping the synthetic `HOME`, with the
+  regression `test_bootstrap_environment_resolves_a_native_home`. Test-only. Linux:
+  `818 passed, 44 skipped`; focused bootstrap module `59 passed, 5 skipped`. Record:
+  [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md) §11–§12.
+  Native Windows validation is pending; Linux is not Windows evidence.
+- **Post-CI remediation 4 committed as `c012e82`; six Windows failures resolved by run
+  `50001339083`.** Run `49514199972` at `98f9b9d` failed all three Windows jobs with six
+  `test_skill_bootstrap.py` failures (840 passed, 11 skipped). On Windows `bash` is Git for
+  Windows' launcher, which prepends its directories to PATH and normalizes HOME; the harness
+  sets effective PATH/HOME from inside Bash (`effective_path=`, prelude), proves the fake
+  `git` ran via a marker, and enables `core.longpaths=true` for Windows test subprocesses via
+  `GIT_CONFIG_*`. Test-only; four new regression tests (three `_POSIX_ONLY`, intentionally
+  skipped on Windows). Linux verification: `815 passed, 46 skipped` as root (`817 passed, 44
+  skipped` as non-root in the integration run). Record:
+  [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md).
 - **Post-CI remediation 3 committed as `98f9b9d`; Windows CI pending.** GitHub Actions
   run `49286276576` at `08928de88678423cd1cc6894f8c879758dfb51ef` passed Ubuntu, security,
   and package jobs but failed every Windows job at `Tests`; job logs were unavailable (HTTP
@@ -219,7 +229,8 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | ADR-0027 Amendment 1 — ACL inheritance | ✅ Accepted and implemented (2026-12-13; commit `048d487`); Windows CI pending |
 | V1.1 post-CI remediation 2 | ✅ Implemented (2026-12-14; commit `f16d2d2`); Windows CI pending |
 | V1.1 post-CI remediation 3 | ✅ Committed (2026-12-15; `98f9b9d`); Windows CI pending |
-| V1.1 post-CI remediation 4 | ✅ Implemented (2026-12-15; uncommitted); Windows CI pending |
+| V1.1 post-CI remediation 4 | ✅ Committed (2026-12-15; `c012e82`); six failures resolved; Windows CI pending |
+| V1.1 post-CI remediation 4 Windows follow-up | ✅ Implemented (2026-12-17; uncommitted); Windows CI pending |
 | V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12): Increment 1 complete; Increment 2 blocked |
 
 Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,
@@ -477,6 +488,9 @@ Completion evidence: `docs/phases/PHASE_08.md`.
   resolving `_git_config_environment`,
   `test_bootstrap_clones_when_its_staging_path_exceeds_the_windows_limit`,
   `test_effective_path_beats_a_launcher_that_prepends_a_real_git`, and `effective_path`.
+  The remediation 4 Windows follow-up refresh (2026-12-17) produced **2904 nodes, 8689
+  edges, and 215 communities**, with queries resolving `_native_profile_environment`,
+  `_bootstrap_environment`, and `test_bootstrap_environment_resolves_a_native_home`.
   The
   Phase 4 refresh is verified with queries that resolve `target_coverage_gap`,
   `target_is_outside_validated_coverage`, `PROJ-012`, and the Phase 4 tests. `SKILL.md` is

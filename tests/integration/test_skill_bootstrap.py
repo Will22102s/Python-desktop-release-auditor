@@ -261,6 +261,63 @@ def _git_config_environment() -> dict[str, str]:
     }
 
 
+def _native_profile_environment() -> dict[str, str]:
+    """Return the native Windows profile variables needed by native Python.
+
+    The bootstrap environment deliberately replaces ``HOME`` for Git Bash, but
+    ``Path.home()`` in native Windows Python ignores ``HOME`` and resolves
+    ``USERPROFILE``, or ``HOMEDRIVE`` plus ``HOMEPATH``. The embedded sanitizer
+    calls ``Path.home()``; without one of those variables it raises, the
+    sanitizer fails closed, and the bootstrap prints no sanitized detail. The
+    values stay in native form because Windows Python does not understand the
+    Git Bash spelling.
+    """
+    if os.name != "nt":
+        return {}
+    preserved: dict[str, str] = {}
+    for key in ("USERPROFILE", "HOMEDRIVE", "HOMEPATH"):
+        value = os.environ.get(key)
+        if value:
+            preserved[key] = value
+    return preserved
+
+
+def _bootstrap_environment(
+    home: Path,
+    env_path: str,
+    *,
+    bundle_dir: Path | None = None,
+    auditor_python: str | None = None,
+    env_overrides: dict[str, str | None] | None = None,
+) -> dict[str, str]:
+    """Build the restricted environment for one bootstrap subprocess.
+
+    Git Bash needs the synthetic ``HOME``/``XDG_CACHE_HOME``; native Windows
+    Python needs the native profile variables (see
+    ``_native_profile_environment``). Both sets coexist. ``env_overrides`` is
+    applied last so a test can deliberately override or remove any value.
+    """
+    env = {
+        "HOME": _to_bash_path(str(home)),
+        "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
+        "PATH": env_path,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        **_git_config_environment(),
+        **_native_profile_environment(),
+    }
+    if bundle_dir is not None:
+        env["AUDITOR_BUNDLE_DIR"] = _to_bash_path(str(bundle_dir))
+    if auditor_python is not None:
+        env["AUDITOR_PYTHON"] = _to_bash_path(auditor_python)
+    for key, value in (env_overrides or {}).items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = _to_bash_path(value)
+    return env
+
+
 def _run_bootstrap(
     script: str,
     home: Path,
@@ -302,23 +359,13 @@ def _run_bootstrap(
         preludes.append(prelude)
     if preludes:
         script = "\n".join(preludes) + "\n" + script
-    env = {
-        "HOME": _to_bash_path(str(home)),
-        "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
-        "PATH": env_path,
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        **_git_config_environment(),
-    }
-    if bundle_dir is not None:
-        env["AUDITOR_BUNDLE_DIR"] = _to_bash_path(str(bundle_dir))
-    if auditor_python is not None:
-        env["AUDITOR_PYTHON"] = _to_bash_path(auditor_python)
-    for key, value in (env_overrides or {}).items():
-        if value is None:
-            env.pop(key, None)
-        else:
-            env[key] = _to_bash_path(value)
+    env = _bootstrap_environment(
+        home,
+        env_path,
+        bundle_dir=bundle_dir,
+        auditor_python=auditor_python,
+        env_overrides=env_overrides,
+    )
     script_path: Path | None = None
     try:
         script_path = _write_bootstrap_script(script, home)
@@ -2119,3 +2166,42 @@ def test_bootstrap_clones_when_its_staging_path_exceeds_the_windows_limit(
             "GIT_CONFIG_KEY_0": "core.longpaths",
             "GIT_CONFIG_VALUE_0": "true",
         }
+
+
+def test_bootstrap_environment_resolves_a_native_home(tmp_path: Path) -> None:
+    """The restricted environment must keep native ``Path.home()`` working.
+
+    ``_run_bootstrap`` deliberately replaces ``HOME`` for Git Bash, but the
+    embedded sanitizer runs under native Python. On Windows ``Path.home()``
+    ignores ``HOME`` and reads ``USERPROFILE`` (or ``HOMEDRIVE`` + ``HOMEPATH``);
+    when those were absent, the sanitizer failed closed and the bootstrap
+    printed no ``[redacted]`` detail. This runs the exact environment through
+    native Python.
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    env = _bootstrap_environment(home, os.environ.get("PATH", ""))
+
+    completed = subprocess.run(
+        [sys.executable, "-c", "from pathlib import Path; print(Path.home())"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        shell=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    resolved = completed.stdout.strip()
+    assert resolved, "Path.home() produced no value"
+    assert Path(resolved).is_absolute(), resolved
+    # The synthetic Git Bash cache variables are still what the bootstrap sees.
+    assert env["HOME"] == _to_bash_path(str(home))
+    assert env["XDG_CACHE_HOME"] == _to_bash_path(str(home / ".cache"))
+    if os.name == "nt":
+        assert re.match(r"^[A-Za-z]:[\\/]", resolved), resolved
+        profile = os.environ.get("USERPROFILE")
+        assert profile, "the parent process has no USERPROFILE to preserve"
+        assert Path(resolved).resolve() == Path(profile).resolve()
+    else:
+        assert Path(resolved).resolve() == home.resolve()

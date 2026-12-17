@@ -288,11 +288,19 @@ not be reported as complete, until every item is true.
   799 missed), Ruff/Mypy/security invariants clean. A new Windows CI run is required; Linux
   is not Windows evidence. Record: `docs/phases/V1_1_POST_CI_REMEDIATION_3.md`.
 - V1.1 post-CI remediation 4 2026-12-15: run `49514199972` at `98f9b9d`; six Windows-only
-  `test_skill_bootstrap.py` failures. Rule for future tests: on Windows `bash` is Git for
-  Windows' launcher, which prepends its own directories to PATH and normalizes HOME, so a
-  test that depends on the effective PATH or HOME must set it from inside Bash
-  (`effective_path=` / `prelude=`), and a test that relies on a fake `git` must assert that
-  it ran. Test-only; Windows CI pending. Record: `docs/phases/V1_1_POST_CI_REMEDIATION_4.md`.
+  `test_skill_bootstrap.py` failures, resolved by run `50001339083` at `c012e82`. Rule for
+  future tests: on Windows `bash` is Git for Windows' launcher, which prepends its own
+  directories to PATH and normalizes HOME, so a test that depends on the effective PATH or
+  HOME must set it from inside Bash (`effective_path=` / `prelude=`), and a test that relies
+  on a fake `git` must assert that it ran. Test-only. Record:
+  `docs/phases/V1_1_POST_CI_REMEDIATION_4.md`.
+- V1.1 post-CI remediation 4 Windows follow-up 2026-12-17: run `50001339083` at `c012e82`
+  left one Windows failure, `test_bootstrap_never_prints_raw_git_output`, because the
+  restricted test environment omitted `USERPROFILE`/`HOMEDRIVE`/`HOMEPATH`; native Windows
+  Python's `Path.home()` raised inside the embedded sanitizer, which failed closed and
+  emitted no `[redacted]` detail. The harness now preserves those native values while
+  keeping the synthetic `HOME`, with a regression test. Test-only; Windows CI pending.
+  Record: `docs/phases/V1_1_POST_CI_REMEDIATION_4.md` §11–§12.
 - Python baseline: 3.11+ (ADR-0001).
 
 ## Verification

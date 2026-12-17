@@ -3,18 +3,27 @@
 > Durable V1.1 Phase 4 handoff and session memory: [SESSION_MEMORY.md](SESSION_MEMORY.md).
 
 - **Snapshot date:** 2026-12-17
-- **Current phase:** V1.1 post-CI remediation 4 is implemented and **uncommitted** on top of
-  `98f9b9d` (remediation 3); V1.1 post-CI remediation 2 is committed as `f16d2d2` on top of
-  `048d487`;
-  ADR-0027 Amendment 1 accepted (Option B) and implemented; V1.1 Phase 4 complete; V1
-  feature-complete and release-prepared at `1.0.0`.
-- **Post-CI remediation 4 (uncommitted):** run `49514199972` at `98f9b9d` failed all three
-  Windows jobs with the same six `test_skill_bootstrap.py` failures (840 passed, 11 skipped).
-  Git Bash's `bin\bash.exe` is a launcher that prepends Git's directories to PATH and
-  normalizes HOME, so the harness now sets PATH/HOME from inside Bash (`effective_path`,
+- **Current phase:** V1.1 post-CI remediation 4 Windows follow-up is implemented and
+  **uncommitted** on top of `c012e82` (remediation 4, committed); remediation 3 is committed
+  as `98f9b9d` and remediation 2 as `f16d2d2` on top of `048d487`; ADR-0027 Amendment 1
+  accepted (Option B) and implemented; V1.1 Phase 4 complete; V1 feature-complete and
+  release-prepared at `1.0.0`.
+- **Remediation 4 Windows follow-up (uncommitted):** run `50001339083` at `c012e82` resolved
+  the six failures from run `49514199972` but left
+  `test_bootstrap_never_prints_raw_git_output` failing on all three Windows jobs (`846
+  passed, 14 skipped, 1 failed`; Ubuntu `822 passed, 39 skipped`). The restricted harness
+  environment omitted `USERPROFILE`/`HOMEDRIVE`/`HOMEPATH`, so the embedded sanitizer's
+  `Path.home()` raised and the `[redacted]` detail was empty. The harness now preserves those
+  native values while keeping the synthetic `HOME`, with a regression test. Test-only.
+  Local: `818 passed, 44 skipped`. Record:
+  [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md) §11–§12.
+- **Post-CI remediation 4 (committed as `c012e82`):** run `49514199972` at `98f9b9d` failed
+  all three Windows jobs with the same six `test_skill_bootstrap.py` failures (840 passed, 11
+  skipped). Git Bash's `bin\bash.exe` is a launcher that prepends Git's directories to PATH
+  and normalizes HOME, so the harness sets PATH/HOME from inside Bash (`effective_path`,
   prelude), proves the fake `git` ran via a marker, and enables `core.longpaths` for the
-  bootstrap subprocesses. Test-only. Local: `815 passed, 46 skipped` as root
-  (`817 passed, 44 skipped` as non-root). Record:
+  bootstrap subprocesses. Test-only. Local: `815 passed, 46 skipped` as root (`817 passed, 44
+  skipped` as non-root). Record:
   [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md).
 - **Post-CI remediation 3 (committed as `98f9b9d`):** run `49286276576` at `08928de` failed all three
   Windows jobs. The bootstrap script is now created under the native `home` directory, the
@@ -56,11 +65,11 @@
   [phases/V1_1_FINALIZATION_REPORT.md](phases/V1_1_FINALIZATION_REPORT.md).
 - **Repository:** local checkout (absolute path intentionally omitted)
 - **Branch:** `fix/v1.1-post-review-remediation`
-- **Commit:** `e5221da` (docs follow-up) after `98f9b9d` (post-CI remediation 3), `08928de`
-  (status/handoff record), `f16d2d2` (post-CI remediation 2), `048d487` (Windows ACL
-  inheritance), and `ab153cf` (trust validation); `origin/fix/v1.1-post-review-remediation`
-  is at `98f9b9d`. The docs follow-up is local and unpushed, and the post-CI remediation 4
-  changes are uncommitted on top of it. Nothing was tagged or published.
+- **Commit:** `c012e82` (post-CI remediation 4) after `e5221da` (docs follow-up), `98f9b9d`
+  (post-CI remediation 3), `08928de` (status/handoff record), `f16d2d2` (post-CI
+  remediation 2), `048d487` (Windows ACL inheritance), and `ab153cf` (trust validation);
+  `origin/fix/v1.1-post-review-remediation` is at `c012e82`. The remediation 4 Windows
+  follow-up changes are uncommitted on top of it. Nothing was tagged or published.
 - **Do not amend or rewrite these local commits without owner approval.**
 
 ## One-paragraph state
@@ -541,10 +550,11 @@ cd "<repository root>"
 .venv/bin/python scripts/check_security_invariants.py
 ```
 
-Next action: V1.1 post-CI remediation 4 is implemented and uncommitted on top of `98f9b9d`.
-Review, commit, push, and obtain a fresh Windows CI run on Python 3.11–3.13; require all six
-quality matrix jobs to pass, including the dedicated Windows-native trust step. Native
-Windows validation is pending; Linux is not Windows evidence, and V1.1 remains NOT READY.
+Next action: the V1.1 post-CI remediation 4 Windows follow-up is implemented and uncommitted
+on top of `c012e82`. Review, commit, push, and obtain a fresh Windows CI run on Python
+3.11–3.13; require all six quality matrix jobs to pass, including the dedicated Windows-native
+trust step. Native Windows validation is pending; Linux is not Windows evidence, and V1.1
+remains NOT READY.
 Further work is V1.2 feature work and needs a new phase decision with its own ADR, rule IDs,
 fixtures, and Windows evidence. Do not implement runtime execution without an explicit
 go/no-go decision and a superseding ADR to ADR-0009. Keep [[SKILL]], [[CLI]], [[LIMITATIONS]],

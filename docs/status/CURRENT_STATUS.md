@@ -1,8 +1,10 @@
 # Current Status
 
-- **Verified:** 2026-12-17 (post-CI remediation 4 integration: Git Bash launcher PATH/HOME
-  handling, fake-`git` execution proof, and long-path staging clone; Linux verified, Windows
-  CI re-run pending) and 2026-12-15 (post-CI remediation 3: bootstrap script placement, native
+- **Verified:** 2026-12-17 (post-CI remediation 4 Windows follow-up: native Windows profile
+  variables for the embedded sanitizer in the restricted test environment; Linux verified,
+  Windows CI re-run pending) and 2026-12-17 (post-CI remediation 4 integration: Git Bash
+  launcher PATH/HOME handling, fake-`git` execution proof, and long-path staging clone;
+  Linux verified, Windows CI re-run pending) and 2026-12-15 (post-CI remediation 3: bootstrap script placement, native
   sentinel reconstruction, host-independent ACL-backend test, and clone-origin normalization;
   Windows CI re-run pending) and 2026-12-14 (post-CI remediation 2: Git Bash path harness and
   contextual `OWNER RIGHTS`; Windows CI re-run pending) and 2026-12-13 (ACL inheritance
@@ -15,9 +17,10 @@
   the branch now carries local commits `ab153cf` (post-review remediation and trust
   validation), `048d487` (ACL inheritance), `f16d2d2` (post-CI remediation 2), `08928de`
   (status/handoff record), and `98f9b9d` (post-CI remediation 3; the PR #1 head tested by run
-  `49514199972`), plus a follow-up docs commit recording the status/handoff sync. The branch
-  exists on `origin` at `98f9b9d`; the docs commit and the post-CI remediation 4 changes are
-  local. Nothing has been tagged or published from these commits.
+  `49514199972`), `e5221da` (status/handoff sync), and `c012e82` (post-CI remediation 4
+  harness; the branch head tested by run `50001339083`), plus uncommitted follow-up changes.
+  The branch exists on `origin` at `c012e82`; only the follow-up changes are local. Nothing
+  has been tagged or published from these commits.
 - **Phase:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1). V1 is feature-complete and
   release-prepared as `1.0.0`. The annotated `v1.0.0` tag exists at
   `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (created 2026-12-05, mirrored on `origin`, with
@@ -35,10 +38,38 @@
 > This page records what was verified in the repository, not what is planned. Planned work
 > lives in [[NEXT_STEPS]] and [[phases/V1_1_ROADMAP]].
 
+## Windows CI follow-up to remediation 4 (2026-12-17)
+
+- **Status:** implemented and **uncommitted**; a fresh Windows CI run is **pending**. V1.1
+  stays `NOT READY`.
+- **Trigger:** run `50001339083` (check suite `135145157543`) at
+  `c012e8259110e7a00cb9ca3c00da3f3ea86d12f9`. Ubuntu 3.11–3.13 (`822 passed, 39 skipped`),
+  `security gates`, and `clean-install package` passed. All three Windows jobs reported
+  `846 passed, 14 skipped, 1 failed`; the six failures from `49514199972` are resolved.
+- **Remaining failure:** `test_bootstrap_never_prints_raw_git_output` on Python 3.11–3.13.
+  The fake `git` marker proves the shim reached `fetch`, the return code was `13`, and the
+  error class was `DNS`; only the `[redacted]` assertion failed.
+- **Cause:** the restricted harness environment replaced `HOME` but omitted `USERPROFILE`,
+  `HOMEDRIVE`, and `HOMEPATH`. Native Windows Python's `Path.home()` ignores `HOME`, so the
+  embedded sanitizer raised `RuntimeError`, failed closed, and produced no detail.
+- **Correction (test-only):** `_bootstrap_environment()` preserves the native profile
+  variables on Windows in native form while keeping the synthetic `HOME`/`XDG_CACHE_HOME`
+  for Git Bash; `env_overrides` still applies last. New regression
+  `test_bootstrap_environment_resolves_a_native_home`; the existing sanitizer and DNS tests
+  are unchanged.
+- **Local verification:** `818 passed, 44 skipped` (39 Windows-native + 5 PowerShell);
+  focused bootstrap module `59 passed, 5 skipped`; Ruff check/format clean (218 files); Mypy
+  clean (71 source files); security invariants OK; `doctor 1.0.0`; `git diff --check` clean.
+- **Outstanding:** commit, push, and a fresh Windows run. All six quality jobs must pass,
+  including the Windows-native trust step; Linux is not Windows evidence. Record:
+  [[phases/V1_1_POST_CI_REMEDIATION_4]] §11–§12.
+
 ## Post-CI remediation 4 (2026-12-15)
 
-- **Status:** implemented and **uncommitted**; the new Windows CI run is **pending**. The V1.1
-  verdict stays `NOT READY`.
+- **Status:** committed as `c012e82`; the six failures recorded here were resolved by run
+  `50001339083`, which left one sanitizer-detail failure now fixed in the uncommitted
+  follow-up (see above). A fresh Windows run is pending and the V1.1 verdict stays
+  `NOT READY`.
 - **Trigger:** GitHub Actions run `49514199972` (check suite `133844398739`, event
   `pull_request`) at commit `98f9b9d00869eb85bce7a0adff15ff1311e675c7`, the tested PR head.
   Ubuntu 3.11–3.13, `security gates`, and `clean-install package` passed. All three Windows

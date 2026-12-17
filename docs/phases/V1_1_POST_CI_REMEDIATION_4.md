@@ -6,9 +6,14 @@
   `98f9b9d00869eb85bce7a0adff15ff1311e675c7`, which is the PR #1 head and the commit
   that was tested.
 - **Branch:** `fix/v1.1-post-review-remediation`.
-- **State:** all changes are uncommitted; nothing was committed, amended, pushed, merged,
-  tagged, published, bundled, or re-pinned.
+- **State:** remediation 4 is committed as `c012e8259110e7a00cb9ca3c00da3f3ea86d12f9`;
+  the 2026-12-17 follow-up changes are uncommitted. Nothing was amended, tagged, published,
+  bundled, or re-pinned.
 - **Verdict:** `TEST-HARNESS CORRECTIONS COMPLETE — LINUX TESTS PASS, WINDOWS CI PENDING`
+- **Windows CI follow-up (2026-12-17):** run
+  [`50001339083`](https://github.com/Will22102s/Python-desktop-release-auditor/actions/runs/50001339083)
+  (check suite `135145157543`) at `c012e8259110e7a00cb9ca3c00da3f3ea86d12f9` resolved the
+  six failures in section 2 and left one test-harness failure, recorded in section 11.
 
 ## 1. Evidence
 
@@ -219,3 +224,67 @@ corrections; production code, `SKILL.md`, and the published bootstrap were not c
   Windows, that `core.longpaths=true` is configured for the harness subprocess. The
   original failure cause remains an unresolved hypothesis until native Windows CI confirms
   it (sections 2.2 and 6).
+
+## 11. Windows CI follow-up (2026-12-17)
+
+- **Trigger:** GitHub Actions run
+  [`50001339083`](https://github.com/Will22102s/Python-desktop-release-auditor/actions/runs/50001339083)
+  (check suite `135145157543`, event `pull_request`) on commit
+  `c012e8259110e7a00cb9ca3c00da3f3ea86d12f9`, the pushed branch head.
+- **Result:** Ubuntu 3.11–3.13 (`822 passed, 39 skipped`), `security gates`, and
+  `clean-install package` passed. All three Windows quality jobs reported `846 passed,
+  14 skipped, 1 failed`. The six failures from run `49514199972` are resolved.
+- **Remaining failure:** `tests/integration/test_skill_bootstrap.py::test_bootstrap_never_prints_raw_git_output`
+  failed identically on Python 3.11, 3.12, and 3.13. The fake `git` marker proves the shim
+  ran and reached `fetch`; the bootstrap returned `13` and classified the error as
+  `class=DNS`; only the `[redacted]` assertion failed.
+- **Root cause:** the restricted harness environment sets the synthetic `HOME` and
+  `XDG_CACHE_HOME` for Git Bash but omitted `USERPROFILE`, `HOMEDRIVE`, and `HOMEPATH`.
+  Native Windows Python's `Path.home()` ignores `HOME` and resolves `USERPROFILE` (or
+  `HOMEDRIVE` + `HOMEPATH`). The embedded sanitizer's `home = str(Path.home())` therefore
+  raised `RuntimeError`; the sanitizer failed closed, `sanitize_git_error()` returned empty,
+  and the bootstrap printed the generic `class=DNS` line without `git said: …`. The test
+  expects the sanitized `[redacted]` detail.
+- **Correction (test-only):** `_bootstrap_environment()` now owns the subprocess environment.
+  `_native_profile_environment()` preserves `USERPROFILE`, `HOMEDRIVE`, and `HOMEPATH` from
+  the parent on Windows in native form; the synthetic `HOME`/`XDG_CACHE_HOME` are unchanged.
+  `env_overrides` is still applied last.
+- **Regression:** `test_bootstrap_environment_resolves_a_native_home` runs the exact
+  `_bootstrap_environment()` result through native `sys.executable` and asserts
+  `Path.home()` resolves. On Windows it asserts a native drive path and equality with
+  `USERPROFILE`; everywhere it asserts the synthetic `HOME`/`XDG_CACHE_HOME` survive.
+  `test_bootstrap_never_prints_raw_git_output` is unchanged.
+- **Scope:** no `SKILL.md`, `scripts/sanitize_git_error.py`, `src/`, bundle, pin, schema,
+  catalog, policy, exit code, package version, CI matrix, tag, or SignTool change. SignTool
+  remains disabled and `PUBLISHER_IDENTITY_VERIFIED` remains false.
+- **Access note:** the GitHub integration available for this follow-up exposes repository,
+  commit, and pull-request tools but no Actions log endpoint; the public run page confirms
+  the failed Windows jobs, and the exact per-test evidence above comes from the owner's run
+  record. The decoded job logs were not retrieved by this session.
+
+## 12. Follow-up verification (2026-12-17)
+
+Linux, non-root user (`uid 1000`); native Windows was **not** executed.
+
+| Command | Result |
+|---|---|
+| `pytest tests/integration/test_skill_bootstrap.py -q` | 59 passed, 5 skipped (was 58 passed, 5 skipped) |
+| `pytest -q` | 818 passed, 44 skipped (39 Windows-native + 5 PowerShell) |
+| `ruff check .` | passed |
+| `ruff format --check .` | 218 files already formatted |
+| `mypy src` | no issues in 71 source files |
+| `python scripts/check_security_invariants.py` | OK (71 source files) |
+| `doctor --version` | `doctor 1.0.0` |
+| `git diff --check` | clean |
+
+The focused related tests (sanitizer redaction/fail-closed, raw-Git-output suppression,
+offline DNS failure, relative HOME, custom XDG cache, deep-path clone, and the new
+environment test) passed: 8 passed. The 44 skips are 39 Windows-native tests and 5
+PowerShell tests (`pwsh` is absent). Linux is not Windows evidence; V1.1 remains
+`NOT READY` until a fresh workflow run passes all six quality jobs and the Windows-native
+steps execute successfully.
+
+Graphify: `graphify update .` exited `0` and produced **2904 nodes, 8689 edges, and 215
+communities**; follow-up queries resolved `_native_profile_environment`,
+`_bootstrap_environment`, and `test_bootstrap_environment_resolves_a_native_home`.
+`graphify-out/` remains gitignored and separate from the documentation.

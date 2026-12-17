@@ -19,6 +19,13 @@
 | V1.1 Phase 2 — Provisioning hardening | ✅ Complete (2026-12-10) | [[V1_1_ROADMAP]] |
 | V1.1 Phase 3 — Coverage-aware artifact inspection | ✅ Complete (2026-12-11) | [[V1_1_ROADMAP]] |
 | V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) | [[V1_1_ROADMAP]] |
+| V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12; Increment 1 complete, Increment 2 blocked) | [[V1_1_SIGNTOOL_TRUST_IMPLEMENTATION]] |
+| V1.1 Windows trust validation | 🟡 Partially validated (2026-12-12; native Windows suite prepared, not executed) | [[V1_1_WINDOWS_TRUST_VALIDATION]] |
+| V1.1 Windows CI failure remediation | 🟡 Harness fixed (2026-12-13; commit `f16d2d2`); ACL policy superseded by Amendment 1 | [[V1_1_WINDOWS_CI_FAILURE_REMEDIATION]] |
+| V1.1 ACL inheritance remediation | ✅ Implemented (2026-12-13; commit `048d487`); Windows CI pending | [[V1_1_ACL_INHERITANCE_REMEDIATION]] |
+| V1.1 post-CI remediation 2 | ✅ Implemented (2026-12-14; commit `f16d2d2`); Windows CI pending | [[V1_1_POST_CI_REMEDIATION_2]] |
+| V1.1 post-CI remediation 3 | ✅ Committed (2026-12-15; `98f9b9d`); Windows CI pending | [[V1_1_POST_CI_REMEDIATION_3]] |
+| V1.1 post-CI remediation 4 | ✅ Committed (2026-12-15; `c012e82`); Windows follow-up uncommitted (2026-12-17); Windows CI pending | [[V1_1_POST_CI_REMEDIATION_4]] |
 | V1.1 finalization assessment | ❌ Not ready (2026-12-12) | [[V1_1_FINALIZATION_REPORT]] |
 
 ## Conventions

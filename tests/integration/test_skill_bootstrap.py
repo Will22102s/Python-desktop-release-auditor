@@ -15,9 +15,11 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +66,78 @@ def _bootstrap_script() -> str:
 
 def _powershell_bootstrap() -> str:
     return _section("### Windows (PowerShell)", "powershell")
+
+
+def _write_shell_script(path: Path, text: str) -> None:
+    """Write a POSIX shell script with LF endings on every host.
+
+    ``Path.write_text`` translates ``\\n`` to CRLF on Windows; a CRLF POSIX
+    script can fail in Git Bash with ``$'\\r': command not found``.
+    """
+    path.write_bytes(text.encode("utf-8"))
+    path.chmod(0o755)
+
+
+_WINDOWS_ABSOLUTE_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+
+
+def _to_bash_path(value: str) -> str:
+    """Return the Git Bash view of one path.
+
+    Git Bash treats a native ``C:\\...`` value as relative in the bootstrap's
+    ``/*`` checks, so an absolute Windows path is converted with ``cygpath``.
+    Relative values are deliberately preserved: the bootstrap's negative tests
+    depend on receiving them unchanged.
+    """
+    if os.name != "nt" or not _WINDOWS_ABSOLUTE_PATH.match(value):
+        return value
+    completed = subprocess.run(
+        [BASH, "-c", 'PATH="/usr/bin:$PATH" cygpath -u "$1"', "auditor-cygpath", value],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    converted = completed.stdout.strip()
+    if completed.returncode != 0 or not converted.startswith("/"):
+        raise AssertionError(
+            f"cygpath -u failed for {value!r}: rc={completed.returncode} "
+            f"stdout={completed.stdout!r} stderr={completed.stderr!r}"
+        )
+    return converted
+
+
+def _to_bash_path_list(value: str) -> str:
+    """Convert a Windows PATH list without ever splitting it on ``:``."""
+    if os.name != "nt" or not value:
+        return value
+    return ":".join(_to_bash_path(part) if part else "" for part in value.split(os.pathsep))
+
+
+def _from_bash_path(value: str) -> str:
+    """Return one canonical native form of a Git-reported path.
+
+    ``git remote get-url`` reports the value that was passed to ``git clone``,
+    which may be a native ``C:\\...`` path, while ``_to_bash_path`` renders the
+    same path as ``/c/...``. ``cygpath -w`` accepts either spelling and returns
+    the native form, so path comparisons do not depend on which one Git kept.
+    """
+    if os.name != "nt" or not value:
+        return value
+    completed = subprocess.run(
+        [BASH, "-c", 'PATH="/usr/bin:$PATH" cygpath -w "$1"', "auditor-cygpath", value],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    converted = completed.stdout.strip()
+    if completed.returncode != 0 or not converted:
+        raise AssertionError(
+            f"cygpath -w failed for {value!r}: rc={completed.returncode} "
+            f"stdout={completed.stdout!r} stderr={completed.stderr!r}"
+        )
+    return converted
 
 
 def _heredoc(block: str, marker: str) -> str:
@@ -114,6 +188,136 @@ def _remote_sha(remote: Path) -> str:
     return _git(remote, "rev-parse", "HEAD").strip()
 
 
+def _python_shim(directory: Path) -> None:
+    """Create ``python3``/``python`` shell wrappers that exec the test interpreter.
+
+    A bare symlink named ``python3`` is not reliably executable from Git Bash on
+    Windows, so the bootstrap tests use a small POSIX wrapper instead.
+    """
+    interpreter = _to_bash_path(sys.executable)
+    for name in ("python3", "python"):
+        shim = directory / name
+        _write_shell_script(shim, f'#!/bin/sh\nexec "{interpreter}" "$@"\n')
+
+
+def _write_bootstrap_script(script: str, home: Path) -> Path:
+    """Create the temporary bootstrap script inside the native ``home`` directory.
+
+    ``tempfile.mkstemp()`` without ``dir`` follows ``TMP``/``TEMP``. When the tests run
+    under Git Bash those variables can hold POSIX paths such as ``/tmp``; Windows resolves
+    that root-relative to the current drive, while Bash resolves it to the MSYS mount, so
+    Bash cannot find the file. Creating the script under the already-native home directory
+    and converting the resolved native path keeps the argument and the file identical.
+    """
+    home.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(prefix="auditor-bootstrap-", suffix=".sh", dir=home)
+    try:
+        os.close(handle)
+        script_path = Path(name).resolve()
+        # Write bytes so Windows text-mode newline translation cannot turn the
+        # POSIX script into CRLF.
+        script_path.write_bytes(script.encode("utf-8"))
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+    return script_path
+
+
+# Git Bash launcher behaviour (test harness only).
+#
+# On Windows ``bash`` resolves to Git for Windows' ``bin/bash.exe``. That file is not
+# Bash: it is the Git wrapper (``git-wrapper.c``), which runs in the child after Python
+# has built its environment. Its ``setup_environment()`` rewrites PATH to
+# ``<root>/<msystem>/bin;<root>/usr/bin;<HOME>/bin;<original PATH>`` (``ucrt64`` from Git for
+# Windows 2.56, ``mingw64`` before), so Git's own ``git.exe`` always precedes whatever
+# directory a test supplied, and it fills HOME in only
+# when HOME is unset. The MSYS Bash that follows then normalizes HOME itself. A value put in
+# the Python-side environment is therefore not necessarily what the bootstrap sees. Tests
+# that depend on the *effective* PATH or HOME set them from inside Bash, after startup.
+_BASH_IS_LAUNCHER = os.name == "nt"
+# MSYS tool directory (coreutils, never ``git``) kept reachable once PATH is replaced.
+_MSYS_TOOL_DIR = "/usr/bin" if os.name == "nt" else ""
+# Windows MAX_PATH is 260 including the terminating NUL, so 259 characters is the longest
+# usable path unless the process opts in to long paths.
+_WINDOWS_MAX_PATH_CHARS = 259
+
+
+def _git_config_environment() -> dict[str, str]:
+    """Return the Git settings shared by every harness subprocess.
+
+    ``GIT_CONFIG_NOSYSTEM`` removes the system configuration, which makes Git for Windows
+    fall back to its compiled default of ``core.longpaths=false``. The bootstrap stages a
+    clone in ``.tmp-<40-hex-sha>.XXXXXX`` and Git writes loose objects below it, so on the
+    deep pytest temporary directory of a hosted Windows runner the longest object path
+    sits at the 259-character limit. Opting in keeps these tests independent of how deep
+    the temporary directory is. POSIX hosts have no such limit and need no setting.
+    """
+    if os.name != "nt":
+        return {}
+    return {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.longpaths",
+        "GIT_CONFIG_VALUE_0": "true",
+    }
+
+
+def _native_profile_environment() -> dict[str, str]:
+    """Return the native Windows profile variables needed by native Python.
+
+    The bootstrap environment deliberately replaces ``HOME`` for Git Bash, but
+    ``Path.home()`` in native Windows Python ignores ``HOME`` and resolves
+    ``USERPROFILE``, or ``HOMEDRIVE`` plus ``HOMEPATH``. The embedded sanitizer
+    calls ``Path.home()``; without one of those variables it raises, the
+    sanitizer fails closed, and the bootstrap prints no sanitized detail. The
+    values stay in native form because Windows Python does not understand the
+    Git Bash spelling.
+    """
+    if os.name != "nt":
+        return {}
+    preserved: dict[str, str] = {}
+    for key in ("USERPROFILE", "HOMEDRIVE", "HOMEPATH"):
+        value = os.environ.get(key)
+        if value:
+            preserved[key] = value
+    return preserved
+
+
+def _bootstrap_environment(
+    home: Path,
+    env_path: str,
+    *,
+    bundle_dir: Path | None = None,
+    auditor_python: str | None = None,
+    env_overrides: dict[str, str | None] | None = None,
+) -> dict[str, str]:
+    """Build the restricted environment for one bootstrap subprocess.
+
+    Git Bash needs the synthetic ``HOME``/``XDG_CACHE_HOME``; native Windows
+    Python needs the native profile variables (see
+    ``_native_profile_environment``). Both sets coexist. ``env_overrides`` is
+    applied last so a test can deliberately override or remove any value.
+    """
+    env = {
+        "HOME": _to_bash_path(str(home)),
+        "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
+        "PATH": env_path,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        **_git_config_environment(),
+        **_native_profile_environment(),
+    }
+    if bundle_dir is not None:
+        env["AUDITOR_BUNDLE_DIR"] = _to_bash_path(str(bundle_dir))
+    if auditor_python is not None:
+        env["AUDITOR_PYTHON"] = _to_bash_path(auditor_python)
+    for key, value in (env_overrides or {}).items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = _to_bash_path(value)
+    return env
+
+
 def _run_bootstrap(
     script: str,
     home: Path,
@@ -121,39 +325,62 @@ def _run_bootstrap(
     repo_url: str | None = None,
     revision: str | None = None,
     path: str | None = None,
+    effective_path: str | None = None,
     bundle_dir: Path | None = None,
     auditor_python: str | None = None,
     env_overrides: dict[str, str | None] | None = None,
     cwd: Path | None = None,
+    prelude: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    """Run the Bash bootstrap.
+
+    ``path`` is passed through the process environment. ``effective_path`` also sets PATH
+    from inside Bash after the launcher has run (see ``_BASH_IS_LAUNCHER``) so the test's
+    directories really are searched first; use it when a test must control which ``git``
+    is found. The two are mutually exclusive.
+    """
+    if path is not None and effective_path is not None:
+        raise ValueError("pass either path or effective_path, not both")
     if repo_url is not None:
         script = script.replace(FIXED_URL, repo_url)
     if revision is not None:
         script = script.replace(PIN, revision)
-    env = {
-        "HOME": str(home),
-        "XDG_CACHE_HOME": str(home / ".cache"),
-        "PATH": path if path is not None else os.environ.get("PATH", ""),
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_CONFIG_NOSYSTEM": "1",
-    }
-    if bundle_dir is not None:
-        env["AUDITOR_BUNDLE_DIR"] = str(bundle_dir)
-    if auditor_python is not None:
-        env["AUDITOR_PYTHON"] = auditor_python
-    for key, value in (env_overrides or {}).items():
-        if value is None:
-            env.pop(key, None)
-        else:
-            env[key] = value
-    return subprocess.run(
-        [BASH, "-c", script],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=None if cwd is None else str(cwd),
+    requested_path = path if path is not None else effective_path
+    env_path = _to_bash_path_list(
+        requested_path if requested_path is not None else os.environ.get("PATH", "")
     )
+    preludes: list[str] = []
+    if effective_path is not None and _BASH_IS_LAUNCHER:
+        entries = [entry for entry in (env_path, _MSYS_TOOL_DIR) if entry]
+        preludes.append("export PATH=" + shlex.quote(":".join(entries)))
+    if prelude is not None:
+        # Test-only: Git Bash synthesizes HOME after launcher startup, so a test
+        # that needs both cache variables genuinely absent unsets them here.
+        preludes.append(prelude)
+    if preludes:
+        script = "\n".join(preludes) + "\n" + script
+    env = _bootstrap_environment(
+        home,
+        env_path,
+        bundle_dir=bundle_dir,
+        auditor_python=auditor_python,
+        env_overrides=env_overrides,
+    )
+    script_path: Path | None = None
+    try:
+        script_path = _write_bootstrap_script(script, home)
+        return subprocess.run(
+            [BASH, _to_bash_path(str(script_path))],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=None if cwd is None else str(cwd),
+            shell=False,
+        )
+    finally:
+        if script_path is not None:
+            script_path.unlink(missing_ok=True)
 
 
 def _auditor_home(home: Path) -> Path:
@@ -168,18 +395,49 @@ def _runner(home: Path) -> Path:
     return _auditor_home(home) / "run-doctor"
 
 
+def _recorded_sentinel_path(repos: Path, recorded: str) -> Path:
+    """Return the native sentinel directory recorded by the Bash wrapper.
+
+    Git Bash reports POSIX paths such as ``/c/...``; passing that string to ``Path``
+    on Windows resolves it relative to the current drive. The wrapper records only the
+    final component, which is validated and joined to the known native ``repos``
+    directory instead of being reinterpreted as a host path.
+    """
+    name = recorded.strip()
+    assert name, "the sentinel record is empty"
+    assert name not in {".", ".."}, f"unexpected sentinel name: {name!r}"
+    assert "/" not in name and "\\" not in name, f"unexpected sentinel path: {name!r}"
+    # A drive-relative name such as ``C:foo`` would replace the drive when joined
+    # on Windows, so it must be rejected even though it has no separator.
+    assert not re.match(r"^[A-Za-z]:", name), f"unexpected sentinel path: {name!r}"
+    return repos / name
+
+
+def _shell_command(script: Path) -> list[str]:
+    """Invoke a POSIX shell script on the current host.
+
+    Git Bash on Windows cannot execute a POSIX script directly (WinError 193),
+    so Windows goes through the discovered Bash. POSIX keeps direct execution.
+    """
+    if os.name == "nt":
+        return [BASH, _to_bash_path(script.as_posix())]
+    return [str(script)]
+
+
 def _run_runner(home: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     env = {
-        "HOME": str(home),
-        "XDG_CACHE_HOME": str(home / ".cache"),
-        "PATH": os.environ.get("PATH", ""),
+        "HOME": _to_bash_path(str(home)),
+        "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
+        "PATH": _to_bash_path_list(os.environ.get("PATH", "")),
+        **_git_config_environment(),
     }
     return subprocess.run(
-        [str(_runner(home)), *arguments],
+        [*_shell_command(_runner(home)), *arguments],
         env=env,
         capture_output=True,
         text=True,
         timeout=120,
+        shell=False,
     )
 
 
@@ -275,11 +533,23 @@ def _make_real_bundle(tmp_path: Path) -> Path:
 
 
 def _git_shim(path: Path, marker: Path) -> None:
-    path.write_text(f'#!/bin/sh\necho called >> "{marker}"\nexit 1\n', encoding="utf-8")
-    path.chmod(0o755)
+    _write_shell_script(
+        path,
+        f'#!/bin/sh\necho called >> "{_to_bash_path(str(marker))}"\nexit 1\n',
+    )
 
 
-def _network_git_shim(path: Path, *, credential: bool = True) -> None:
+def _network_git_shim(path: Path, *, credential: bool = True, marker: Path | None = None) -> None:
+    """Write a fake ``git`` that simulates a DNS failure on ``fetch``.
+
+    When ``marker`` is given the shim appends the sub-command it handled to that file, so
+    a test can prove the shim (and not some other ``git`` earlier on PATH) really ran
+    without exposing any raw Git output.
+    """
+
+    def record(name: str) -> str:
+        return "" if marker is None else f'echo {name} >> "{_to_bash_path(str(marker))}"; '
+
     if credential:
         message = (
             "fatal: unable to access 'https://alice:supersecret@example.com/repo.git/': "
@@ -288,23 +558,23 @@ def _network_git_shim(path: Path, *, credential: bool = True) -> None:
         )
     else:
         message = "fatal: unable to access 'https://example.com/repo.git/': Could not resolve host"
-    path.write_text(
+    _write_shell_script(
+        path,
         "#!/bin/sh\n"
         'case "$*" in\n'
-        '  *" init "*) exit 0 ;;\n'
-        '  *"remote add"*) exit 0 ;;\n'
-        '  *" fetch "*) printf "%s\\n" "' + message + '" >&2; exit 128 ;;\n'
+        '  *" init "*) ' + record("init") + "exit 0 ;;\n"
+        '  *"remote add"*) ' + record("remote-add") + "exit 0 ;;\n"
+        '  *" fetch "*) ' + record("fetch") + 'printf "%s\\n" "' + message + '" >&2; exit 128 ;;\n'
         "esac\n"
         "exit 1\n",
-        encoding="utf-8",
     )
-    path.chmod(0o755)
 
 
 def _fake_python(path: Path, *, fail_sanitizer: bool) -> None:
-    real = sys.executable
+    real = _to_bash_path(sys.executable)
     fail = "exit 1" if fail_sanitizer else "exit 0"
-    path.write_text(
+    _write_shell_script(
+        path,
         "#!/bin/sh\n"
         'if [ "${1:-}" = "-" ]; then\n'
         f"  {fail}\n"
@@ -319,9 +589,7 @@ def _fake_python(path: Path, *, fail_sanitizer: bool) -> None:
         "  esac\n"
         "fi\n"
         f'exec "{real}" "$@"\n',
-        encoding="utf-8",
     )
-    path.chmod(0o755)
 
 
 def _runner_script() -> str:
@@ -448,7 +716,8 @@ def test_bootstrap_clones_the_pinned_revision(tmp_path: Path) -> None:
     repo = _cache_repo(home, sha)
     assert (repo / "scripts" / "doctor.py").is_file()
     assert _git(repo, "rev-parse", "HEAD").strip() == sha
-    assert _git(repo, "remote", "get-url", "origin").strip() == str(remote)
+    origin = _git(repo, "remote", "get-url", "origin").strip()
+    assert _from_bash_path(origin) == _from_bash_path(str(remote))
     assert os.access(_runner(home), os.X_OK)
     version = _run_runner(home, "--version")
     assert version.returncode == 0, version.stderr
@@ -572,7 +841,7 @@ def test_bootstrap_refuses_a_modified_pinned_checkout(tmp_path: Path) -> None:
 def test_bootstrap_reports_missing_git(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "python3").symlink_to(sys.executable)
+    _python_shim(bin_dir)
     home = tmp_path / "home"
     home.mkdir()
 
@@ -580,7 +849,7 @@ def test_bootstrap_reports_missing_git(tmp_path: Path) -> None:
         _bootstrap_script(),
         home,
         repo_url=str(tmp_path / "missing"),
-        path=str(bin_dir),
+        effective_path=str(bin_dir),
     )
 
     assert completed.returncode == 10
@@ -635,6 +904,7 @@ def test_posix_bootstrap_requires_a_cache_location(tmp_path: Path) -> None:
         home,
         env_overrides={"HOME": None, "XDG_CACHE_HOME": None},
         cwd=tmp_path,
+        prelude="unset HOME XDG_CACHE_HOME",
     )
 
     assert completed.returncode == 18
@@ -666,11 +936,14 @@ def test_posix_bootstrap_rejects_a_relative_xdg_cache_home(tmp_path: Path) -> No
 
 
 def test_posix_bootstrap_rejects_a_relative_home(tmp_path: Path) -> None:
+    # HOME is assigned inside Bash: Git Bash resolves a relative HOME against the working
+    # directory before the script runs, so the environment cannot deliver this value.
     completed = _run_bootstrap(
         _bootstrap_script(),
         tmp_path / "home",
-        env_overrides={"HOME": "relative-home", "XDG_CACHE_HOME": None},
+        env_overrides={"XDG_CACHE_HOME": None},
         cwd=tmp_path,
+        prelude="export HOME=relative-home\nunset XDG_CACHE_HOME",
     )
 
     assert completed.returncode == 18
@@ -803,8 +1076,8 @@ def test_posix_bootstrap_rejects_a_cache_inside_a_project_under_home(tmp_path: P
 
 
 @pytest.mark.skipif(
-    hasattr(os, "geteuid") and os.geteuid() == 0,
-    reason="permission checks are unreliable as root",
+    os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="POSIX directory permissions are not enforceable on Windows or as root",
 )
 def test_posix_bootstrap_rejects_an_unwritable_cache_parent(tmp_path: Path) -> None:
     home = tmp_path / "home"
@@ -847,7 +1120,8 @@ def test_posix_bootstrap_reports_an_unsupported_auditor_python(tmp_path: Path) -
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake = bin_dir / "python39"
-    fake.write_text(
+    _write_shell_script(
+        fake,
         "#!/bin/sh\n"
         'if [ "${1:-}" = "-c" ]; then\n'
         '  case "${2:-}" in\n'
@@ -859,9 +1133,7 @@ def test_posix_bootstrap_reports_an_unsupported_auditor_python(tmp_path: Path) -
         "  esac\n"
         "fi\n"
         "exit 1\n",
-        encoding="utf-8",
     )
-    fake.chmod(0o755)
 
     completed = _run_bootstrap(
         _bootstrap_script(),
@@ -892,6 +1164,7 @@ def test_preflight_reports_a_blocked_cache_without_provisioning(tmp_path: Path) 
             "AUDITOR_PREFLIGHT": "1",
         },
         cwd=project,
+        prelude="unset HOME XDG_CACHE_HOME",
     )
 
     assert completed.returncode == 0, completed.stderr
@@ -934,7 +1207,7 @@ def test_preflight_reports_a_valid_bundle_without_using_git_or_writing(
     assert payload["expected_failure_code"] is None
     assert payload["network_required"] is False
     assert payload["bundle"]["valid"] is True
-    assert str(bundle) in payload["bundle"]["path"]
+    assert _to_bash_path(str(bundle)) in payload["bundle"]["path"]
     assert payload["cache"]["checkout_valid"] is False
     assert not marker.exists(), "preflight must not call Git"
     assert not _runner(home).exists()
@@ -994,7 +1267,7 @@ def test_git_error_classification_covers_network_failures(tmp_path: Path) -> Non
         _classification_function() + '\nfor file in "$@"; do classify_git_error "$file"; done\n'
     )
     completed = subprocess.run(
-        [BASH, "-c", snippet, "bash", *map(str, paths)],
+        [BASH, "-c", snippet, "bash", *map(_to_bash_path, map(str, paths))],
         capture_output=True,
         text=True,
         timeout=60,
@@ -1032,17 +1305,19 @@ def test_sanitizer_failure_is_fail_closed(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     shim = bin_dir / "git"
-    _network_git_shim(shim)
+    shim_marker = tmp_path / "shim-called"
+    _network_git_shim(shim, marker=shim_marker)
     wrapper = bin_dir / "python-wrapper"
     _fake_python(wrapper, fail_sanitizer=True)
 
     completed = _run_bootstrap(
         _bootstrap_script(),
         home,
-        path=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        effective_path=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
         auditor_python=str(wrapper),
     )
 
+    assert "fetch" in shim_marker.read_text().split(), "the fake git never reached fetch"
     assert completed.returncode == 13
     assert "class=DNS" in completed.stderr
     assert "git said:" not in completed.stderr
@@ -1058,14 +1333,16 @@ def test_bootstrap_never_prints_raw_git_output(tmp_path: Path) -> None:
     home.mkdir()
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    _network_git_shim(bin_dir / "git")
+    shim_marker = tmp_path / "shim-called"
+    _network_git_shim(bin_dir / "git", marker=shim_marker)
 
     completed = _run_bootstrap(
         _bootstrap_script(),
         home,
-        path=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        effective_path=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
     )
 
+    assert "fetch" in shim_marker.read_text().split(), "the fake git never reached fetch"
     assert completed.returncode == 13
     assert "class=DNS" in completed.stderr
     for secret in FAKE_SECRETS:
@@ -1084,38 +1361,81 @@ def test_bootstrap_does_not_delete_a_preexisting_temporary_directory(
     bin_dir.mkdir()
     _network_git_shim(bin_dir / "git")
     script_path = tmp_path / "bootstrap.sh"
-    script_path.write_text(_bootstrap_script(), encoding="utf-8")
+    _write_shell_script(script_path, _bootstrap_script())
     repos = _auditor_home(home) / "repos"
     repos.mkdir(parents=True)
     sentinel_record = tmp_path / "sentinel-path.txt"
     wrapper = tmp_path / "collision.sh"
-    wrapper.write_text(
+    _write_shell_script(
+        wrapper,
         "#!/bin/sh\n"
         "set -eu\n"
-        f'repos="{repos}"\n'
+        f'repos="{_to_bash_path(str(repos))}"\n'
         f'sentinel="$repos/.tmp-{PIN}-$$"\n'
         'mkdir -p "$sentinel"\n'
         'printf "sentinel\\n" > "$sentinel/important.txt"\n'
-        f'printf "%s\\n" "$sentinel" > "{sentinel_record}"\n'
-        f'exec "{BASH}" "{script_path}" "$@"\n',
-        encoding="utf-8",
+        f'printf "%s\\n" "${{sentinel##*/}}" > "{_to_bash_path(str(sentinel_record))}"\n'
+        f'exec "{_to_bash_path(BASH)}" '
+        f'"{_to_bash_path(script_path.as_posix())}" "$@"\n',
     )
-    wrapper.chmod(0o755)
     env = {
-        "HOME": str(home),
-        "XDG_CACHE_HOME": str(home / ".cache"),
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "HOME": _to_bash_path(str(home)),
+        "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
+        "PATH": _to_bash_path_list(f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"),
         "GIT_TERMINAL_PROMPT": "0",
     }
 
-    completed = subprocess.run([str(wrapper)], env=env, capture_output=True, text=True, timeout=120)
+    completed = subprocess.run(
+        _shell_command(wrapper),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        shell=False,
+    )
 
     assert completed.returncode == 13
-    sentinel_dir = Path(sentinel_record.read_text(encoding="utf-8").strip())
+    sentinel_dir = _recorded_sentinel_path(repos, sentinel_record.read_text(encoding="utf-8"))
+    assert sentinel_dir.parent == repos
     assert sentinel_dir.is_dir()
     assert (sentinel_dir / "important.txt").read_text(encoding="utf-8") == "sentinel\n"
     remaining = sorted(path.name for path in repos.iterdir())
     assert remaining == [sentinel_dir.name]
+
+
+def test_recorded_sentinel_path_is_reconstructed_inside_repos(tmp_path: Path) -> None:
+    repos = tmp_path / "repos"
+    repos.mkdir()
+    assert _recorded_sentinel_path(repos, ".tmp-deadbeef-123\n") == (repos / ".tmp-deadbeef-123")
+    with pytest.raises(AssertionError):
+        # A Git Bash path must never be reinterpreted as a host path.
+        _recorded_sentinel_path(repos, "/c/example/repos/.tmp-deadbeef-123")
+    with pytest.raises(AssertionError):
+        _recorded_sentinel_path(repos, "..")
+    with pytest.raises(AssertionError):
+        _recorded_sentinel_path(repos, "C:example")
+
+
+def test_bootstrap_script_is_readable_from_bash(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    script = "#!/bin/sh\nprintf 'bootstrap-script-ok\\n'\n"
+
+    path = _write_bootstrap_script(script, home)
+    try:
+        assert path.parent == home.resolve()
+        assert path.read_bytes() == script.encode("utf-8")
+        completed = subprocess.run(
+            [BASH, _to_bash_path(str(path))],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            shell=False,
+        )
+        assert completed.returncode == 0, completed.stderr
+        assert completed.stdout == "bootstrap-script-ok\n"
+    finally:
+        path.unlink(missing_ok=True)
+    assert not path.exists()
 
 
 def test_bootstrap_uses_a_bundle_without_git(tmp_path: Path) -> None:
@@ -1239,7 +1559,7 @@ def test_offline_bundle_audit_writes_a_real_report(tmp_path: Path) -> None:
     output = tmp_path / "release-doctor-output"
     audit = subprocess.run(
         [
-            str(_runner(home)),
+            *_shell_command(_runner(home)),
             "audit",
             str(ROOT / "tests" / "fixtures" / "projects" / "healthy_resources"),
             "--artifact",
@@ -1252,7 +1572,10 @@ def test_offline_bundle_audit_writes_a_real_report(tmp_path: Path) -> None:
             "--output",
             str(output),
         ],
-        env={"HOME": str(home), "XDG_CACHE_HOME": str(home / ".cache")},
+        env={
+            "HOME": _to_bash_path(str(home)),
+            "XDG_CACHE_HOME": _to_bash_path(str(home / ".cache")),
+        },
         capture_output=True,
         text=True,
         timeout=180,
@@ -1278,15 +1601,17 @@ def test_offline_dns_failure_runs_no_audit_and_writes_no_report(tmp_path: Path) 
     home.mkdir()
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    _network_git_shim(bin_dir / "git")
+    shim_marker = tmp_path / "shim-called"
+    _network_git_shim(bin_dir / "git", marker=shim_marker)
     output = tmp_path / "release-doctor-output"
 
     completed = _run_bootstrap(
         _bootstrap_script(),
         home,
-        path=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        effective_path=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
     )
 
+    assert "fetch" in shim_marker.read_text().split(), "the fake git never reached fetch"
     assert completed.returncode == 13
     assert "class=DNS" in completed.stderr
     assert "ENGINE_READY" not in completed.stdout
@@ -1305,8 +1630,7 @@ def test_published_runner_refuses_without_provisioning(tmp_path: Path) -> None:
     auditor_home = _auditor_home(home)
     auditor_home.mkdir(parents=True)
     runner = _runner(home)
-    runner.write_text(_runner_script(), encoding="utf-8")
-    runner.chmod(0o755)
+    _write_shell_script(runner, _runner_script())
 
     completed = _run_runner(home, "--version")
     assert completed.returncode == 20
@@ -1457,27 +1781,57 @@ def test_repository_launcher_writes_a_json_report(tmp_path: Path) -> None:
 def test_powershell_bootstrap_clones_a_pinned_revision(tmp_path: Path) -> None:
     remote = _make_remote(tmp_path)
     sha = _remote_sha(remote)
-    home = tmp_path / "home"
-    home.mkdir()
-    script = _powershell_bootstrap()
-    script = script.replace(FIXED_URL, str(remote)).replace(PIN, sha)
-    script_path = tmp_path / "bootstrap.ps1"
-    script_path.write_text(script, encoding="utf-8")
-    env = dict(os.environ)
-    env["LOCALAPPDATA"] = str(home / "localappdata")
-    env["AUDITOR_PYTHON"] = sys.executable
-    env["GIT_TERMINAL_PROMPT"] = "0"
-
-    completed = subprocess.run(
-        [PWSH, "-NoProfile", "-File", str(script_path)],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=180,
+    cache_root = Path(
+        tempfile.mkdtemp(
+            prefix="rd-pwsh-",
+            dir=os.environ.get("RUNNER_TEMP") or tempfile.gettempdir(),
+        )
     )
+    try:
+        script = _powershell_bootstrap()
+        script = script.replace(FIXED_URL, str(remote)).replace(PIN, sha)
+        script_path = tmp_path / "bootstrap.ps1"
+        script_path.write_text(script, encoding="utf-8")
+        env = dict(os.environ)
+        env["LOCALAPPDATA"] = str(cache_root)
+        env["AUDITOR_PYTHON"] = sys.executable
+        env["GIT_TERMINAL_PROMPT"] = "0"
 
-    assert completed.returncode == 0, completed.stderr
-    assert "ENGINE_READY (cloned)" in completed.stdout
+        completed = subprocess.run(
+            [PWSH, "-NoProfile", "-File", str(script_path)],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+
+        assert completed.returncode == 0, completed.stderr
+        assert "ENGINE_READY (cloned)" in completed.stdout
+
+        auditor_home = cache_root / "python-desktop-release-auditor"
+        repo = auditor_home / "repos" / sha
+        assert repo.is_dir()
+        head = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert head == sha
+
+        runner = auditor_home / "run-doctor.ps1"
+        assert runner.is_file()
+        runner_result = subprocess.run(
+            [PWSH, "-NoProfile", "-File", str(runner), "--version"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert runner_result.returncode == 0, runner_result.stderr
+        assert f"doctor {__version__}" in runner_result.stdout
+    finally:
+        shutil.rmtree(cache_root, ignore_errors=True)
 
 
 @pytest.mark.skipif(PWSH is None, reason="pwsh is required for the Windows bootstrap test")
@@ -1588,3 +1942,266 @@ def test_powershell_preflight_reports_a_bundle_without_writing(tmp_path: Path) -
     assert payload["bundle"]["valid"] is True
     assert payload["network_required"] is False
     assert not (home / "localappdata" / "python-desktop-release-auditor" / "engine.conf").exists()
+
+
+# --- Harness regression tests -------------------------------------------------------
+#
+# The six Windows failures of run 49514199972 came from the harness, not the bootstrap:
+# Git Bash's launcher put its own ``git`` ahead of the test's, resolved a relative HOME
+# before the script ran, and (with system Git config disabled) kept ``core.longpaths``
+# off. The first two tests below reproduce the launcher on POSIX hosts with a stand-in
+# launcher, so the mechanism is exercised on every Linux run; the Windows legs exercise
+# the real launcher through the bootstrap tests above.
+
+_POSIX_ONLY = pytest.mark.skipif(
+    os.name == "nt",
+    reason="simulates the Windows launcher on POSIX hosts; Windows runs the real launcher",
+)
+
+
+def _fake_launcher(directory: Path) -> Path:
+    """Write a POSIX stand-in for Git for Windows' ``bin/bash.exe`` launcher.
+
+    Like the real one it prepends a directory to PATH (here ``AUDITOR_FAKE_PREPEND``) and,
+    like the MSYS Bash behind it, turns a relative HOME into an absolute path.
+    """
+    launcher = directory / "fake-git-bash"
+    _write_shell_script(
+        launcher,
+        "#!/bin/sh\n"
+        'if [ -n "${AUDITOR_FAKE_PREPEND:-}" ]; then\n'
+        '  PATH="$AUDITOR_FAKE_PREPEND:$PATH"; export PATH\n'
+        "fi\n"
+        'case "${HOME:-}" in\n'
+        '  ""|/*) ;;\n'
+        '  *) HOME="$PWD/$HOME"; export HOME ;;\n'
+        "esac\n"
+        'exec /bin/bash "$@"\n',
+    )
+    return launcher
+
+
+def _decoy_git(directory: Path, marker: Path) -> None:
+    """Write a ``git`` that records that it ran and then fails."""
+    directory.mkdir()
+    _write_shell_script(
+        directory / "git",
+        f'#!/bin/sh\necho decoy >> "{marker}"\nexit 1\n',
+    )
+
+
+@_POSIX_ONLY
+def test_effective_path_beats_a_launcher_that_prepends_a_real_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "BASH", str(_fake_launcher(tmp_path)))
+    monkeypatch.setattr(module, "_BASH_IS_LAUNCHER", True)
+    decoy_marker = tmp_path / "decoy-called"
+    _decoy_git(tmp_path / "launcher-bin", decoy_marker)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    shim_marker = tmp_path / "shim-called"
+    _network_git_shim(bin_dir / "git", marker=shim_marker)
+    wanted = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+    overrides: dict[str, str | None] = {"AUDITOR_FAKE_PREPEND": str(tmp_path / "launcher-bin")}
+
+    # Control: a PATH handed over only through the environment loses to the launcher,
+    # which is exactly the failure seen on the hosted Windows runners.
+    control_home = tmp_path / "control-home"
+    control_home.mkdir()
+    control = _run_bootstrap(
+        _bootstrap_script(), control_home, path=wanted, env_overrides=overrides
+    )
+    assert decoy_marker.is_file(), "the launcher did not put the decoy git first"
+    assert not shim_marker.exists()
+    assert "class=DNS" not in control.stderr
+    decoy_marker.unlink()
+
+    home = tmp_path / "home"
+    home.mkdir()
+    completed = _run_bootstrap(
+        _bootstrap_script(), home, effective_path=wanted, env_overrides=overrides
+    )
+
+    assert not decoy_marker.exists(), "the launcher's git ran instead of the fake git"
+    assert "fetch" in shim_marker.read_text().split()
+    assert completed.returncode == 13
+    assert "class=DNS" in completed.stderr
+
+
+@_POSIX_ONLY
+def test_effective_path_hides_git_from_a_launcher_that_prepends_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "BASH", str(_fake_launcher(tmp_path)))
+    monkeypatch.setattr(module, "_BASH_IS_LAUNCHER", True)
+    decoy_marker = tmp_path / "decoy-called"
+    _decoy_git(tmp_path / "launcher-bin", decoy_marker)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _python_shim(bin_dir)
+    overrides: dict[str, str | None] = {"AUDITOR_FAKE_PREPEND": str(tmp_path / "launcher-bin")}
+
+    control_home = tmp_path / "control-home"
+    control_home.mkdir()
+    control = _run_bootstrap(
+        _bootstrap_script(),
+        control_home,
+        repo_url=str(tmp_path / "missing"),
+        path=str(bin_dir),
+        env_overrides=overrides,
+    )
+    # The launcher's git is found, so the missing-git check is bypassed. How far the
+    # script then gets is irrelevant; it must not report the git that the test removed.
+    assert control.returncode != 10
+    assert "git is required" not in control.stderr
+
+    home = tmp_path / "home"
+    home.mkdir()
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        repo_url=str(tmp_path / "missing"),
+        effective_path=str(bin_dir),
+        env_overrides=overrides,
+    )
+
+    assert completed.returncode == 10
+    assert "git is required" in completed.stderr
+    assert not decoy_marker.exists()
+
+
+@_POSIX_ONLY
+def test_prelude_delivers_a_relative_home_past_a_launcher_that_absolutizes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "BASH", str(_fake_launcher(tmp_path)))
+
+    # Control: the environment cannot deliver a relative HOME. The script sees an
+    # absolute path under the working directory, which is the signature in the CI log.
+    control = _run_bootstrap(
+        _bootstrap_script(),
+        tmp_path / "control-home",
+        env_overrides={"HOME": "relative-home", "XDG_CACHE_HOME": None},
+        cwd=tmp_path,
+    )
+    assert "HOME must be an absolute path" not in control.stderr
+    assert "inside the current working directory" in control.stderr
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        tmp_path / "home",
+        env_overrides={"XDG_CACHE_HOME": None},
+        cwd=tmp_path,
+        prelude="export HOME=relative-home\nunset XDG_CACHE_HOME",
+    )
+
+    assert completed.returncode == 18
+    assert "HOME must be an absolute path" in completed.stderr
+    assert not (tmp_path / "relative-home").exists()
+
+
+def test_bootstrap_clones_when_its_staging_path_exceeds_the_windows_limit(
+    tmp_path: Path,
+) -> None:
+    remote = _make_remote(tmp_path)
+    sha = _remote_sha(remote)
+    home = tmp_path / "home"
+    home.mkdir()
+    # Size the cache directory so the deepest loose object in the staging clone is three
+    # characters beyond the Windows limit while the finished checkout stays below it: the
+    # staging directory name ``.tmp-<sha>.XXXXXX`` loses its 5-character prefix and
+    # 7-character suffix (12 characters) when it is renamed to the bare SHA.
+    tail = "/".join(
+        (
+            "python-desktop-release-auditor",
+            "repos",
+            f".tmp-{sha}.XXXXXX",
+            ".git",
+            "objects",
+            "ab",
+            "c" * 38,
+        )
+    )
+    target = _WINDOWS_MAX_PATH_CHARS + 3
+    padding = target - len(str(tmp_path)) - 1 - 1 - len(tail)
+    assert padding >= 1, "the temporary directory is already too deep for this scenario"
+    cache = tmp_path / ("c" * padding)
+    assert len(str(cache / tail)) == target
+
+    completed = _run_bootstrap(
+        _bootstrap_script(),
+        home,
+        repo_url=str(remote),
+        revision=sha,
+        env_overrides={"XDG_CACHE_HOME": str(cache)},
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "ENGINE_READY (cloned)" in completed.stdout
+    checkout = cache / "python-desktop-release-auditor" / "repos" / sha
+    assert (checkout / ".git").is_dir()
+    assert max(len(str(entry)) for entry in checkout.rglob("*")) <= _WINDOWS_MAX_PATH_CHARS
+
+    # Prove the fetch really wrote an object at a staging path beyond the Windows limit.
+    # A local fetch of this small fixture receives a pack that Git unpacks into loose
+    # objects; ``init`` and ``checkout`` create none, so every loose object was written
+    # while the checkout still lived under ``.tmp-<sha>.XXXXXX`` and survived the rename.
+    loose_objects = [
+        path
+        for path in (checkout / ".git" / "objects").glob("??/*")
+        if path.is_file() and re.fullmatch(r"[0-9a-f]{38}", path.name)
+    ]
+    assert loose_objects, "git fetch wrote no loose objects; the path scenario was not exercised"
+    deepest = max(loose_objects, key=lambda path: len(str(path)))
+    assert len(str(deepest)) <= _WINDOWS_MAX_PATH_CHARS
+    staging_length = len(str(deepest)) + len(f".tmp-{sha}.XXXXXX") - len(sha)
+    assert staging_length > _WINDOWS_MAX_PATH_CHARS
+    assert staging_length == target
+    if os.name == "nt":
+        assert _git_config_environment() == {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.longpaths",
+            "GIT_CONFIG_VALUE_0": "true",
+        }
+
+
+def test_bootstrap_environment_resolves_a_native_home(tmp_path: Path) -> None:
+    """The restricted environment must keep native ``Path.home()`` working.
+
+    ``_run_bootstrap`` deliberately replaces ``HOME`` for Git Bash, but the
+    embedded sanitizer runs under native Python. On Windows ``Path.home()``
+    ignores ``HOME`` and reads ``USERPROFILE`` (or ``HOMEDRIVE`` + ``HOMEPATH``);
+    when those were absent, the sanitizer failed closed and the bootstrap
+    printed no ``[redacted]`` detail. This runs the exact environment through
+    native Python.
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    env = _bootstrap_environment(home, os.environ.get("PATH", ""))
+
+    completed = subprocess.run(
+        [sys.executable, "-c", "from pathlib import Path; print(Path.home())"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        shell=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    resolved = completed.stdout.strip()
+    assert resolved, "Path.home() produced no value"
+    assert Path(resolved).is_absolute(), resolved
+    # The synthetic Git Bash cache variables are still what the bootstrap sees.
+    assert env["HOME"] == _to_bash_path(str(home))
+    assert env["XDG_CACHE_HOME"] == _to_bash_path(str(home / ".cache"))
+    if os.name == "nt":
+        assert re.match(r"^[A-Za-z]:[\\/]", resolved), resolved
+        profile = os.environ.get("USERPROFILE")
+        assert profile, "the parent process has no USERPROFILE to preserve"
+        assert Path(resolved).resolve() == Path(profile).resolve()
+    else:
+        assert Path(resolved).resolve() == home.resolve()

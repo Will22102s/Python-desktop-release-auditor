@@ -19,6 +19,14 @@ Dependencies. Packaging. Release readiness.**
 - [[status/NEXT_STEPS|Next steps]] — V1.1 decision and maintenance work
 - [[phases/V1_1_ROADMAP|V1.1 roadmap]] — Phase 0 evidence, Phase 1 and Phase 2 completion records, and phased plan
 - [[phases/V1_1_FINALIZATION_REPORT|V1.1 finalization report]] — release-readiness evidence, blockers, and verdict
+- [[phases/V1_1_POST_REVIEW_REMEDIATION|V1.1 post-review remediation]] — P1–P4 fixes, tests, and the unresolved CI evidence
+- [[phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION|V1.1 SignTool trust implementation]] — ADR-0027 acceptance, Increment 1, Increment 2 blocker, and Windows-native status
+- [[phases/V1_1_WINDOWS_TRUST_VALIDATION|V1.1 Windows trust validation]] — native Windows suite, CI integration, publisher evidence blocker, and partial-validation verdict
+- [[phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION|V1.1 Windows CI failure remediation]] — all 39 Windows failures, harness fixes, and the original CREATOR OWNER findings
+- [[phases/V1_1_ACL_INHERITANCE_REMEDIATION|V1.1 ACL inheritance remediation]] — accepted Amendment 1 (Option B), inheritance-aware evaluator, regression matrix, and verification
+- [[phases/V1_1_POST_CI_REMEDIATION_2|V1.1 post-CI remediation 2]] — Git Bash path harness, contextual OWNER RIGHTS, regression matrix, and Windows CI status
+- [[phases/V1_1_POST_CI_REMEDIATION_3|V1.1 post-CI remediation 3]] — bootstrap script placement, native sentinel reconstruction, host-independent ACL-backend test, and clone-origin normalization
+- [[phases/V1_1_POST_CI_REMEDIATION_4|V1.1 post-CI remediation 4]] — Git Bash launcher PATH/HOME handling, fake-`git` execution proof, long-path staging clone, native profile variables for the embedded sanitizer, and pending Windows CI
 - [[phases/README|Phase records]] — completion records and short specifications
 - [[phases/PHASE_08|Phase 8 record]] — SKILL.md, CI, docs, and release completion
 - [[phases/PHASE_06|Phase 6 record]] — reporting and CI/CD completion
@@ -71,6 +79,8 @@ Dependencies. Packaging. Release readiness.**
 - [[adr/ADR-0024-skill-self-provisioning|0024 — Skill self-provisioning]]
 - [[adr/ADR-0025-coverage-aware-artifact-inspection|0025 — Coverage-aware artifact inspection (accepted)]]
 - [[adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy|0026 — Target coverage gaps & unknown-target policy (accepted)]]
+- [[adr/ADR-0027-signtool-trust-model|0027 — SignTool trust model (accepted)]]
+- [[adr/ADR-0027-amendment-1-ace-inheritance-semantics|0027a — ACE inheritance and CREATOR OWNER semantics (accepted)]]
 
 ## Prompt archive
 
@@ -165,6 +175,12 @@ per [[AGENTS]]; no paid API or cloud upload is enabled.
   never readiness. Rule catalog `2026.12.5`; 696 passed, 5 skipped; 92% coverage. Decision:
   [[adr/ADR-0026-target-coverage-gaps-and-unknown-target-policy|ADR-0026]]. Completion
   record: [[phases/V1_1_ROADMAP|V1.1 roadmap]].
+- V1.1 SignTool trust implementation (2026-12-12): ADR-0027 accepted; Increment 1
+  (OS-known-folder anchoring, ACL/volume validation, reparse rejection, containment, and
+  process isolation) implemented and locally verified; Increment 2 (Microsoft publisher
+  identity) blocked pending reliable evidence. `SIGNTOOL` is false and no SignTool execution
+  occurs. 775 tests pass with `pwsh`; coverage 89%; Windows-native validation outstanding.
+  Record: [[phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION]].
 - Internal session/status/phase/prompt notes are maintainer records; they are excluded from
   the published sdist and Agensi bundle.
 - Knowledge infrastructure verified 2026-12-01; `AGENTS.md` strengthened 2026-12-05 to make

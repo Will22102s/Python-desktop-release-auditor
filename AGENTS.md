@@ -241,6 +241,66 @@ not be reported as complete, until every item is true.
   readiness. Rule catalog `2026.12.5`; pin `d39dd98`, report schema `1.0`, package `1.0.0`
   unchanged; 696 passed, 5 skipped (`pwsh` absent), 92% coverage. V1.1's planned remediation
   (Phases 0–4) is complete.
+- V1.1 SignTool trust implementation 2026-12-12: ADR-0027 accepted; interim execution is
+  not permitted. Increment 1 (OS-known Program Files anchors, fixed-volume/NTFS and ACL
+  validation, reparse rejection, containment, minimal child environment, neutral working
+  directory, explicit absolute invocation) is implemented in `platform/known_folders.py`,
+  `platform/windows_trust.py`, and `parsing/authenticode.py`. Increment 2 (Microsoft
+  publisher identity via `WinVerifyTrust`) is blocked because the expected
+  subject/issuer/root/thumbprint has not been established from reliable evidence;
+  `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
+  occurs. 775 passed with `pwsh` (29 skipped); 770 passed, 34 skipped without it; 89%
+  coverage. A native Windows suite (`tests/windows/test_increment1_native.py`, 39 tests since
+  the 2026-12-14 OWNER RIGHTS cases; 29 at this increment) and a `windows-latest` CI step are
+  prepared but have not run on Windows, so Increment 1 is **partially validated**;
+  Increment 2 is **blocked** on genuine publisher evidence. Records:
+  `docs/phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md` and
+  `docs/phases/V1_1_WINDOWS_TRUST_VALIDATION.md`.
+- V1.1 ACL inheritance remediation 2026-12-13: the owner accepted ADR-0027 Amendment 1
+  (**Option B**) and the inheritance-aware evaluator is implemented. `INHERIT_ONLY` ACEs are
+  evaluated on the child where they become effective, not on the parent; a directory is
+  rejected when an untrusted principal can create, replace, delete, re-permission, or take
+  ownership of a child; every existing path component and the executable is inspected on its
+  own owner and effective DACL; `CREATOR OWNER`/`OWNER RIGHTS` are never trusted and receive
+  no blanket exemption. The three former strict `xfail` unit cases now pass; the native
+  install-root tests remain real assertions. Local: 802 passed, 42 skipped (37 Windows-native
+  + 5 PowerShell), 89% coverage, Ruff/Mypy/security invariants clean. Windows CI must be
+  re-run on 3.11–3.13. Record: `docs/phases/V1_1_ACL_INHERITANCE_REMEDIATION.md`.
+- V1.1 post-CI remediation 2 2026-12-14: GitHub Actions run `49217682770` at `048d487`
+  still failed every Windows job. The Bash bootstrap tests now convert absolute Windows paths
+  with `cygpath -u`, convert `PATH` as a semicolon list, and unset `HOME`/`XDG_CACHE_HOME` in a
+  test-only prelude for the missing-cache cases. `platform/windows_trust.py` resolves
+  `OWNER RIGHTS` (`S-1-3-4`) against the descriptor's already-validated owner and never adds
+  it to the trusted set; `CREATOR OWNER` (`S-1-3-0`) stays distinct and fail-closed. Unit
+  cases 55 → 64; native tests 37 → 39. Local: 811 passed, 44 skipped (39 Windows-native + 5
+  PowerShell), 89% coverage (7597 statements, 799 missed), Ruff/Mypy/security invariants clean.
+  All six Windows/Linux quality jobs must pass on the next run; Linux is not Windows evidence.
+  Record: `docs/phases/V1_1_POST_CI_REMEDIATION_2.md`.
+- V1.1 post-CI remediation 3 2026-12-15: GitHub Actions run `49286276576` at `08928de`
+  failed every Windows quality job; job logs were unavailable (HTTP 403 for the integration
+  then used) and annotations expose only the step exit code. Four test-only corrections are
+  committed as `98f9b9d`: the temporary Bash
+  bootstrap script is created under the native `home` directory and passed to Bash as a
+  converted native path; the sentinel test records only the basename and reconstructs it
+  below `repos`; the ACL-backend test monkeypatches `authenticode.default_backend` to `None`;
+  the clone-origin assertion compares canonical native paths via `cygpath -w`. Local:
+  `813 passed, 44 skipped` (39 Windows-native + 5 PowerShell), 89% coverage (7597 statements,
+  799 missed), Ruff/Mypy/security invariants clean. A new Windows CI run is required; Linux
+  is not Windows evidence. Record: `docs/phases/V1_1_POST_CI_REMEDIATION_3.md`.
+- V1.1 post-CI remediation 4 2026-12-15: run `49514199972` at `98f9b9d`; six Windows-only
+  `test_skill_bootstrap.py` failures, resolved by run `50001339083` at `c012e82`. Rule for
+  future tests: on Windows `bash` is Git for Windows' launcher, which prepends its own
+  directories to PATH and normalizes HOME, so a test that depends on the effective PATH or
+  HOME must set it from inside Bash (`effective_path=` / `prelude=`), and a test that relies
+  on a fake `git` must assert that it ran. Test-only. Record:
+  `docs/phases/V1_1_POST_CI_REMEDIATION_4.md`.
+- V1.1 post-CI remediation 4 Windows follow-up 2026-12-17: run `50001339083` at `c012e82`
+  left one Windows failure, `test_bootstrap_never_prints_raw_git_output`, because the
+  restricted test environment omitted `USERPROFILE`/`HOMEDRIVE`/`HOMEPATH`; native Windows
+  Python's `Path.home()` raised inside the embedded sanitizer, which failed closed and
+  emitted no `[redacted]` detail. The harness now preserves those native values while
+  keeping the synthetic `HOME`, with a regression test. Test-only; Windows CI pending.
+  Record: `docs/phases/V1_1_POST_CI_REMEDIATION_4.md` §11–§12.
 - Python baseline: 3.11+ (ADR-0001).
 
 ## Verification

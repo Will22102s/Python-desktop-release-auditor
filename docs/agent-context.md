@@ -3,21 +3,104 @@
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
 
-## 0. Resume snapshot (2026-12-12)
+## 0. Resume snapshot (2026-12-17)
 
-- **V1.1 Phase 4 target coverage and policy complete; V1 feature-complete and
-  release-prepared at `1.0.0`; Phase 7 deferred to V1.1.** ADR-0026 is accepted (owner
-  option 1) and V1.1's planned remediation (Phases 0–4) is complete. The annotated `v1.0.0`
-  tag and GitHub Release exist at `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (2026-12-05,
-  pre-rebranding, catalog `2026.12.2`, `License: Proprietary`); they are not V1.1
-  artifacts. The evidence, plan, Phase 1–4 completion records, and the finalization report
-  are in [phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md) and
+- **Post-CI remediation 4 Windows follow-up implemented and uncommitted; Windows CI pending.
+  V1.1 remains NOT READY.** Tested commit `c012e8259110e7a00cb9ca3c00da3f3ea86d12f9`; GitHub
+  Actions run `50001339083` passed Ubuntu (`822 passed, 39 skipped`), security, and package
+  jobs but failed all three Windows jobs with `846 passed, 14 skipped, 1 failed`. The six
+  failures from run `49514199972` are resolved; the remaining failure is
+  `test_bootstrap_never_prints_raw_git_output`. The restricted test environment omitted
+  `USERPROFILE`/`HOMEDRIVE`/`HOMEPATH`, so native Windows Python's `Path.home()` raised
+  inside the embedded sanitizer, which failed closed and emitted no `[redacted]` detail. The
+  harness now preserves those native values while keeping the synthetic `HOME`, with the
+  regression `test_bootstrap_environment_resolves_a_native_home`. Test-only. Linux:
+  `818 passed, 44 skipped`; focused bootstrap module `59 passed, 5 skipped`. Record:
+  [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md) §11–§12.
+  Native Windows validation is pending; Linux is not Windows evidence.
+- **Post-CI remediation 4 committed as `c012e82`; six Windows failures resolved by run
+  `50001339083`.** Run `49514199972` at `98f9b9d` failed all three Windows jobs with six
+  `test_skill_bootstrap.py` failures (840 passed, 11 skipped). On Windows `bash` is Git for
+  Windows' launcher, which prepends its directories to PATH and normalizes HOME; the harness
+  sets effective PATH/HOME from inside Bash (`effective_path=`, prelude), proves the fake
+  `git` ran via a marker, and enables `core.longpaths=true` for Windows test subprocesses via
+  `GIT_CONFIG_*`. Test-only; four new regression tests (three `_POSIX_ONLY`, intentionally
+  skipped on Windows). Linux verification: `815 passed, 46 skipped` as root (`817 passed, 44
+  skipped` as non-root in the integration run). Record:
+  [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md).
+- **Post-CI remediation 3 committed as `98f9b9d`; Windows CI pending.** GitHub Actions
+  run `49286276576` at `08928de88678423cd1cc6894f8c879758dfb51ef` passed Ubuntu, security,
+  and package jobs but failed every Windows job at `Tests`; job logs were unavailable (HTTP
+  403 for the integration then used) and annotations expose only the step exit code. Four
+  test-only corrections are committed:
+  (A) the temporary Bash bootstrap script is created under the native `home` directory
+  and passed to Bash as a converted native path; (B) the sentinel test records only the
+  basename and reconstructs it below `repos`; (C)
+  `test_find_trusted_signtool_requires_an_acl_backend` monkeypatches
+  `authenticode.default_backend` to `None`; (5) the clone-origin assertion compares canonical
+  native paths via `cygpath -w`. Local: `813 passed, 44 skipped`. Record:
+  [phases/V1_1_POST_CI_REMEDIATION_3.md](phases/V1_1_POST_CI_REMEDIATION_3.md). A new Windows
+  CI run must pass all six quality matrix jobs; Linux is not Windows evidence.
+- **Post-CI remediation 2 complete and committed as `f16d2d2`; Windows CI pending.** GitHub
+  Actions run `49217682770` at `048d4871badbbccebee52706174f02a90f5c6599` passed Ubuntu,
+  security, and package jobs but failed every Windows job at `Tests` (32/34 failures; logs
+  return HTTP 403, so only the two named ACL failures and source-level diagnosis were
+  available). Two fixes are committed (not pushed): (A) the Bash bootstrap tests convert
+  genuine absolute Windows paths with `cygpath -u`, handle `PATH` as a semicolon list, and
+  unset `HOME`/`XDG_CACHE_HOME` in a test-only prelude for the missing-cache cases; (B)
+  `platform/windows_trust.py` resolves `OWNER RIGHTS` (`S-1-3-4`) against the descriptor's
+  already-validated owner while `CREATOR OWNER` (`S-1-3-0`) stays distinct and fail-closed.
+  Record: [phases/V1_1_POST_CI_REMEDIATION_2.md](phases/V1_1_POST_CI_REMEDIATION_2.md). The
+  next Windows CI run must pass all six quality matrix jobs; Linux is not Windows evidence.
+- **ACL inheritance remediation complete and committed as `048d487`; ADR-0027 Amendment 1
+  accepted.** GitHub Actions run `48995275868` at `ab153cf005c683334bd8fbe6134475bca89598bb`
+  failed all 39 Windows tests (3.11/3.12/3.13). The harness fixes from
+  [phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md](phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md)
+  remain in force. The owner accepted
+  [ADR-0027 Amendment 1](adr/ADR-0027-amendment-1-ace-inheritance-semantics.md) with
+  **Option B** on 2026-12-13: `evaluate_acl` now treats an inherit-only ACE as ineffective on
+  the storing object and evaluates it on the child; untrusted child creation/replacement/
+  deletion and DACL/owner rights remain denied; existing path components and the executable
+  are inspected directly; there is no blanket `CREATOR OWNER`/`OWNER RIGHTS` exemption.
+  Former strict xfails are now normal passing tests. Record:
+  [phases/V1_1_ACL_INHERITANCE_REMEDIATION.md](phases/V1_1_ACL_INHERITANCE_REMEDIATION.md).
+  Windows CI must be re-run on Python 3.11–3.13; Linux is not Windows evidence.
+- **ADR-0027 accepted; SignTool Increment 1 implemented; Increment 2 blocked.** The owner
+  accepted ADR-0027 on 2026-12-12 and did **not** authorize interim execution. Increment 1
+  (OS-known Program Files anchors, fixed-volume/NTFS and ACL validation, reparse rejection,
+  component containment, minimal child environment, neutral working directory, explicit
+  absolute invocation) is implemented in `platform/known_folders.py`,
+  `platform/windows_trust.py`, and `parsing/authenticode.py`. Increment 2 (Microsoft
+  publisher identity via `WinVerifyTrust`) is blocked because the expected
+  subject/issuer/root/thumbprint has not been established from reliable evidence.
+  `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
+  occurs. A native Windows suite (`tests/windows/test_increment1_native.py`, 39 tests since
+  the 2026-12-14 OWNER RIGHTS cases; 29 at the Increment 1 record) and a `windows-latest` CI
+  step are prepared but have not run on Windows, so Increment 1 is **partially validated**;
+  Increment 2 is **blocked** on genuine publisher evidence. Full records:
+  [phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md](phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md)
+  and [phases/V1_1_WINDOWS_TRUST_VALIDATION.md](phases/V1_1_WINDOWS_TRUST_VALIDATION.md).
+- **V1.1 post-review remediation complete in local commit `ab153cf`; V1.1 Phase 4 complete;
+  V1 feature-complete and release-prepared at `1.0.0`; Phase 7 deferred to V1.1.** The
+  remediation branch is `fix/v1.1-post-review-remediation` from review candidate
+  `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a`. P1 (planted SignTool execution), P2
+  (non-Windows discovery and output classification), P3 (fatal artifact error semantics),
+  and four lower-priority observations are addressed; changes are committed in `ab153cf`.
+  The full record is [phases/V1_1_POST_REVIEW_REMEDIATION.md](phases/V1_1_POST_REVIEW_REMEDIATION.md).
+  Remote CI run `48973202504` still fails all six quality jobs at `Tests`; logs return HTTP
+  403 and the cause is not established. The V1.1 release remains `NOT READY`.
+- **V1.1 Phase 4 target coverage and policy complete.** ADR-0026 is accepted (owner
+  option 1). The annotated `v1.0.0` tag and GitHub Release exist at
+  `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (2026-12-05, pre-rebranding, catalog
+  `2026.12.2`, `License: Proprietary`); they are not V1.1 artifacts. The evidence, plan,
+  Phase 1–4 completion records, and the finalization report are in
+  [phases/V1_1_ROADMAP.md](phases/V1_1_ROADMAP.md) and
   [phases/V1_1_FINALIZATION_REPORT.md](phases/V1_1_FINALIZATION_REPORT.md).
-- Baseline commit `e5f902c1917a95485d4d3b7fbca676307da8944a`; `doctor 1.0.0`; rule catalog
-  `2026.12.3` at the Phase 0 baseline, `2026.12.4` after Phase 1, and `2026.12.5` after
-  Phase 4; report schema `1.0`.
-- 696 tests pass, 5 skipped (the PowerShell execution tests; `pwsh` is absent on this host);
-  coverage 92% (6930 statements, 578 missed); Ruff, format, and Mypy clean (69 source files).
+- Baseline commit `61dae3d` for the remediation; `doctor 1.0.0`; rule catalog
+  `2026.12.5`; report schema `1.0`.
+- 720 tests pass, 5 skipped (the PowerShell execution tests; `pwsh` is absent on this host);
+  725 pass with `pwsh`; coverage 92% (7074 statements, 578 missed); Ruff, format, and Mypy
+  clean (69 source files).
 - V1.1 Phase 1 fixed: dependency support distributions (`PySide6-Essentials`, PyQt6
   support packages), `ART-003` zero-byte/unrelated DLL false pass, `cx_Freeze`/`py2exe`
   `setup.py` detection, `RES-003` static-scope wording, and bundle `engine_revision`
@@ -142,6 +225,13 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | V1.1 Phase 2 — Provisioning hardening | ✅ Complete (2026-12-10) |
 | V1.1 Phase 3 — Coverage-aware artifact inspection | ✅ Complete (2026-12-11) |
 | V1.1 Phase 4 — Target coverage and policy | ✅ Complete (2026-12-12) |
+| V1.1 post-review remediation | ✅ Complete (2026-12-12; commit `ab153cf`) |
+| ADR-0027 Amendment 1 — ACL inheritance | ✅ Accepted and implemented (2026-12-13; commit `048d487`); Windows CI pending |
+| V1.1 post-CI remediation 2 | ✅ Implemented (2026-12-14; commit `f16d2d2`); Windows CI pending |
+| V1.1 post-CI remediation 3 | ✅ Committed (2026-12-15; `98f9b9d`); Windows CI pending |
+| V1.1 post-CI remediation 4 | ✅ Committed (2026-12-15; `c012e82`); six failures resolved; Windows CI pending |
+| V1.1 post-CI remediation 4 Windows follow-up | ✅ Implemented (2026-12-17; uncommitted); Windows CI pending |
+| V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12): Increment 1 complete; Increment 2 blocked |
 
 Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,
 `release-doctor.toml` configuration, and CI policy/exit-code integration. Phase 8 added the
@@ -268,6 +358,27 @@ than adding a third description.
   an unknown target keeps `PROJ-009`. `--allow-incomplete` may pass the policy but never
   readiness. Rule-level target mismatch stays `NOT_APPLICABLE`; ADR-0007 is amended only at
   the audit claim level. ADR-0026.
+- **V1.1 SignTool trust:** ADR-0027 is accepted (2026-12-12) and interim execution is not
+  authorized. Increment 1 uses OS-known Program Files anchors, fixed-volume/NTFS and ACL
+  validation, reparse rejection, component containment, a minimal child environment, a
+  neutral working directory, and explicit absolute invocation. Increment 2 (`WinVerifyTrust`
+  + verified Microsoft publisher identity) is blocked pending reliable evidence;
+  `PUBLISHER_IDENTITY_VERIFIED` is false, `SIGNTOOL` is false, and no SignTool execution
+  occurs. `SEC-006`–`SEC-010` remain `SKIPPED`/`CAPABILITY_UNAVAILABLE` for a present
+  signature. Report schema `1.0`, rule IDs, package `1.0.0`, and exit codes are unchanged.
+- **V1.1 ACL inheritance (ADR-0027 Amendment 1, accepted 2026-12-13):** each object on the
+  trusted path is evaluated on its own owner and effective DACL. An `INHERIT_ONLY` ACE does
+  not control the storing object; it is evaluated on the child where it becomes effective.
+  A directory is rejected when an untrusted principal can create (`FILE_ADD_FILE`,
+  `FILE_ADD_SUBDIRECTORY`), replace/delete (`FILE_DELETE_CHILD`, `DELETE`), re-permission
+  (`WRITE_DAC`), or take ownership (`WRITE_OWNER`); an existing child with an untrusted owner
+  or dangerous effective ACE is rejected. `CREATOR OWNER`/`OWNER RIGHTS` are never added to
+  the trusted SID set and receive no blanket exemption. `OWNER RIGHTS` (`S-1-3-4`) is resolved
+  contextually against the object's already-validated owner, so an effective ACE naming it
+  is redundant and can never make an untrusted owner pass; `CREATOR OWNER` (`S-1-3-0`)
+  denotes a future child's creator and remains unresolved and fail-closed. Deny precedence is
+  not modelled and remains conservative. This amends only ADR-0027 §7.2.3/§7.2.4 and test
+  13; all other objectives are unchanged.
 - **Product identity:** the public name is **Python Desktop Release Auditor** (short name
   **Release Auditor**), positioned as "Security. Dependencies. Packaging. Release
   readiness." The distribution name, CLI `doctor`, import package `release_doctor`,
@@ -357,8 +468,30 @@ Completion evidence: `docs/phases/PHASE_08.md`.
 - `graphify-out/` is gitignored and regenerable. The local graph was refreshed after the
   Phase 8 structural change, the V1 release-preparation change, the V1 blocker remediation
   on 2026-12-05, the skill-provisioning and engine-fix change on 2026-12-06, V1.1 Phase 1
-  on 2026-12-09, V1.1 Phase 2 on 2026-12-10, V1.1 Phase 3 on 2026-12-11, and V1.1 Phase 4 on
-  2026-12-12. The Phase 3 refresh produced 2487 nodes, 7343 edges, and 188 communities; the
+  on 2026-12-09, V1.1 Phase 2 on 2026-12-10, V1.1 Phase 3 on 2026-12-11, V1.1 Phase 4 on
+  2026-12-12, the ADR-0027 Increment 1 change on 2026-12-12, the native-validation
+  documentation on 2026-12-12, the Windows CI failure remediation on 2026-12-13, the ACL
+  inheritance remediation on 2026-12-13, the post-CI remediation 2 on 2026-12-14, and
+  post-CI remediation 4 on 2026-12-17. The
+  Phase 3 refresh produced 2487 nodes, 7343 edges, and 188
+  communities; the ADR-0027/native-validation refresh produced 2795 nodes, 8284 edges,
+  and 210 communities, with queries resolving `evaluate_acl`, `WindowsSecurityBackend`,
+  `find_trusted_signtool`, `test_increment1_native.py`, and the evidence collector; the
+  Windows CI failure remediation refresh produced 2821 nodes, 8375 edges, and 216
+  communities, with queries resolving `_trusted_including_owner`, `_write_shell_script`,
+  `_shell_command`, and the proposed-semantics tests; the ACL inheritance remediation refresh
+  produced 2854 nodes, 8547 edges, and 216 communities; the post-CI remediation 2 refresh
+  produced 2875 nodes, 8646 edges, and 206 communities, with queries resolving
+  `_trustee_is_trusted`, `_owner_rights_ace`, `test_materialized_owner_rights_child_passes`,
+  `_to_bash_path`, and `_to_bash_path_list`; the post-CI remediation 4 refresh
+  (2026-12-17) produced **2898 nodes, 8676 edges, and 213 communities**, with queries
+  resolving `_git_config_environment`,
+  `test_bootstrap_clones_when_its_staging_path_exceeds_the_windows_limit`,
+  `test_effective_path_beats_a_launcher_that_prepends_a_real_git`, and `effective_path`.
+  The remediation 4 Windows follow-up refresh (2026-12-17) produced **2904 nodes, 8689
+  edges, and 215 communities**, with queries resolving `_native_profile_environment`,
+  `_bootstrap_environment`, and `test_bootstrap_environment_resolves_a_native_home`.
+  The
   Phase 4 refresh is verified with queries that resolve `target_coverage_gap`,
   `target_is_outside_validated_coverage`, `PROJ-012`, and the Phase 4 tests. `SKILL.md` is
   Markdown, so its fenced bootstrap code is not indexed as code symbols; the executable

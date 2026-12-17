@@ -1,22 +1,266 @@
-# Session Memory — V1.1 Phase 4 Target Coverage and Policy Handoff
+# Session Memory — V1.1 Post-CI Remediation 4 Windows Follow-up Handoff
 
-- **Date:** 2026-12-12
-- **Phase:** V1.1 Phase 4 complete (target coverage and policy); V1.1's planned remediation
-  (Phases 0–4) complete; V1 feature-complete
-- **Next phase:** none scheduled for V1.1. Further work is V1.2 feature work and needs a new
-  phase decision. Phase 7 (runtime smoke test) remains deferred and needs a superseding ADR
-  to [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
+- **Date:** 2026-12-17 (remediation 4 Windows follow-up); remediation 4 2026-12-15
+- **Phase:** V1.1 post-CI remediation 4 Windows follow-up implemented and **uncommitted** on
+  top of `c012e82` (remediation 4, committed); remediation 3 committed as `98f9b9d`;
+  post-CI remediation 2 committed as `f16d2d2` on top of `048d487`; ADR-0027 Amendment 1
+  **accepted** (Option B) and implemented; V1.1 Phase 4 complete; V1 feature-complete. The
+  V1.1 verdict remains **NOT READY**.
+- **Next phase:** a fresh Windows CI run is required on Python 3.11–3.13; native Windows
+  validation is pending. Further feature work is V1.2 and needs a new phase decision. Phase
+  7 remains deferred and needs a superseding ADR to
+  [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
 - **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
-- **Git state:** baseline `main` and `origin/main` at `e5f902c` (provisioning hardening);
-  the product rebranding and engine regression fixes are committed through `d39dd98`,
-  which is the revision pinned by `SKILL.md`. The later provisioning-hardening commit is
-  pushed but is not part of that pinned engine revision. The V1.1 Phase 0 documentation,
-  Phase 1 correctness fixes, Phase 2 provisioning changes, Phase 3 artifact changes, and
-  Phase 4 target-coverage changes are uncommitted.
+- **Git state:** branch `fix/v1.1-post-review-remediation` at `c012e82` (post-CI remediation
+  4; seven commits ahead of `origin/main`: `ab153cf`, `048d487`, `f16d2d2`, `08928de`,
+  `98f9b9d`, `e5221da`, and `c012e82`; `origin/fix/v1.1-post-review-remediation` is at
+  `c012e82`). The remediation 4 Windows follow-up changes are uncommitted and unstaged on top
+  of `c012e82`. Nothing was tagged or published, no earlier commit was rewritten, and the pin
+  `d39dd98` was not updated.
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
+
+## V1.1 post-CI remediation 4 Windows follow-up (2026-12-17, uncommitted)
+
+- **Tested commit:** `c012e8259110e7a00cb9ca3c00da3f3ea86d12f9` (branch head).
+- **Failed workflow:** GitHub Actions run `50001339083` (check suite `135145157543`).
+  Ubuntu 3.11–3.13 (`822 passed, 39 skipped`), `security gates`, and `clean-install package`
+  passed. All three Windows quality jobs reported `846 passed, 14 skipped, 1 failed`; the six
+  failures from run `49514199972` are resolved.
+- **Remaining failure:** `tests/integration/test_skill_bootstrap.py::test_bootstrap_never_prints_raw_git_output`
+  on Python 3.11, 3.12, and 3.13. The fake `git` marker proves the shim reached `fetch`, the
+  return code was `13`, and the class was `DNS`; only the `[redacted]` assertion failed.
+- **Root cause:** the restricted harness environment replaced `HOME` but omitted
+  `USERPROFILE`, `HOMEDRIVE`, and `HOMEPATH`. Native Windows Python's `Path.home()` ignores
+  `HOME`; the embedded sanitizer raised `RuntimeError`, failed closed, and produced no detail.
+- **Change (test-only):** `_bootstrap_environment()` now builds the subprocess environment;
+  `_native_profile_environment()` preserves the three native profile variables on Windows
+  while the synthetic `HOME`/`XDG_CACHE_HOME` stay for Git Bash; `env_overrides` is applied
+  last. New regression `test_bootstrap_environment_resolves_a_native_home` runs the exact
+  environment through native Python and asserts `Path.home()` resolves (native drive path and
+  `USERPROFILE` equality on Windows). `test_bootstrap_never_prints_raw_git_output` is
+  unchanged.
+- **Linux verification:** `818 passed, 44 skipped` (39 Windows-native + 5 PowerShell);
+  focused bootstrap module `59 passed, 5 skipped`; the focused related tests (8) passed;
+  Ruff check/format clean (218 files); Mypy clean (71 source files); security invariants OK;
+  `doctor 1.0.0`; `git diff --check` clean.
+- **Native Windows validation is pending; V1.1 remains NOT READY.**
+- **Not done:** commit, push, tag, publish, bundle rebuild, pin update, or Windows execution.
+- **Full record:** [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md)
+  §11–§12.
+
+## V1.1 post-CI remediation 4 (2026-12-15, commit `c012e82`)
+
+- **Tested base commit:** `98f9b9d00869eb85bce7a0adff15ff1311e675c7` (PR #1 head).
+- **Failed workflow:** GitHub Actions run `49514199972`. Ubuntu 3.11–3.13, `security gates`,
+  and `clean-install package` passed; all three Windows quality jobs failed at `Tests` with
+  the same six `test_skill_bootstrap.py` failures (`6 failed, 840 passed, 11 skipped`). Steps
+  after `Tests`, including the dedicated Windows-native trust step, were skipped.
+- **Diagnosis:** on Windows `bash` is Git for Windows' launcher, which prepends its own
+  directories to PATH and normalizes HOME, so Git's own `git` preceded the test shims and a
+  relative HOME arrived absolute. The path-length explanation for the custom-XDG-cache
+  failure remains an unresolved hypothesis until native Windows CI confirms it.
+- **Changes (test-only, `tests/integration/test_skill_bootstrap.py`):**
+  `_run_bootstrap(effective_path=…)` sets PATH from inside Bash; the relative-HOME test
+  assigns HOME in the test-only prelude; `_network_git_shim(marker=…)` records handled
+  sub-commands and the DNS tests assert the shim reached `fetch`; Windows test subprocesses
+  receive `core.longpaths=true` via `GIT_CONFIG_*`; the deep-path clone test asserts a loose
+  object whose staging path exceeds 259 characters (262; finished checkout 250).
+- **Tests:** four new regression tests: three `_POSIX_ONLY` launcher simulations,
+  intentionally skipped on native Windows where the real Git Bash launcher runs, and one
+  deep-path clone test that runs everywhere. No pre-existing test was deleted or weakened,
+  and none was converted into a skip or xfail.
+- **Linux verification:** `815 passed, 46 skipped` in the remediation sandbox (run as root;
+  two directory-permission tests skip as root). Integration verification as non-root:
+  `817 passed, 44 skipped` (39 Windows-native + 5 PowerShell), coverage 89% (7597 statements,
+  799 missed); focused bootstrap module `58 passed, 5 skipped`; Ruff check/format clean (218
+  files); Mypy clean (71 source files); security invariants OK; `doctor 1.0.0`;
+  `git diff --check` clean.
+- **Native Windows validation is pending; V1.1 remains NOT READY.**
+- **Not done at that point:** push, tag, publish, bundle rebuild, pin update, or Windows
+  execution; the changes were committed later as `c012e82`.
+- **Full record:** [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md).
+
+## V1.1 post-CI remediation 3 (2026-12-15, commit `98f9b9d`)
+
+- **Evidence:** GitHub Actions run `49286276576` at
+  `08928de88678423cd1cc6894f8c879758dfb51ef`. Ubuntu, security, and package jobs passed;
+  every Windows quality job failed at `Tests`. Job logs were unavailable to the GitHub
+  integration then used (HTTP 403), and annotations exposed only the step exit code, so the
+  exact failure list was unavailable.
+- **Issue A (test-only):** `_write_bootstrap_script` creates the temporary `.sh` with
+  `tempfile.mkstemp(..., dir=home)`, resolves the native path, and writes LF bytes;
+  `_run_bootstrap` passes `_to_bash_path(str(script_path))` to Bash and unlinks the same
+  native file. Regression: `test_bootstrap_script_is_readable_from_bash`.
+- **Issue B (test-only):** the collision wrapper records the sentinel basename;
+  `_recorded_sentinel_path` validates it and joins it to the native `repos` directory. The
+  “do not delete” and contents assertions are unchanged. Regression:
+  `test_recorded_sentinel_path_is_reconstructed_inside_repos`.
+- **Issue C (test-only):** `test_find_trusted_signtool_requires_an_acl_backend` monkeypatches
+  `release_doctor.parsing.authenticode.default_backend` to return `None`. Production backend
+  selection is unchanged. The 3.12/3.13-versus-3.11 split is not established: logs were
+  unavailable, the test was host-dependent on every Windows version, and the only
+  version-sensitive branch found is `os.path.isjunction` (3.12+), which is not proven to
+  change this result.
+- **Issue 5 (test-only):** added `_from_bash_path()` (`cygpath -w`) and compare the cloned
+  origin and the temporary remote in one canonical native form. The bootstrap’s own origin
+  check is unchanged.
+- **Tests:** `tests/integration/test_skill_bootstrap.py` → `54 passed, 5 skipped` (was 52
+  passed, 5 skipped); `tests/unit/parsing/test_authenticode.py` → `44 passed`. No test was
+  deleted, weakened, or converted to a skip.
+- **Graphify:** `graphify update .` exited `0` with 2883 nodes, 8667 edges, and 212
+  communities after the docs sync (the test-only refresh produced 2883 nodes, 8666 edges,
+  and 220 communities); queries resolve `_write_bootstrap_script`, `_from_bash_path`,
+  `_recorded_sentinel_path`, and the new regression tests.
+- **Local verification:** `813 passed, 44 skipped`; coverage `89%` (7597 statements, 799
+  missed); Ruff check/format clean (217 files); Mypy clean (71 source files); security
+  invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 44 skips are 39
+  Windows-native and 5 PowerShell (`pwsh` absent). Linux is not Windows evidence.
+- **Commit:** `98f9b9d` (`test: harden Windows bootstrap integration harness`; 11 files, 575
+  insertions, 52 deletions; `.obsidian/*` newline-only changes excluded).
+- **Not done:** push, tag, publish, bundle rebuild, pin update, or Windows execution.
+  Increment 1 remains partially validated until the next Windows run passes all six quality
+  matrix jobs.
+- **Full record:** [phases/V1_1_POST_CI_REMEDIATION_3.md](phases/V1_1_POST_CI_REMEDIATION_3.md).
+
+## V1.1 post-CI remediation 2 (2026-12-14, commit `f16d2d2`)
+
+- **Evidence:** GitHub Actions run `49217682770` at
+  `048d4871badbbccebee52706174f02a90f5c6599`; Ubuntu, security, and package jobs passed.
+  Windows 3.11 reported `32 failed, 801 passed, 11 skipped`; Windows 3.12/3.13 reported
+  `34 failed, 799 passed, 11 skipped`. Logs return HTTP 403, so only the two named native
+  ACL failures (`test_system32_acl_passes`, `test_program_files_acl_passes`) and
+  source-level diagnosis were available.
+- **Workstream A (test-only):** the Bash bootstrap harness converts genuine absolute Windows
+  paths with `cygpath -u`, converts Windows `PATH` lists segment-by-segment from `;` to `:`,
+  preserves relative negative-test values, and keeps `cwd` native. The missing-cache tests
+  use a test-only `unset HOME XDG_CACHE_HOME` prelude because Git Bash synthesizes `HOME` at
+  startup. Production cache validation and `SKILL.md` are unchanged.
+- **Workstream B:** `platform/windows_trust.py` resolves `OWNER RIGHTS` (`S-1-3-4`) against
+  the descriptor's already-validated owner and never adds it to `trusted_sids`.
+  `CREATOR OWNER` (`S-1-3-0`) stays distinct, unresolved, and fail-closed. An `OWNER RIGHTS`
+  ACE cannot rescue an untrusted owner or mask untrusted child creation; existing children
+  are still inspected on their own descriptors. This implements Amendment 1 §6.1 item 4; no
+  new ADR or public policy change.
+- **Tests:** unit file `64 passed` (was 55); native suite `39 tests` (was 37). No test was
+  deleted, weakened, or converted to a skip.
+- **Local verification:** `811 passed, 44 skipped`; coverage `89%` (7597 statements, 799
+  missed); Ruff check/format clean (216 files); Mypy clean (71 source files); security
+  invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 44 skips are 39
+  Windows-native and 5 PowerShell (`pwsh` absent). Linux is not Windows evidence.
+- **GitHub-evidence limitation:** the exact 32/34 failure list was never retrievable, so the
+  harness fixes rest on the two named ACL failures plus source-level diagnosis. A new
+  Windows failure with a different cause is possible and must be reported honestly.
+- **Not done:** commit, push, tag, publish, bundle rebuild, pin update, or Windows execution.
+  Increment 1 remains partially validated until the next Windows run passes all six quality
+  matrix jobs.
+- **Full record:** [phases/V1_1_POST_CI_REMEDIATION_2.md](phases/V1_1_POST_CI_REMEDIATION_2.md).
+
+## V1.1 ACL inheritance remediation (2026-12-13, commit `048d487`)
+
+- **Evidence:** GitHub Actions run `48995275868` at
+  `ab153cf005c683334bd8fbe6134475bca89598bb`; all three Windows Python jobs reported
+  `39 failed, 754 passed, 11 skipped`; Ubuntu/security/package jobs passed.
+- **Decision:** the owner accepted
+  [ADR-0027 Amendment 1](adr/ADR-0027-amendment-1-ace-inheritance-semantics.md) with
+  **Option B** on 2026-12-13. The amendment changes ADR-0027 §7.2.3/§7.2.4 and acceptance
+  test 13 only; all other objectives and fail-closed conditions are unchanged. There is no
+  blanket `CREATOR OWNER`/`OWNER RIGHTS` exemption.
+- **Evaluator change:** `src/release_doctor/platform/windows_trust.py` separates the
+  current-object claim from child propagation. An `INHERIT_ONLY` ACE is ineffective on the
+  storing object and is evaluated on the child; a directory is rejected if an untrusted
+  principal can create, replace, delete, re-permission, or take ownership of a child. Generic
+  rights are expanded; a dangerous inherit-only ACE with no inheritance flag fails closed.
+  `parsing/authenticode.py` already inspects every path component and the executable, so no
+  change was required there.
+- **Tests:** the three former strict-xfail cases are now normal passing tests
+  (`tests/unit/platform/test_windows_trust.py` → `55 passed`, no xfail). New native cases in
+  `tests/windows/test_increment1_native.py` (37 tests) cover the stock CREATOR OWNER ACE,
+  harmless inherit-only grants, untrusted child creation, existing-child owner/DACL failures,
+  and NULL DACLs. No test was deleted, weakened, or converted to a skip.
+- **Harness fixes retained:** temporary `.sh` bootstrap (WinError 206), Git Bash runner
+  invocation (WinError 193), short `RUNNER_TEMP` PowerShell cache root, LF UTF-8 scripts, and
+  the trusted-owner fixture.
+- **Invariants:** `PUBLISHER_IDENTITY_VERIFIED` false, `SIGNTOOL` unavailable,
+  `SigntoolVerifier.from_host()` cannot return an executable verifier, no interim mode or
+  environment bypass, no SignTool process, planted-executable test retained. Report schema
+  `1.0`, package `1.0.0`, rule catalog `2026.12.5`, and skill pin unchanged.
+- **Local verification:** `802 passed, 42 skipped`; coverage `89%` (7589 statements, 800
+  missed); Ruff check/format clean (215 files); Mypy clean (71 source files); security
+  invariants OK; `doctor 1.0.0`; `git diff --check` clean. The 42 skips are 37 native-Windows
+  and 5 PowerShell (`pwsh` absent). Linux is not Windows evidence.
+- **Outstanding:** re-run Windows CI on 3.11–3.13.
+- **Full record:** [phases/V1_1_ACL_INHERITANCE_REMEDIATION.md](phases/V1_1_ACL_INHERITANCE_REMEDIATION.md).
+- **Prior harness record:** [phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md](phases/V1_1_WINDOWS_CI_FAILURE_REMEDIATION.md).
+
+
+## V1.1 SignTool trust implementation (2026-12-12, commit `ab153cf`)
+
+- ADR-0027 accepted by the owner on 2026-12-12. Interim SignTool execution is **not**
+  permitted in V1.1.
+- **Increment 1 complete and locally verified.** New `platform/known_folders.py`
+  (`SHGetKnownFolderPath`) and `platform/windows_trust.py` (pure ACL evaluator + `ctypes`
+  backend); `parsing/authenticode.py` now uses OS-known anchors, fixed-volume/NTFS and ACL
+  validation, reparse rejection, direct-child containment, minimal child environment, neutral
+  working directory, and explicit absolute invocation. `capabilities.SIGNTOOL` is true only
+  for a publisher-verified tool.
+- **Increment 2 blocked.** No reliable Microsoft publisher identity evidence (subject,
+  issuer, root, thumbprint, rotation) is available. `PUBLISHER_IDENTITY_VERIFIED = False`;
+  `SigntoolVerifier.from_host` returns `None`; no `WinVerifyTrust` call is wired into
+  execution. `SEC-006`–`SEC-010` remain `SKIPPED`/`CAPABILITY_UNAVAILABLE` for a present
+  signature.
+- **Verification:** `770 passed, 34 skipped` (5 PowerShell + 29 native-Windows skips);
+  `775 passed, 29 skipped` with `pwsh`; `775 passed, 29 skipped` on Python 3.11.18 and
+  3.12.16 with `pwsh`; coverage `89%` (7547 statements, 801 missed); Ruff check/format clean
+  (212 files); Mypy clean (71 source files); security invariants OK; `doctor 1.0.0`;
+  `git diff --check` clean.
+- **Windows-native validation:** the native suite (`tests/windows/test_increment1_native.py`,
+  39 tests since the 2026-12-14 OWNER RIGHTS cases; 29 at this increment); a `windows-latest`
+  step was added to `.github/workflows/ci.yml`. It has not run on Windows in this
+  environment, so Increment 1 is **partially validated**. Real SDK discovery,
+  ACL/junction/mount-point rejection, `WinVerifyTrust` identity, valid/invalid/unsigned/
+  tampered artifacts, 32/64-bit Python, PowerShell 5.1/7, and network-disabled verification
+  remain outstanding.
+- **Publisher evidence:** none. `scripts/collect_signtool_identity.py` is prepared to inspect
+  a genuine SDK without executing SignTool; no Windows host or genuine SDK is available.
+  Increment 2 is **blocked**.
+- **Release:** V1.1 remains `NOT READY`. Full records:
+  [phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md](phases/V1_1_SIGNTOOL_TRUST_IMPLEMENTATION.md)
+  and [phases/V1_1_WINDOWS_TRUST_VALIDATION.md](phases/V1_1_WINDOWS_TRUST_VALIDATION.md).
+- No commit, push, tag, publication, or bundle build occurred.
+
+## V1.1 post-review remediation (2026-12-12, commit `ab153cf`)
+
+- Full record: [phases/V1_1_POST_REVIEW_REMEDIATION.md](phases/V1_1_POST_REVIEW_REMEDIATION.md).
+- P1: `parsing/authenticode.py` discovers SignTool only on a Windows host, only below an
+  absolute `%ProgramFiles*%\Windows Kits\{10,8.1}\bin\<version>\<arch>` root, only as a
+  non-symlink console PE whose machine type matches its architecture directory, never from
+  `PATH`/CWD/project/artifact, and re-resolves it before each run.
+  `platform/capabilities.py` derives `SIGNTOOL` from the same discovery. The planted-tool
+  reproduction no longer executes and reports `SEC-006`–`SEC-010`
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
+- P2: non-Windows hosts never run a same-named tool; only recognized failure markers produce
+  `INVALID`, and unrecognized output is `UNVERIFIED` (leaving `SEC-007`/`SEC-008` skipped).
+- P3: a fatal artifact root error makes security checks `ERROR` with the root cause and a
+  `SYS-003`; `engine/runner.py` deduplicates identical `(code, message)` errors so the
+  artifact and security modules contribute one record. Bounded partial inventories stay
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE` with the specific skipped-entry or scan-error reason.
+- Also fixed: `setuptools.setup(...)` attribute-call detection; stale README runtime-smoke
+  statement. The dead `EngineStatus.FAILED` branch and `CAPABILITY_UNAVAILABLE` reuse were
+  confirmed and left unchanged.
+- P4: run `48973202504` fails all six quality jobs at `Tests`; logs return HTTP 403 and
+  annotations expose only exit code 1. The candidate tree passes locally on Python
+  3.11.18/3.12.16/3.13.15, in a depth-1 tagless clone, in a fresh latest-dependency venv,
+  and with `pwsh` 7.4.6 (`725 passed`). SignTool cannot explain the Ubuntu failures. Two
+  bootstrap tests were hardened for Windows/root portability, but the remote cause is not
+  established.
+- Verification: `720 passed, 5 skipped`; `725 passed` with `pwsh`; coverage `92%` (7074
+  statements, 578 missed); Ruff check/format clean (201 files); Mypy clean (69 source
+  files); security invariants OK; `doctor 1.0.0`; `git diff --check` clean.
+- Not done: commit, push, tag, publish, bundle rebuild, pin update, ADR, or Windows-native
+  and real-Authenticode execution. The V1.1 release remains `NOT READY`.
 
 > **Release-state correction (verified 2026-12-12).** The annotated tag `v1.0.0` exists
 > locally and on `origin` and points at `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (tag
@@ -825,17 +1069,19 @@ the Phase 2 master prompt and closed the gaps:
 | Cross-platform CI | Linux + Windows, Python 3.11–3.13; clean-install package job |
 | Release workflow | Tag-triggered sdist/wheel build, `twine check`, wheel verification, GitHub release |
 | Runtime execution | None (V1.1; ADR-0009) |
+| SignTool trust | ADR-0027 accepted; Increment 1 implemented; Increment 2 blocked; `SIGNTOOL` false; no SignTool execution |
+| ACL inheritance | ADR-0027 Amendment 1 accepted (Option B); inherit-only ACEs evaluated on children; children inspected directly; no blanket `CREATOR OWNER` exemption |
 | `SKILL.md` | Canonical; pins full SHA `d39dd988efdc314234e1d329e03ffc9346fadc8a`; Bash 3.2+ and PowerShell 5.1+; bundle is byte-identical (ADR-0019, ADR-0024) |
 | Bundle layout | `python-desktop-release-auditor/` containing `SKILL.md` + `src/` + `scripts/` + `schemas/` + `engine-manifest.json` + public docs; built by `scripts/build_agensi_bundle.py` (ADR-0020, ADR-0022) |
 | Bundle integrity | `engine-manifest.json` (`manifest_version` 1) + `scripts/verify_engine.py`; embedded byte-for-byte in both bootstraps; integrity record, not a signature |
 | Git-error handling | `scripts/sanitize_git_error.py`, fail-closed; raw Git output and credentials are never printed |
 | Python baseline | 3.11+ |
 | Runtime dependencies | None (stdlib only) |
-| Tests | **696 passed, 5 skipped** |
-| Coverage | **92%** (6930 statements, 578 missed) |
+| Tests | **818 passed, 44 skipped** (39 Windows-native + 5 PowerShell; remediation 4 Windows follow-up) |
+| Coverage | **89%** (7597 statements, 799 missed) |
 | Rule catalog | `2026.12.5` |
 | Ruff | Clean |
-| Mypy | Clean, 69 source files |
+| Mypy | Clean, 71 source files |
 | CLI version | `doctor 1.0.0` (V1.1 tree unreleased; published `v1.0.0` is pre-rebranding) |
 
 ## 3. Implemented fingerprinting capabilities
@@ -997,12 +1243,16 @@ cd "<repository root>"
 .venv/bin/python scripts/check_security_invariants.py
 ```
 
-Next action: V1.1 Phase 4 is complete, so V1.1's planned remediation (Phases 0–4) is done.
-There is no scheduled V1.1 remediation left; further work is V1.2 feature work and needs a
-new phase decision with its own ADR, rule IDs, fixtures, and Windows evidence. Do not
-implement runtime execution without an explicit go/no-go decision and a superseding ADR to
-ADR-0009. Keep `SKILL.md`, `docs/CLI.md`, `docs/LIMITATIONS.md`, and `docs/RELEASING.md`
-synchronized.
+Next action: the V1.1 post-CI remediation 4 Windows follow-up is implemented and uncommitted
+on top of `c012e82`. Review, commit, push, and obtain a fresh Windows CI run on Python
+3.11–3.13; require all six quality matrix jobs to pass, including the dedicated Windows-native
+trust step. Native Windows validation is pending; Linux is not Windows evidence, and V1.1
+remains NOT READY.
+Then continue with the remaining Windows/Authenticode evidence. Further work is V1.2 feature
+work and needs a new phase decision with its own ADR, rule IDs, fixtures, and Windows
+evidence. Do not implement runtime execution without an explicit go/no-go decision and a
+superseding ADR to ADR-0009. Keep `SKILL.md`, `docs/CLI.md`, `docs/LIMITATIONS.md`, and
+`docs/RELEASING.md` synchronized.
 
 ## 10. Prompt archive
 
@@ -1042,7 +1292,33 @@ The Phase 3 refresh exited `0` and produced 2487 nodes, 7343 edges, and 188 comm
 Phase 4 refresh exited `0` and produced 2519 nodes, 7406 edges, and 205 communities;
 follow-up queries resolved `target_coverage_gap`,
 `target_is_outside_validated_coverage`, `PROJ-012`, and the
-`test_phase4_target_policy.py` cases, confirming the changed area is in the graph.
+`test_phase4_target_policy.py` cases, confirming the changed area is in the graph. The
+latest ADR-0027/native-validation refresh exited `0` and produced 2795 nodes, 8284 edges,
+and 210 communities; queries resolved `evaluate_acl`, `WindowsSecurityBackend`,
+`find_trusted_signtool`, `test_increment1_native.py`, and the evidence collector. The
+Windows CI failure remediation refresh exited `0` and produced 2821 nodes, 8375 edges, and
+216 communities; queries resolved `_trusted_including_owner`, `_write_shell_script`,
+`_shell_command`, and the proposed-semantics test cases. The ACL inheritance remediation
+refresh (2026-12-14) exited `0` and produced **2854 nodes, 8547 edges, and 216 communities**;
+queries resolved `evaluate_acl`, `inspect_acl_chain`, the inheritance helpers,
+`_creator_owner_ace`, `_trusted_including_owner`, `_validate_directory_chain`, and the new
+unit/native test cases. The post-CI remediation 2 refresh (2026-12-14) exited `0` and
+produced **2875 nodes, 8646 edges, and 206 communities**; queries resolved
+`evaluate_acl`, `_trustee_is_trusted`, `_owner_rights_ace`,
+`test_materialized_owner_rights_child_passes`, `_to_bash_path`, and `_to_bash_path_list`.
+The post-CI remediation 3 refresh (2026-12-15) exited `0` and produced **2883 nodes, 8666
+edges, and 220 communities**; a second refresh after the docs sync produced **2883 nodes,
+8667 edges, and 212 communities**. Queries resolved `_write_bootstrap_script`,
+`_from_bash_path`, `_recorded_sentinel_path`,
+`test_bootstrap_script_is_readable_from_bash`, and
+`test_bootstrap_does_not_delete_a_preexisting_temporary_directory`.
+The post-CI remediation 4 refresh (2026-12-17) exited `0` and produced **2898 nodes, 8676
+edges, and 213 communities**; queries resolved `_git_config_environment`,
+`test_bootstrap_clones_when_its_staging_path_exceeds_the_windows_limit`,
+`test_effective_path_beats_a_launcher_that_prepends_a_real_git`, and `effective_path`.
+The remediation 4 Windows follow-up refresh (2026-12-17) exited `0` and produced **2904
+nodes, 8689 edges, and 215 communities**; queries resolved `_native_profile_environment`,
+`_bootstrap_environment`, and `test_bootstrap_environment_resolves_a_native_home`.
 `SKILL.md` is a Markdown contract; its fenced bootstrap code is not indexed as code symbols,
 so the executable tests remain the proof.
 

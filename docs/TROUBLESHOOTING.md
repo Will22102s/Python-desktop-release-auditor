@@ -140,12 +140,18 @@ The bootstrap never installs Python or a project dependency.
 ## `SEC-006` is skipped or unverified
 
 - An absent embedded certificate table is reported as `SEC-006`.
-- A present signature needs SignTool to validate. Without SignTool the check is
-  `SKIPPED`/`CAPABILITY_UNAVAILABLE`; with an unrecognized localized output it becomes
-  `UNVERIFIED`.
+- A present signature needs a publisher-verified SignTool to validate. In this
+  implementation Increment 1 (confinement) is implemented but Increment 2 (publisher
+  identity) is blocked, so the check is `SKIPPED`/`CAPABILITY_UNAVAILABLE`; with an
+  unrecognized localized output it would become `UNVERIFIED`.
 - Catalog-signed files are not detected as signed by the embedded-table check.
 
-Run on Windows with SignTool on `PATH` when signature validity matters.
+SignTool is discovered only under an OS-known Program Files anchor on a Windows host, after
+fixed-volume/NTFS, ACL, reparse, and containment checks. Setting `ProgramFiles`,
+`ProgramFiles(x86)`, or `ProgramW6432`, putting a `signtool`/`signtool.exe` on `PATH`, in the
+current working directory, or in the inspected project does not enable verification.
+Installing the Windows SDK is necessary but not sufficient until Increment 2 verifies the
+Microsoft publisher identity.
 
 ## The audit is slower than expected
 

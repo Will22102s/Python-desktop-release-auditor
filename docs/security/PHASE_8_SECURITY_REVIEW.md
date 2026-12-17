@@ -87,10 +87,17 @@ subprocess.run(
 ```
 
 - Fixed argument list; no shell; no user-controlled extra arguments.
-- The executable is resolved from `signtool`/`signtool.exe` on `PATH`, not from the
-  inspected project.
-- A missing tool returns `None` and the check is `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
-- Output is bounded and parsed conservatively; unrecognized output is `UNVERIFIED`.
+- ADR-0027 supersedes the Phase 8 discovery/execution controls: discovery uses OS-known
+  Program Files anchors, fixed-volume/NTFS and ACL validation, reparse rejection, and
+  component containment; the child receives a minimal environment, a neutral working
+  directory, and an explicit absolute executable. `ProgramFiles*`, `PATH`, the current
+  working directory, relative `PATH` entries, the inspected project, and the artifact root
+  are never searched. See the V1.1 SignTool trust implementation record.
+- Increment 2 (publisher identity) is blocked, so the host verifier is never constructed and
+  no SignTool execution occurs. A missing or untrusted tool returns `None` and the check is
+  `SKIPPED`/`CAPABILITY_UNAVAILABLE`.
+- Output is bounded and parsed conservatively; only positive failure markers produce
+  `INVALID`, and unrecognized output is `UNVERIFIED`.
 - This is not a sandbox; the security model documents that limitation.
 
 ## Phase 8 new surface review

@@ -130,10 +130,7 @@ class SecurityModule:
                         module_id=_MODULE_ID,
                         status=CheckStatus.SKIPPED,
                         skip_reason=SkipReason.CAPABILITY_UNAVAILABLE,
-                        detail=(
-                            "The secret scan did not complete within the configured bounds, "
-                            "so a clean result cannot be claimed."
-                        ),
+                        detail=_scan_incomplete_detail(project_scan, artifact_scan),
                     )
                 )
             else:
@@ -257,6 +254,19 @@ class SecurityModule:
             )
         )
 
+        # A fatal artifact root error is an engine error for this module too. The
+        # artifact module reports the same message for the shared root; the engine
+        # collapses identical (code, message) records so the report has one SYS-003.
+        inventory = artifact_scan.inventory
+        if inventory is not None and inventory.error is not None:
+            errors.append(
+                ModuleError(
+                    code="SYS-003",
+                    message=inventory.error,
+                    module_id=_MODULE_ID,
+                )
+            )
+
         return ModuleResult(
             module_id=self.module_id,
             module_name=self.module_name,
@@ -333,6 +343,32 @@ def _scan_project(context: DiagnosticContext) -> _ProjectScan:
         complete=scan.complete,
         notes=tuple(sorted(notes)),
     )
+
+
+def _scan_incomplete_detail(project_scan: _ProjectScan, artifact_scan: _ArtifactScan) -> str:
+    """Explain why a clean secret-scan result cannot be claimed.
+
+    A fatal artifact error is reported as such instead of being described as a
+    configured bound, and a partial inventory keeps its specific reason.
+    """
+    if not project_scan.complete:
+        return (
+            "The project secret scan did not complete within the configured bounds, "
+            "so a clean result cannot be claimed."
+        )
+    inventory = artifact_scan.inventory
+    if inventory is not None and inventory.error is not None:
+        return (
+            f"The release artifact could not be inspected ({inventory.error}); "
+            "a clean result cannot be claimed."
+        )
+    reason = inventory.incomplete_reason if inventory is not None else None
+    if reason:
+        return (
+            f"The release artifact inventory is incomplete ({reason}); "
+            "a clean result cannot be claimed."
+        )
+    return "The release artifact inventory is incomplete; a clean result cannot be claimed."
 
 
 def _scan_artifact(context: DiagnosticContext) -> _ArtifactScan:
@@ -630,7 +666,13 @@ def _add_signature_checks(
 
     verifier = module._verifier
     if verifier is None and context.host.capabilities.get("SIGNTOOL", False):
-        verifier = SigntoolVerifier.from_host()
+        verifier = SigntoolVerifier.from_host(
+            context.host.os,
+            host_arch=context.host.arch,
+            excluded_roots=tuple(
+                root for root in (context.project_root, context.artifact_root) if root is not None
+            ),
+        )
     if verifier is None:
         for rule_id in ("SEC-006", "SEC-007", "SEC-008", "SEC-009", "SEC-010"):
             checks.append(
@@ -641,8 +683,9 @@ def _add_signature_checks(
                     status=CheckStatus.SKIPPED,
                     skip_reason=SkipReason.CAPABILITY_UNAVAILABLE,
                     detail=(
-                        "An embedded signature is present, but no Authenticode verifier "
-                        "(SignTool/WinVerifyTrust) is available on this host."
+                        "An embedded signature is present, but no publisher-verified "
+                        "Authenticode verifier is available on this host. SignTool execution "
+                        "requires both ADR-0027 trust increments."
                     ),
                 )
             )
@@ -996,14 +1039,36 @@ def _artifact_scan_incomplete(
     rule_id: str,
     inventory: ArtifactInventory | None = None,
 ) -> CheckResult:
-    detail = "The release artifact scan did not complete within the configured bounds."
-    if inventory is not None:
-        reason = inventory.incomplete_reason
-        if reason:
-            detail = (
-                f"The release artifact inventory is incomplete ({reason}); a clean "
-                "result or absence cannot be proven."
-            )
+    """Return the coverage-aware result for an incomplete artifact inventory.
+
+    A fatal inventory error is an ``ERROR`` because nothing could be inspected:
+    the artifact module owns the single ``SYS-003`` record for the shared root
+    failure, so the security module does not add a duplicate. A bounded partial
+    inventory stays ``SKIPPED``/``CAPABILITY_UNAVAILABLE`` with the actual reason
+    (skipped entries or scan errors), never a generic bound description.
+    """
+    if inventory is not None and inventory.error is not None:
+        return make_check(
+            catalog,
+            rule_id,
+            module_id=_MODULE_ID,
+            status=CheckStatus.ERROR,
+            detail=(
+                f"The release artifact could not be inspected ({inventory.error}); "
+                "no conclusion can be drawn."
+            ),
+        )
+    reason = inventory.incomplete_reason if inventory is not None else None
+    if reason:
+        detail = (
+            f"The release artifact inventory is incomplete ({reason}); a clean "
+            "result or absence cannot be proven."
+        )
+    else:
+        detail = (
+            "The release artifact inventory is incomplete; a clean result or absence "
+            "cannot be proven."
+        )
     return make_check(
         catalog,
         rule_id,

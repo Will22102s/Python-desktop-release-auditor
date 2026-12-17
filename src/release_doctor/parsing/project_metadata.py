@@ -702,7 +702,7 @@ def _parse_setup_py(
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        func_name = node.func.id if isinstance(node.func, ast.Name) else None
+        func_name = _setup_call_name(node.func)
         if func_name != "setup":
             continue
         for keyword in node.keywords:
@@ -766,6 +766,21 @@ def _parse_setup_py(
         scripts=tuple(scripts),
         packagers=tuple(sorted(packagers)),
     )
+
+
+def _setup_call_name(func: ast.expr) -> str | None:
+    """Return the called attribute name for ``setup(...)`` or ``pkg.setup(...)``.
+
+    Canonical ``setup.py`` files call either a bare ``setup`` after a
+    ``from setuptools import setup`` import or an attribute form such as
+    ``setuptools.setup(...)`` / ``distutils.core.setup(...)``. Only the literal
+    call name is inspected; the script is never executed.
+    """
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
 
 
 def _add_setup_packager(packagers: set[str], module: str) -> None:

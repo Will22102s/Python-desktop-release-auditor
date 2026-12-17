@@ -1,6 +1,8 @@
 # Current Status
 
-- **Verified:** 2026-12-15 (post-CI remediation 3: bootstrap script placement, native
+- **Verified:** 2026-12-17 (post-CI remediation 4 integration: Git Bash launcher PATH/HOME
+  handling, fake-`git` execution proof, and long-path staging clone; Linux verified, Windows
+  CI re-run pending) and 2026-12-15 (post-CI remediation 3: bootstrap script placement, native
   sentinel reconstruction, host-independent ACL-backend test, and clone-origin normalization;
   Windows CI re-run pending) and 2026-12-14 (post-CI remediation 2: Git Bash path harness and
   contextual `OWNER RIGHTS`; Windows CI re-run pending) and 2026-12-13 (ACL inheritance
@@ -12,9 +14,10 @@
 - **Baseline commit:** `61dae3d7bf6414256945ec8b7fb879c7dd76ca9a` (V1.1 review candidate);
   the branch now carries local commits `ab153cf` (post-review remediation and trust
   validation), `048d487` (ACL inheritance), `f16d2d2` (post-CI remediation 2), `08928de`
-  (status/handoff record), and `98f9b9d` (post-CI remediation 3), plus a follow-up docs
-  commit recording this status/handoff sync. Nothing has been pushed, tagged, or published
-  from these commits.
+  (status/handoff record), and `98f9b9d` (post-CI remediation 3; the PR #1 head tested by run
+  `49514199972`), plus a follow-up docs commit recording the status/handoff sync. The branch
+  exists on `origin` at `98f9b9d`; the docs commit and the post-CI remediation 4 changes are
+  local. Nothing has been tagged or published from these commits.
 - **Phase:** Phases 0–6 and 8 complete; Phase 7 deferred (V1.1). V1 is feature-complete and
   release-prepared as `1.0.0`. The annotated `v1.0.0` tag exists at
   `1a14dc0b79d9d94b705acbb2d9e8b7f836383777` (created 2026-12-05, mirrored on `origin`, with
@@ -32,12 +35,63 @@
 > This page records what was verified in the repository, not what is planned. Planned work
 > lives in [[NEXT_STEPS]] and [[phases/V1_1_ROADMAP]].
 
+## Post-CI remediation 4 (2026-12-15)
+
+- **Status:** implemented and **uncommitted**; the new Windows CI run is **pending**. The V1.1
+  verdict stays `NOT READY`.
+- **Trigger:** GitHub Actions run `49514199972` (check suite `133844398739`, event
+  `pull_request`) at commit `98f9b9d00869eb85bce7a0adff15ff1311e675c7`, the tested PR head.
+  Ubuntu 3.11–3.13, `security gates`, and `clean-install package` passed. All three Windows
+  quality jobs failed at `Tests` with `6 failed, 840 passed, 11 skipped`, identical on Python
+  3.11, 3.12, and 3.13. The GitHub integration used by the remediation author received HTTP
+  403 for the job logs; the owner supplied the log archive, and an independent connected
+  GitHub reader subsequently retrieved the decoded job logs. The public jobs API confirmed
+  the failing step.
+- **The six Windows failures** (all `tests/integration/test_skill_bootstrap.py`):
+  `test_bootstrap_reports_missing_git` (exit 13, expected 10),
+  `test_posix_bootstrap_rejects_a_relative_home` (cwd-resolved path instead of the
+  absolute-HOME message),
+  `test_posix_bootstrap_reuses_a_custom_xdg_cache_offline` (fetch failed, `class=UNKNOWN`),
+  and `test_sanitizer_failure_is_fail_closed`, `test_bootstrap_never_prints_raw_git_output`,
+  `test_offline_dns_failure_runs_no_audit_and_writes_no_report` (`class=UNKNOWN`, expected
+  `class=DNS`). No `tests/windows` test failed, but the dedicated Windows-native trust step,
+  SignTool evidence, security-invariant, and smoke steps were skipped because `Tests`
+  failed first.
+- **Causes.** Confirmed or very likely: on Windows `bash` is Git for Windows' launcher
+  (`git-wrapper.c`), which prepends `<root>\<msystem>\bin;<root>\usr\bin;<HOME>\bin;`
+  (`ucrt64` on Git `2.56.1.windows.2`, the version in the failed run) to PATH, so Git's own
+  `git` preceded the test directory and the fake `git`, and a relative HOME reached the script
+  already absolute. Unresolved hypothesis, not observed: `core.longpaths` is off (system
+  config disabled), and the staging clone's deepest object path is 259 characters in the
+  passing clone test and 260 in the failing one.
+- **Changes (test-only, `tests/integration/test_skill_bootstrap.py`).** `effective_path=` sets
+  PATH from inside Bash; the relative-HOME test assigns HOME in the test-only prelude; the fake
+  `git` records a marker and the DNS tests assert it reached `fetch`; Windows subprocesses set
+  `core.longpaths` through `GIT_CONFIG_*`. No production code, `SKILL.md`, schema, catalog,
+  policy default, exit code, CI workflow, or version changed.
+- **Tests:** four new regression tests (three POSIX launcher simulations with failure controls,
+  one deep-path clone test); the module is `57 passed, 6 skipped` as root (`58 passed, 5
+  skipped` as non-root; the extra skip is a directory-permission test that does not run as
+  root). No pre-existing test was deleted or weakened, and none was converted into a skip or
+  xfail. Three new POSIX-only launcher simulations are intentionally skipped on native
+  Windows; Windows runs the actual Git Bash launcher through the Windows integration tests.
+- **Local verification:** `815 passed, 46 skipped` in the remediation sandbox (Linux, root;
+  39 native-Windows, 5 PowerShell, 2 root-only permission checks); `817 passed, 44 skipped`
+  in the integration run (Linux, non-root); coverage `89%` (7597 statements, 799 missed);
+  Ruff check/format clean (218 files); Mypy clean (71 source files); security invariants OK;
+  `doctor 1.0.0`; `git diff --check` clean.
+- **Outstanding:** review, commit, push, and a fresh Windows CI run. All six quality matrix
+  jobs on Python 3.11–3.13 must pass, including the dedicated Windows-native trust step; Linux
+  results are not Windows evidence. SignTool stays disabled and publisher identity unverified.
+  Record: [[phases/V1_1_POST_CI_REMEDIATION_4]].
+
 ## Post-CI remediation 3 (2026-12-15)
 
 - **Trigger:** GitHub Actions run `49286276576` at commit
   `08928de88678423cd1cc6894f8c879758dfb51ef`. Ubuntu, security, and package jobs passed;
-  all three Windows quality jobs failed at `Tests`. Job logs return HTTP 403 and annotations
-  expose only the step exit code, so the exact failure list was unavailable.
+  all three Windows quality jobs failed at `Tests`. The GitHub integration used at the time
+  received HTTP 403 for job logs and annotations exposed only the step exit code, so the
+  exact failure list was unavailable.
 - **Issue A — bootstrap script placement (test-only).** `_run_bootstrap()` now creates the
   temporary `.sh` file with `tempfile.mkstemp(..., dir=home)` in the native `home` directory,
   resolves it, converts the native path with `_to_bash_path`, and writes LF bytes. Git Bash

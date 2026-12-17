@@ -3,12 +3,26 @@
 > Persistent brief for AI agents working in this repository. Loaded via `opencode.json`.
 > Keep this file current at the end of every phase.
 
-## 0. Resume snapshot (2026-12-15)
+## 0. Resume snapshot (2026-12-17)
 
+- **Post-CI remediation 4 implemented and uncommitted; Windows CI pending. V1.1 remains NOT
+  READY.** Tested base commit `98f9b9d00869eb85bce7a0adff15ff1311e675c7`; GitHub Actions run
+  `49514199972` passed Ubuntu, security, and package jobs but failed all three Windows jobs
+  at `Tests` with six `test_skill_bootstrap.py` failures (840 passed, 11 skipped). On
+  Windows `bash` is Git for Windows' launcher, which prepends its directories to PATH and
+  normalizes HOME; the harness now sets effective PATH/HOME from inside Bash
+  (`effective_path=`, prelude), proves the fake `git` ran via a marker, and enables
+  `core.longpaths=true` for Windows test subprocesses via `GIT_CONFIG_*`. Test-only; four
+  new regression tests (three `_POSIX_ONLY`, intentionally skipped on Windows). Linux
+  verification: `815 passed, 46 skipped` as root (`817 passed, 44 skipped` as non-root in
+  the integration run). Record:
+  [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md). Native
+  Windows validation is pending; Linux is not Windows evidence.
 - **Post-CI remediation 3 committed as `98f9b9d`; Windows CI pending.** GitHub Actions
   run `49286276576` at `08928de88678423cd1cc6894f8c879758dfb51ef` passed Ubuntu, security,
-  and package jobs but failed every Windows job at `Tests`; logs return HTTP 403 and
-  annotations expose only the step exit code. Four test-only corrections are committed:
+  and package jobs but failed every Windows job at `Tests`; job logs were unavailable (HTTP
+  403 for the integration then used) and annotations expose only the step exit code. Four
+  test-only corrections are committed:
   (A) the temporary Bash bootstrap script is created under the native `home` directory
   and passed to Bash as a converted native path; (B) the sentinel test records only the
   basename and reconstructs it below `repos`; (C)
@@ -205,6 +219,7 @@ intended to ship as an Agensi SKILL.md product with bundled Python utilities.
 | ADR-0027 Amendment 1 — ACL inheritance | ✅ Accepted and implemented (2026-12-13; commit `048d487`); Windows CI pending |
 | V1.1 post-CI remediation 2 | ✅ Implemented (2026-12-14; commit `f16d2d2`); Windows CI pending |
 | V1.1 post-CI remediation 3 | ✅ Committed (2026-12-15; `98f9b9d`); Windows CI pending |
+| V1.1 post-CI remediation 4 | ✅ Implemented (2026-12-15; uncommitted); Windows CI pending |
 | V1.1 SignTool trust implementation | 🟡 Partial (2026-12-12): Increment 1 complete; Increment 2 blocked |
 
 Phase 6 produced the JSON/Markdown/HTML writers, artifact-manifest integration,
@@ -445,7 +460,8 @@ Completion evidence: `docs/phases/PHASE_08.md`.
   on 2026-12-09, V1.1 Phase 2 on 2026-12-10, V1.1 Phase 3 on 2026-12-11, V1.1 Phase 4 on
   2026-12-12, the ADR-0027 Increment 1 change on 2026-12-12, the native-validation
   documentation on 2026-12-12, the Windows CI failure remediation on 2026-12-13, the ACL
-  inheritance remediation on 2026-12-13, and the post-CI remediation 2 on 2026-12-14. The
+  inheritance remediation on 2026-12-13, the post-CI remediation 2 on 2026-12-14, and
+  post-CI remediation 4 on 2026-12-17. The
   Phase 3 refresh produced 2487 nodes, 7343 edges, and 188
   communities; the ADR-0027/native-validation refresh produced 2795 nodes, 8284 edges,
   and 210 communities, with queries resolving `evaluate_acl`, `WindowsSecurityBackend`,
@@ -456,7 +472,12 @@ Completion evidence: `docs/phases/PHASE_08.md`.
   produced 2854 nodes, 8547 edges, and 216 communities; the post-CI remediation 2 refresh
   produced 2875 nodes, 8646 edges, and 206 communities, with queries resolving
   `_trustee_is_trusted`, `_owner_rights_ace`, `test_materialized_owner_rights_child_passes`,
-  `_to_bash_path`, and `_to_bash_path_list`. The
+  `_to_bash_path`, and `_to_bash_path_list`; the post-CI remediation 4 refresh
+  (2026-12-17) produced **2898 nodes, 8676 edges, and 213 communities**, with queries
+  resolving `_git_config_environment`,
+  `test_bootstrap_clones_when_its_staging_path_exceeds_the_windows_limit`,
+  `test_effective_path_beats_a_launcher_that_prepends_a_real_git`, and `effective_path`.
+  The
   Phase 4 refresh is verified with queries that resolve `target_coverage_gap`,
   `target_is_outside_validated_coverage`, `PROJ-012`, and the Phase 4 tests. `SKILL.md` is
   Markdown, so its fenced bootstrap code is not indexed as code symbols; the executable

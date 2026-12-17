@@ -25,6 +25,7 @@
 | V1.1 ACL inheritance remediation | ✅ Implemented (2026-12-13; commit `048d487`); Windows CI pending | [[V1_1_ACL_INHERITANCE_REMEDIATION]] |
 | V1.1 post-CI remediation 2 | ✅ Implemented (2026-12-14; commit `f16d2d2`); Windows CI pending | [[V1_1_POST_CI_REMEDIATION_2]] |
 | V1.1 post-CI remediation 3 | ✅ Committed (2026-12-15; `98f9b9d`); Windows CI pending | [[V1_1_POST_CI_REMEDIATION_3]] |
+| V1.1 post-CI remediation 4 | ✅ Implemented, uncommitted (2026-12-15); Windows CI pending | [[V1_1_POST_CI_REMEDIATION_4]] |
 | V1.1 finalization assessment | ❌ Not ready (2026-12-12) | [[V1_1_FINALIZATION_REPORT]] |
 
 ## Conventions

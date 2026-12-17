@@ -1,29 +1,64 @@
-# Session Memory — V1.1 Post-CI Remediation 3 Handoff
+# Session Memory — V1.1 Post-CI Remediation 4 Handoff
 
-- **Date:** 2026-12-15
-- **Phase:** V1.1 post-CI remediation 3 implemented and committed as `98f9b9d` on top of
-  `08928de`; post-CI remediation 2 committed as `f16d2d2` on top of `048d487`; ADR-0027
-  Amendment 1 **accepted** (Option B) and implemented; V1.1 Phase 4 complete; V1
-  feature-complete
-- **Next phase:** a Windows CI re-run is required on Python 3.11–3.13. Further feature work
-  is V1.2 and needs a new phase decision. Phase 7 remains deferred and needs a superseding
-  ADR to [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
+- **Date:** 2026-12-15 (remediation 4); integration review 2026-12-17
+- **Phase:** V1.1 post-CI remediation 4 implemented and **uncommitted** on top of `98f9b9d`
+  (remediation 3, committed); post-CI remediation 2 committed as `f16d2d2` on top of
+  `048d487`; ADR-0027 Amendment 1 **accepted** (Option B) and implemented; V1.1 Phase 4
+  complete; V1 feature-complete. The V1.1 verdict remains **NOT READY**.
+- **Next phase:** a Windows CI re-run is required on Python 3.11–3.13; native Windows
+  validation is pending. Further feature work is V1.2 and needs a new phase decision. Phase
+  7 remains deferred and needs a superseding ADR to
+  [ADR-0009](adr/ADR-0009-runtime-test-separation.md).
 - **Repository:** `Will22102s/Python-desktop-release-auditor`
 - **Local path:** local checkout (absolute path intentionally omitted)
-- **Git state:** branch `fix/v1.1-post-review-remediation` at `98f9b9d` (five local commits
-  ahead of `origin/main`: `ab153cf`, `048d487`, `f16d2d2`, `08928de`, `98f9b9d`), plus a
-  follow-up docs commit recording this handoff. Nothing was pushed, tagged, or published, and
-  no earlier commit was rewritten. The pin `d39dd98` was not updated.
+- **Git state:** branch `fix/v1.1-post-review-remediation` at `e5221da` (docs follow-up to
+  `98f9b9d`; six commits ahead of `origin/main`: `ab153cf`, `048d487`, `f16d2d2`, `08928de`,
+  `98f9b9d`, and `e5221da`; `origin/fix/v1.1-post-review-remediation` is at `98f9b9d`). The
+  docs follow-up and the post-CI remediation 4 changes have not been pushed; the remediation
+  4 changes are uncommitted and unstaged on top of `e5221da`. Nothing was tagged or published,
+  no earlier commit was rewritten, and the pin `d39dd98` was not updated.
 
 This note is the durable handoff for a fresh session. It records what changed, what was
 verified, what is still uncertain, and where the phase prompts are archived.
+
+## V1.1 post-CI remediation 4 (2026-12-15, uncommitted)
+
+- **Tested base commit:** `98f9b9d00869eb85bce7a0adff15ff1311e675c7` (PR #1 head).
+- **Failed workflow:** GitHub Actions run `49514199972`. Ubuntu 3.11–3.13, `security gates`,
+  and `clean-install package` passed; all three Windows quality jobs failed at `Tests` with
+  the same six `test_skill_bootstrap.py` failures (`6 failed, 840 passed, 11 skipped`). Steps
+  after `Tests`, including the dedicated Windows-native trust step, were skipped.
+- **Diagnosis:** on Windows `bash` is Git for Windows' launcher, which prepends its own
+  directories to PATH and normalizes HOME, so Git's own `git` preceded the test shims and a
+  relative HOME arrived absolute. The path-length explanation for the custom-XDG-cache
+  failure remains an unresolved hypothesis until native Windows CI confirms it.
+- **Changes (test-only, `tests/integration/test_skill_bootstrap.py`):**
+  `_run_bootstrap(effective_path=…)` sets PATH from inside Bash; the relative-HOME test
+  assigns HOME in the test-only prelude; `_network_git_shim(marker=…)` records handled
+  sub-commands and the DNS tests assert the shim reached `fetch`; Windows test subprocesses
+  receive `core.longpaths=true` via `GIT_CONFIG_*`; the deep-path clone test asserts a loose
+  object whose staging path exceeds 259 characters (262; finished checkout 250).
+- **Tests:** four new regression tests: three `_POSIX_ONLY` launcher simulations,
+  intentionally skipped on native Windows where the real Git Bash launcher runs, and one
+  deep-path clone test that runs everywhere. No pre-existing test was deleted or weakened,
+  and none was converted into a skip or xfail.
+- **Linux verification:** `815 passed, 46 skipped` in the remediation sandbox (run as root;
+  two directory-permission tests skip as root). Integration verification as non-root:
+  `817 passed, 44 skipped` (39 Windows-native + 5 PowerShell), coverage 89% (7597 statements,
+  799 missed); focused bootstrap module `58 passed, 5 skipped`; Ruff check/format clean (218
+  files); Mypy clean (71 source files); security invariants OK; `doctor 1.0.0`;
+  `git diff --check` clean.
+- **Native Windows validation is pending; V1.1 remains NOT READY.**
+- **Not done:** commit, push, tag, publish, bundle rebuild, pin update, or Windows execution.
+- **Full record:** [phases/V1_1_POST_CI_REMEDIATION_4.md](phases/V1_1_POST_CI_REMEDIATION_4.md).
 
 ## V1.1 post-CI remediation 3 (2026-12-15, commit `98f9b9d`)
 
 - **Evidence:** GitHub Actions run `49286276576` at
   `08928de88678423cd1cc6894f8c879758dfb51ef`. Ubuntu, security, and package jobs passed;
-  every Windows quality job failed at `Tests`. Logs return HTTP 403 and annotations expose
-  only the step exit code, so the exact failure list was unavailable.
+  every Windows quality job failed at `Tests`. Job logs were unavailable to the GitHub
+  integration then used (HTTP 403), and annotations exposed only the step exit code, so the
+  exact failure list was unavailable.
 - **Issue A (test-only):** `_write_bootstrap_script` creates the temporary `.sh` with
   `tempfile.mkstemp(..., dir=home)`, resolves the native path, and writes LF bytes;
   `_run_bootstrap` passes `_to_bash_path(str(script_path))` to Bash and unlinks the same
@@ -1011,7 +1046,7 @@ the Phase 2 master prompt and closed the gaps:
 | Git-error handling | `scripts/sanitize_git_error.py`, fail-closed; raw Git output and credentials are never printed |
 | Python baseline | 3.11+ |
 | Runtime dependencies | None (stdlib only) |
-| Tests | **813 passed, 44 skipped** (39 Windows-native + 5 PowerShell) |
+| Tests | **817 passed, 44 skipped** (39 Windows-native + 5 PowerShell; `815 passed, 46 skipped` as root in the remediation 4 sandbox) |
 | Coverage | **89%** (7597 statements, 799 missed) |
 | Rule catalog | `2026.12.5` |
 | Ruff | Clean |
@@ -1177,12 +1212,14 @@ cd "<repository root>"
 .venv/bin/python scripts/check_security_invariants.py
 ```
 
-Next action: V1.1 post-CI remediation 3 is committed as `98f9b9d`. Re-run Windows CI on
-Python 3.11–3.13 and require all six quality matrix jobs to pass; Linux is not Windows
-evidence. Then continue with the remaining Windows/Authenticode evidence. Further work is
-V1.2 feature work and needs a new phase decision with its own ADR, rule IDs, fixtures, and
-Windows evidence. Do not implement runtime execution without an explicit go/no-go decision
-and a superseding ADR to ADR-0009. Keep `SKILL.md`, `docs/CLI.md`, `docs/LIMITATIONS.md`, and
+Next action: V1.1 post-CI remediation 4 is implemented and uncommitted on top of `98f9b9d`.
+Review, commit, push, and obtain a fresh Windows CI run on Python 3.11–3.13; require all six
+quality matrix jobs to pass, including the dedicated Windows-native trust step. Native
+Windows validation is pending; Linux is not Windows evidence, and V1.1 remains NOT READY.
+Then continue with the remaining Windows/Authenticode evidence. Further work is V1.2 feature
+work and needs a new phase decision with its own ADR, rule IDs, fixtures, and Windows
+evidence. Do not implement runtime execution without an explicit go/no-go decision and a
+superseding ADR to ADR-0009. Keep `SKILL.md`, `docs/CLI.md`, `docs/LIMITATIONS.md`, and
 `docs/RELEASING.md` synchronized.
 
 ## 10. Prompt archive
@@ -1243,6 +1280,10 @@ edges, and 220 communities**; a second refresh after the docs sync produced **28
 `_from_bash_path`, `_recorded_sentinel_path`,
 `test_bootstrap_script_is_readable_from_bash`, and
 `test_bootstrap_does_not_delete_a_preexisting_temporary_directory`.
+The post-CI remediation 4 refresh (2026-12-17) exited `0` and produced **2898 nodes, 8676
+edges, and 213 communities**; queries resolved `_git_config_environment`,
+`test_bootstrap_clones_when_its_staging_path_exceeds_the_windows_limit`,
+`test_effective_path_beats_a_launcher_that_prepends_a_real_git`, and `effective_path`.
 `SKILL.md` is a Markdown contract; its fenced bootstrap code is not indexed as code symbols,
 so the executable tests remain the proof.
 
